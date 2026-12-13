@@ -2,7 +2,7 @@
 name = "turk"
 version = "0.3.0"
 edition = "2021"
-authors = ["SphereX <turkdilmodeli@gmail.com>"]
+authors = ["SphereXLabs <turkdilmodeli@gmail.com>"]
 description = "Türkçe DSL ve sinir ağı kütüphanesi — Sequential MLP, Embedding/Conv1D, WASM playground ve ALPER asistanı"
 license = "MIT"
 repository = "https://github.com/SphereXLabs/turk-ml-framework"
@@ -51,9 +51,12 @@ parallel = []
 gpu = []
 # Hassasiyet: varsayılan f64; --features f32 ile yarı bellek / daha hızlı SIMD
 f32 = []
-# BLAS hızlandırma (ndarray/blas). WASM ile birlikte açılmamalı.
-# Sistemde BLAS bağlamak için kendi Cargo.toml'unuzda `blas-src` ekleyin.
-blas = ["ndarray/blas"]
+# BLAS iskeleti — `ndarray/blas` varsayılan olarak açılmaz (--all-features Windows/CI
+# link kırılmasın diye). Hızlandırma için kendi Cargo.toml'unuzda:
+#   turk = { path = "...", features = ["blas"] }
+#   blas-src = { version = "0.10", default-features = false, features = ["openblas"] }
+#   ndarray = { version = "0.15", features = ["blas"] }
+blas = []
 # WASM Browser Playground — tarayıcıda DSL çalıştırma köprüsü
 wasm = ["dep:wasm-bindgen", "dep:serde-wasm-bindgen", "dep:js-sys"]
 # Gelecek: turk-llm = ["turk_sistem", "dep:llama-cpp-2"]

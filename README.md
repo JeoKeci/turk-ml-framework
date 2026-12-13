@@ -4,7 +4,6 @@
 [![Docs / Pages](https://github.com/SphereXLabs/turk-ml-framework/actions/workflows/docs.yml/badge.svg)](https://spherexlabs.github.io/turk-ml-framework/turk/)
 [![Rust](https://img.shields.io/badge/Rust-1.75%2B-orange.svg)](https://www.rust-lang.org/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
-[![crates.io](https://img.shields.io/crates/v/turk.svg)](https://crates.io/crates/turk)
 
 TÜRK, Türkçe kullanarak yapay sinir ağları oluşturmanızı, eğitmenizi ve değerlendirmenizi sağlayan açık kaynaklı bir yapay zeka kütüphanesi ve DSL (Domain Specific Language) projesidir.
 
@@ -55,15 +54,28 @@ Bu vizyon doğrultusunda, TÜRK projesi yalnızca bir dil veya kütüphane deği
 
 Ağır modeller ve kullanıcı önbelleği `~/.turk/` altında tutulur (repoya commit edilmez).
 
+## 📁 Proje Yapısı
+
+| Yol | Açıklama |
+|-----|----------|
+| `src/` | Kütüphane çekirdeği (`Sequential`, DSL, ALPER, WASM, …) |
+| `examples/` | XOR / MNIST / DSL örnekleri |
+| `benches/` | Criterion benchmark’ları |
+| `tests/` | Entegrasyon testleri |
+| `kokpit/` | ALPER tarayıcı demosu (statik + beyin JS) |
+| `playground/` | WASM playground |
+| `scripts/` | Windows yardımcı scriptler |
+| `docs/` | Ek mimari / sayfa dokümanları |
+| `python/` | `turk-py` sarmalayıcı |
+| `model_zoo/` | İndirilebilir `.turk` modelleri |
+| `turk-gui/` | Ayrı egui paket iskeleti |
+
 ## 🚀 Hızlı Başlangıç
 
 ### Kurulum
 
 ```bash
-# Cargo ile (crates.io)
-cargo install turk
-
-# Veya kaynak koddan
+# Kaynak koddan (crates.io'da henüz yayımlanmadı — isim çakışması riski)
 git clone https://github.com/SphereXLabs/turk-ml-framework.git
 cd turk-ml-framework
 cargo build --release
@@ -85,7 +97,7 @@ Detaylı kurulum için [INSTALL.md](INSTALL.md).
 |---------|----------|
 | *(varsayılan)* | `f64` hassasiyet + CSV veri akışı |
 | `f32` | Tek hassasiyet (`Float = f32`) — daha az bellek, daha hızlı SIMD |
-| `blas` | Yerel OpenBLAS hızlandırma (`ndarray/blas`). **WASM ile birlikte açmayın.** |
+| `blas` | İskelet bayrak (dokümantasyon). Gerçek BLAS için kendi `Cargo.toml`'unuzda `ndarray/blas` + `blas-src` bağlayın. |
 | `wasm` | Tarayıcı playground köprüsü (`wasm-bindgen`) |
 | `turk_sistem` | Göktürk Kokpit GUI + sistem otomasyonu (Windows odaklı) |
 | `gui` / `cli` / `full` | Arayüz ve yardımcı araç setleri |
@@ -286,51 +298,40 @@ Daha fazla örnek için `examples/` dizinine bakın.
 
 ## 📋 Desteklenen Operasyonlar ve İşlevler
 
-### Katmanlar
+Kaynak: `src/lib.rs` re-export’ları + `KatmanKayit::varsayilan()` / `Activation` / `loss`.
 
-- `yogun(girdi, cikti, aktivasyon)`: Tam bağlantılı katman (Dense)
-- `dropout(oran)`: Aşırı uyum önleme için dropout katmanı
-- `konvolusyon2d(filtre, boyut, adim)`: 2D konvolüsyon katmanı
-- `maksimum_havuzlama(boyut, adim)`: Maksimum havuzlama katmanı
-- `durlama(boyut)`: Normalizasyon için durlama (batch normalization) katmanı
+### Katmanlar (`src/layer.rs`, `src/cnn.rs`)
 
-### Aktivasyon Fonksiyonları
+| DSL / Rust | Açıklama |
+|------------|----------|
+| `yogun` / `Dense` | Tam bağlantılı |
+| `dropout` / `Dropout` | Dropout |
+| `batch_norm` / `BatchNormalization` | Batch norm |
+| `gommeli` / `Embedding` | Gömme |
+| `evrisim1d` / `Conv1D` | 1D evrişim |
+| `conv2d` / `Conv2D` | 2D evrişim |
+| `maxpool` / `MaxPool2D` | Maksimum havuzlama |
+| `flatten` / `Flatten` | Düzleştirme |
 
-- `dogrusal`: Doğrusal aktivasyon (varsayılan)
-- `relu`: Rectified Linear Unit
-- `sizintili_relu(alpha)`: Sızıntılı ReLU
-- `sigmoid`: Sigmoid fonksiyonu
-- `tanh`: Hiperbolik tanjant
-- `softmax`: Softmax fonksiyonu
-- `swish`: Swish aktivasyon fonksiyonu
+### Aktivasyonlar (`src/aktivasyon.rs`)
 
-### Optimizasyon Algoritmaları
+`relu`, `leakyrelu`, `sigmoid`, `tanh`, `softmax`, `linear`, `elu`, `selu`, `swish`
 
-- `sgd(ogrenme_hizi, momentum)`: Stokastik Gradyan İnişi
-- `adam(ogrenme_hizi, beta1, beta2)`: Adaptive Moment Estimation
-- `adamw(ogrenme_hizi, agirlik_zayiflatma)`: Adam ile ağırlık zayıflatma
-- `rmsprop(ogrenme_hizi)`: Root Mean Square Propagation
+### Optimizasyon (`src/optimizer.rs`)
 
-### Kayıp Fonksiyonları
+`SGD`, `Adam`, `AdamW`, `RMSProp`
 
-- `mse()`: Ortalama Kare Hata (Mean Squared Error)
-- `mae()`: Ortalama Mutlak Hata (Mean Absolute Error)
-- `capraz_entropi()`: Çapraz Entropi Kaybı
-- `ikili_capraz_entropi()`: İkili Çapraz Entropi Kaybı
-- `huber_kaybi(delta)`: Huber Kaybı
+### Kayıp (`src/loss.rs`)
 
-### Metrikler
+`MSE`, `MAE`, `CrossEntropy`, `BinaryCrossentropy`, `Huber`, `CategoricalCrossEntropy`, `SparseCategoricalCrossentropy`
 
-- `dogruluk()`: Doğruluk (Accuracy)
-- `kesinlik()`: Kesinlik (Precision)
-- `duyarlilik()`: Duyarlılık (Recall)
-- `f1_skoru()`: F1 Skoru
+### Metrikler (`src/metrics.rs`)
 
-### Ön İşleme
+`Accuracy`, `Precision`, `Recall`, `F1` (+ regresyon: `MAE`, `MSE`, `RMSE`, `R2`)
 
-- `standartlastir(veri)`: Standartlaştırma (ortalama=0, std=1)
-- `normalize(veri, min, max)`: Min-max normalizasyonu
-- `one_hot_kodla(etiketler, sinif_sayisi)`: One-hot kodlama
+### Ön işleme (`src/preprocessing.rs`)
+
+`StandardScaler`, `MinMaxScaler`
 
 ## 🛠️ Temel Bileşenler
 
@@ -342,17 +343,24 @@ TÜRK projesi üç ana bileşenden oluşur:
 
 Bu bileşenler birlikte çalışarak, yapay zeka modellerinin Türkçe programlama dili kullanılarak geliştirilmesini sağlar.
 
-## 📊 Performans
+## 📊 Performans (yerel `cargo bench`)
 
-TÜRK kütüphanesi, ndarray ve Rust'ın hız avantajlarını kullanarak verimli bir şekilde çalışır. Temel performans karşılaştırmaları:
+Ölçüm: Windows, `cargo bench` (Criterion, sample-size≈10). Ortanca süreler; makinenize göre değişir.
 
-| Veri Seti         | TÜRK  | TensorFlow | PyTorch |
-|-------------------|-------|------------|---------|
-| MNIST (MLP)       | 3.2s  | 2.8s       | 3.0s    |
-| Fashion MNIST     | 3.8s  | 3.2s       | 3.5s    |
-| CIFAR-10          | 12.5s | 8.3s       | 9.1s    |
+| Benchmark | Süre (ort.) |
+|-----------|-------------|
+| `dense_forward_64x256` | ~155 µs |
+| `sequential_forward_32x64` | ~17.5 µs |
+| `optimizer_update/sgd` (128×64) | ~29 µs |
+| `optimizer_update/adam` | ~121 µs |
+| `optimizer_update/adamw` | ~129 µs |
+| `optimizer_update/rmsprop` | ~68 µs |
+| XOR MLP 200 epoch (`examples/local_bench`, release) | ~4.8 ms |
 
-*Not: Performans, 5 epoch, 32 batch_size ve aynı model mimarisi ile ölçülmüştür.*
+```bash
+cargo bench --bench layer_benchmarks --bench optimizer_benchmarks
+cargo run --release --example local_bench
+```
 
 ## 🤝 Topluluk ve Katkıda Bulunma
 

@@ -98,3 +98,9 @@ __pycache__/
 dist/
 build/
 *.egg
+
+# Yerel bench çýktýlarý
+target-bench/
+bench_out.txt
+local_bench_out.txt
+

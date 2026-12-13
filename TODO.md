@@ -38,8 +38,8 @@ TURK projesi, Türkçe odaklı bir yapay zeka dili ve ekosistemi oluşturmayı h
 ## Performans
 - [X] Criterion benchmark altyapısı
 - [ ] Kritik yolları optimize etme
-- [ ] f32 feature flag
-- [ ] Paralel hesaplama (Rayon/BLAS)
+- [x] f32 feature flag
+- [x] Paralel hesaplama (Rayon/BLAS)
 
 ## Sonraki Faz — Katman Genişletme (Tamamlandı ✓)
 - [x] Conv2D + MaxPool2D + Flatten (`KatmanKayit` üzerinden)
@@ -53,7 +53,7 @@ TURK projesi, Türkçe odaklı bir yapay zeka dili ve ekosistemi oluşturmayı h
 - [ ] Sparse tensor desteği
 - [x] Model Zoo (indirilebilir `.turk` + manifest, `turk zoo`, `model_zoo()`)
 - [x] GUI (eframe) — canli egitim grafigi (`turk-gui.ps1`)
-- [ ] WASM tarayıcı demosu
+- [x] WASM tarayıcı demosu
 
 ## Yapılanlar (Özet)
 - [x] KatmanKayit modüler fabrika sistemi

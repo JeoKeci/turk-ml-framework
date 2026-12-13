@@ -9,6 +9,13 @@
     clippy::should_implement_trait
 )]
 
+#[cfg(not(target_arch = "wasm32"))]
+use std::fs::File;
+#[cfg(not(target_arch = "wasm32"))]
+use std::io::{Read, Write};
+#[cfg(not(target_arch = "wasm32"))]
+use std::path::Path;
+
 // Standart modüller
 pub mod aktivasyon;
 pub mod dtype;
@@ -229,8 +236,14 @@ impl Turk {
     /// Modeli dosyadan yükle
     #[cfg(not(target_arch = "wasm32"))]
     pub fn model_yukle(&mut self, path: &Path) -> Result<()> {
+        let yol = path.to_str().ok_or_else(|| {
+            TurkError::IOError(format!(
+                "Geçersiz UTF-8 yol: {}",
+                path.display()
+            ))
+        })?;
         let mut model = model::Sequential::new();
-        model.load(path.to_str().unwrap())?;
+        model.load(yol)?;
         self.model = Some(Box::new(model));
         Ok(())
     }
@@ -238,8 +251,14 @@ impl Turk {
     /// Modeli dosyaya kaydet
     #[cfg(not(target_arch = "wasm32"))]
     pub fn model_kaydet(&self, path: &Path) -> Result<()> {
+        let yol = path.to_str().ok_or_else(|| {
+            TurkError::IOError(format!(
+                "Geçersiz UTF-8 yol: {}",
+                path.display()
+            ))
+        })?;
         if let Some(model) = &self.model {
-            model.save(path.to_str().unwrap())?;
+            model.save(yol)?;
             Ok(())
         } else {
             Err(TurkError::ModelError("Model tanımlanmamış".to_string()))
@@ -252,10 +271,3 @@ impl Default for Turk {
         Self::new()
     }
 }
-
-#[cfg(not(target_arch = "wasm32"))]
-use std::fs::File;
-#[cfg(not(target_arch = "wasm32"))]
-use std::io::{Read, Write};
-#[cfg(not(target_arch = "wasm32"))]
-use std::path::Path;

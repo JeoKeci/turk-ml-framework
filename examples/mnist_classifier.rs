@@ -108,9 +108,9 @@ fn load_mnist_data() -> Result<Mnist> {
         .finalize())
 }
 
-fn prepare_mnist_data(
-    mnist: &Mnist,
-) -> Result<(Array2<Float>, Array2<Float>, Array2<Float>, Array2<Float>)> {
+type MnistSplit = (Array2<Float>, Array2<Float>, Array2<Float>, Array2<Float>);
+
+fn prepare_mnist_data(mnist: &Mnist) -> Result<MnistSplit> {
     let n_train = mnist.trn_img.len() / 784;
     let n_test = mnist.tst_img.len() / 784;
 

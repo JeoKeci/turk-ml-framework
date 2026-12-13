@@ -93,7 +93,7 @@ pub fn hafiza_tara(anahtar_kelime: &str) -> Vec<HafizaEslesme> {
         });
     }
 
-    sonuclar.sort_by(|a, b| b.zaman_unix.cmp(&a.zaman_unix));
+    sonuclar.sort_by_key(|a| std::cmp::Reverse(a.zaman_unix));
     sonuclar
 }
 

@@ -115,12 +115,12 @@ export const DATASET = {
     "tanıtım yap",
   ],
   kullanici_hafiza: [
-    "benim adım sinan", "adım ayşe", "ismim mehmet", "benim ismim zeynep",
+    "benim adım deniz", "adım ayşe", "ismim mehmet", "benim ismim zeynep",
     "ben ali", "benim adım ne", "adımı hatırlıyor musun", "beni tanıyor musun",
     "ben kimim", "profilimi söyle", "kayıtlı adım ne", "adımı unutma",
     "adımı kaydet", "beni hatırla", "benim adım can", "adım elif",
     "ismim burak", "benim adım deniz", "adım kaya", "ben mühendisım",
-    "ben geliştiriciyim", "ben öğrenciyim", "rolümü kaydet", "adımı hatırla sinan",
+    "ben geliştiriciyim", "ben öğrenciyim", "rolümü kaydet", "adımı hatırla deniz",
     "benim adım zeynep", "ismi kaydet", "beni tanı", "hafızanda adım var mı",
     "profilim nedir", "kullanıcı profilim", "adımı söyle", "beni biliyor musun",
     "adımı unuttun mu", "benim adım ahmet", "adım fatma", "benim adım emre",
@@ -658,7 +658,7 @@ export const ARTICLE_ALIASES = {
 
 export const HINTS = [
   "Selam",
-  "Benim adım Sinan",
+  "Benim adım Deniz",
   "Dolar kaç tl",
   "100 dolar kaç lira",
   "Günün haberleri",

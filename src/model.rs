@@ -2117,10 +2117,11 @@ mod tests {
     fn test_hyperparameter_sensitivity() {
         let x = arr2(&[[0.0, 0.0], [0.0, 1.0], [1.0, 0.0], [1.0, 1.0]]);
         let y = arr2(&[[0.0], [1.0], [1.0], [0.0]]);
-        let lrs = [0.001f64, 0.5];
+        let lrs: [Float; 2] = [0.001, 0.5];
         let losses: Vec<Float> = lrs
             .iter()
-            .map(|&lr| {
+            .copied()
+            .map(|lr| {
                 let mut m = Sequential::new();
                 m.add(dense(2, 4, Activation::Relu))
                     .add(dense(4, 1, Activation::Sigmoid))

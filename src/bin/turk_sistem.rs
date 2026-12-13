@@ -34,7 +34,7 @@ const KOMUT_GIRDI_ID: &str = "turk_komut_merkezi_girdi";
 const BASLIK_MUHUR: &str = "🇹🇷 𐰰𐰼𐰇𐱅 // SİBER KONTROL PANELİ v0.3.0";
 const PANEL_SEMANTIK: &str = "🧠 SEMANTİK BELLEK";
 const ZINCIR_MUHUR_METIN: &str =
-    "✓ Çoklu operasyon zinciri başarıyla kararlı sonuca ulaştırıldı, Sinan kanka!";
+    "✓ Çoklu operasyon zinciri başarıyla kararlı sonuca ulaştırıldı, hazır!";
 const YEREL_AKIL_MUHUR: &str = "[ 𐰶𐰼𐰜 : YEREL AKIL ]";
 const PANEL_TELEMETRI: &str = "📊 𐱃𐰸𐰆𐰾 : TELEMETRİ";
 const PANEL_REZONANS: &str = "🏎️ 𐰄𐰍𐰃𐰾 : REZONANS";
@@ -229,13 +229,13 @@ fn akiskan_nabiz_ciz(
             points: yol.clone(),
             closed: false,
             fill: egui::Color32::TRANSPARENT,
-            stroke: egui::Stroke::new(2.5, renk.linear_multiply(0.12)),
+            stroke: egui::Stroke::new(2.5_f32, renk.linear_multiply(0.12)),
         }));
         painter.add(egui::Shape::Path(egui::epaint::PathShape {
             points: yol,
             closed: false,
             fill: egui::Color32::TRANSPARENT,
-            stroke: egui::Stroke::new(1.0, renk),
+            stroke: egui::Stroke::new(1.0_f32, renk),
         }));
     }
 }
@@ -257,7 +257,7 @@ fn sohbet_gosterim_satirlari(metin: &str) -> Vec<&str> {
 }
 
 fn sohbet_baloncuk_ciz(ui: &mut egui::Ui, gonderen: &str, metin: &str) {
-    let kullanici = gonderen == "Sinan";
+    let kullanici = gonderen == "Sen";
     let uyari = gonderen == "TÜRK" && metin.trim_start().starts_with("[TÜRK Uyarısı]");
 
     ui.with_layout(
@@ -278,7 +278,7 @@ fn sohbet_baloncuk_ciz(ui: &mut egui::Ui, gonderen: &str, metin: &str) {
                 })
                 .rounding(6.0)
                 .stroke(egui::Stroke::new(
-                    0.5,
+                    0.5_f32,
                     if kullanici {
                         TUNC_BRONZ.linear_multiply(0.35)
                     } else {
@@ -420,7 +420,7 @@ impl Default for TurkSistemGui {
 
         let sohbet = Arc::new(Mutex::new(vec![(
             "TÜRK".into(),
-            "Merhaba Sinan. Sistem durumu, dosya listeleme, not alma, proje kontrol veya sesli komut (🎙️) için yazabilirsin.".into(),
+            "Merhaba. Sistem durumu, dosya listeleme, not alma, proje kontrol veya sesli komut (🎙️) için yazabilirsin.".into(),
         )]));
 
         let mut loglar = Vec::new();
@@ -805,7 +805,7 @@ impl TurkSistemGui {
 
         {
             let mut gecmis = self.sohbet.lock().expect("sohbet kilidi");
-            gecmis.push(("Sinan".into(), format!("🎙️ {metin}")));
+            gecmis.push(("Sen".into(), format!("🎙️ {metin}")));
         }
 
         if self.turk_dusunuyor {
@@ -863,7 +863,7 @@ impl TurkSistemGui {
 
         {
             let mut gecmis = self.sohbet.lock().expect("sohbet kilidi");
-            gecmis.push(("Sinan".into(), metin.clone()));
+            gecmis.push(("Sen".into(), metin.clone()));
         }
 
         self.vekil_komut_isle(&metin);
@@ -1254,7 +1254,7 @@ impl TurkSistemGui {
                 egui::Frame::none()
                     .fill(egui::Color32::from_rgba_premultiplied(8, 16, 24, 160))
                     .rounding(4.0)
-                    .stroke(egui::Stroke::new(0.5, MICRO_CYAN.linear_multiply(0.25)))
+                    .stroke(egui::Stroke::new(0.5_f32, MICRO_CYAN.linear_multiply(0.25)))
                     .inner_margin(6.0)
                     .show(ui, |ui| {
                         egui::ScrollArea::vertical()
@@ -1453,7 +1453,7 @@ impl TurkSistemGui {
                                 p.line(
                                     Line::new(pts)
                                         .color(ACCENT_GREEN.linear_multiply(opak))
-                                        .width(2.0)
+                                        .width(2.0_f32)
                                         .name("loss"),
                                 );
                                 if !self.val_loss_gecmisi.is_empty() {
@@ -1466,7 +1466,7 @@ impl TurkSistemGui {
                                     p.line(
                                         Line::new(vpts)
                                             .color(ACCENT_ORANGE.linear_multiply(opak))
-                                            .width(2.0)
+                                            .width(2.0_f32)
                                             .name("val_loss"),
                                     );
                                 }

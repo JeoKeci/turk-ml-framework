@@ -142,7 +142,7 @@ fn dataset() -> HashMap<&'static str, Vec<&'static str>> {
     m.insert(
         "kullanici_hafiza",
         vec![
-            "benim adım sinan",
+            "benim adım deniz",
             "adım ayşe",
             "benim adım ne",
             "adımı hatırlıyor musun",
@@ -737,7 +737,7 @@ impl AlperBeyin {
         }
         Ok(IntentSonuc {
             intent: INTENTS[best].to_string(),
-            confidence: best_v,
+            confidence: crate::dtype::to_f64(best_v),
             index: best,
         })
     }
@@ -909,7 +909,7 @@ impl AlperBeyin {
                     if let Some(ref name) = self.profile.name {
                         format!("Sizi **{name}** olarak tanıyorum.")
                     } else {
-                        "Henüz adınızı bilmiyorum. Örnek: «benim adım Sinan»".into()
+                        "Henüz adınızı bilmiyorum. Örnek: «benim adım Deniz»".into()
                     }
                 } else {
                     format!(

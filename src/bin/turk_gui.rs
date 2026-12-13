@@ -88,7 +88,7 @@ impl TurkGui {
                 gui.alper_sohbet.push(ChatSatir {
                     kullanici: false,
                     metin: format!(
-                        "Merhaba. Ben ALPER.\n{}\n\nDeneyin: «xor eğit», «dsl üret», «relu nedir», «benim adım Sinan»",
+                        "Merhaba. Ben ALPER.\n{}\n\nDeneyin: «xor eğit», «dsl üret», «relu nedir», «benim adım Deniz»",
                         beyin.ozet()
                     ),
                 });
@@ -478,7 +478,7 @@ impl TurkGui {
         ui.collapsing("İpuçları", |ui| {
             for h in [
                 "selam",
-                "benim adım Sinan",
+                "benim adım Deniz",
                 "xor modelini eğit",
                 "xor dsl yaz",
                 "relu nedir",

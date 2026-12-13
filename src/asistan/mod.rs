@@ -83,9 +83,7 @@ mod tests {
         let mut motor = TurkSistem::yeni();
         let yanit = motor.mesaj_isle("Merhaba TÜRK").unwrap();
         assert!(
-            yanit.to_lowercase().contains("türk")
-                || yanit.to_lowercase().contains("turk")
-                || yanit.contains("Sinan")
+            yanit.to_lowercase().contains("türk") || yanit.to_lowercase().contains("turk")
         );
     }
 

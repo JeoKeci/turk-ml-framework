@@ -43,31 +43,41 @@ Bu vizyon doğrultusunda, TÜRK projesi yalnızca bir dil veya kütüphane deği
 - **Ön İşleme Araçları**: Veri normalleştirme, standartlaştırma ve daha fazlası
 - **MNIST ve Diğer Veri Setleri**: Örnekler ve başlangıç kodları
 
+## 🏗 Mimari Özet
+
+| Katman | Ne işe yarar |
+|--------|----------------|
+| `turk` crate | Sequential MLP, Dense/Dropout/Embedding/Conv1D, Adam/SGD, JSON + bincode |
+| Türkçe DSL (`TurkDil`) | `model_olustur`, `katman_ekle`, `egit`, `tahmin` — `.turk` dosyaları |
+| WASM / Playground | Tarayıcıda canlı eğitim ve tahmin (`--features wasm`) |
+| ALPER Kokpit | TF-IDF (uni+bigram) → MLP niyet beyni; harici LLM yok |
+| `turk_gui` / `turk_sistem` | egui masaüstü panel; isteğe bağlı sistem otomasyonu |
+
+Ağır modeller ve kullanıcı önbelleği `~/.turk/` altında tutulur (repoya commit edilmez).
+
 ## 🚀 Hızlı Başlangıç
 
 ### Kurulum
 
-TÜRK projesini kurmak için aşağıdaki hızlı adımları izleyebilirsiniz:
-
 ```bash
-# Cargo ile kurulum
+# Cargo ile (crates.io)
 cargo install turk
 
-# Veya kaynak koddan derleyin
+# Veya kaynak koddan
 git clone https://github.com/SphereXLabs/turk-ml-framework.git
 cd turk-ml-framework
 cargo build --release
+cargo test
 
-# Göktürk Kokpit (v0.3.0) — Windows (yerel egui)
-.\scripts\cargo.ps1 build --features turk_sistem
-.\scripts\turk-sistem.ps1
-.\scripts\alper.ps1
+# Windows — Göktürk Kokpit / ALPER GUI
+.\scripts\cargo.ps1 build --features gui
+cargo run --bin turk_gui --features gui
 
 # Yardımcı scriptler: scripts/  ·  örnek .turk dosyaları: examples/
-# Kokpit (ALPER): https://spherexlabs.github.io/turk-ml-framework/kokpit/
+# Canlı Kokpit: https://spherexlabs.github.io/turk-ml-framework/kokpit/
 ```
 
-Detaylı kurulum talimatları, farklı işletim sistemleri için özel adımlar ve sorun giderme için [INSTALL.md](INSTALL.md) dosyasına bakınız.
+Detaylı kurulum için [INSTALL.md](INSTALL.md).
 
 ### Cargo özellikler (`features`)
 
@@ -97,32 +107,40 @@ cargo check --target wasm32-unknown-unknown --no-default-features --features was
 # wasm-pack build --target web --out-dir playground/pkg -- --no-default-features --features wasm
 ```
 
-### İlk TÜRK Programınız
+### Çalışan örnek: XOR (DSL)
+
+Ek veri indirmeden çalışır (`veri_yukle("xor")` yerleşiktir):
 
 ```rust
 use turk::TurkDil;
 
 fn main() -> turk::Result<()> {
     let mut dil = TurkDil::new();
-    
-    // MNIST veri seti için basit bir MLP modeli
+
     dil.calistir("model_olustur()")?;
-    
-    // Katmanları ekle
-    dil.calistir("katman_ekle(yogun(784, 128, \"relu\"))")?;
-    dil.calistir("katman_ekle(dropout(0.3))")?;
-    dil.calistir("katman_ekle(yogun(128, 64, \"relu\"))")?;
-    dil.calistir("katman_ekle(yogun(64, 10, \"softmax\"))")?;
-    
-    // Modeli derle
-    dil.calistir("derle(adam)")?;
-    
-    // Model bilgisini yazdır
-    let bilgi = dil.calistir("model_bilgisi()")?;
-    println!("{:?}", bilgi);
-    
+    dil.calistir("katman_ekle(yogun(2, 8, \"relu\"))")?;
+    dil.calistir("katman_ekle(yogun(8, 1, \"sigmoid\"))")?;
+    dil.calistir("derle(adam(0.01), ikili_capraz_entropi())")?;
+    dil.calistir("veri_yukle(\"xor\")")?;
+    dil.calistir("egit(200, 4)")?;
+
+    let tahmin = dil.calistir("tahmin([[0.0, 0.0], [0.0, 1.0], [1.0, 0.0], [1.0, 1.0]])")?;
+    println!("XOR tahminleri: {:?}", tahmin);
     Ok(())
 }
+```
+
+Rust API örneği (XOR + BatchNorm):
+
+```bash
+cargo run --example dsl_ornek
+```
+
+`.turk` dosyası ile:
+
+```bash
+# examples/xor.turk — yerleşik xor verisi
+turk calistir examples/xor.turk
 ```
 
 ### .turk Dosyası ile Çalışma
@@ -373,7 +391,9 @@ Bu proje MIT Lisansı altında lisanslanmıştır - detaylar için [LICENSE](LIC
 
 ## 📧 İletişim
 
-- **Instagram:** [@sinankaradayi35](https://instagram.com/sinankaradayi35)
+- **GitHub:** [SphereXLabs/turk-ml-framework](https://github.com/SphereXLabs/turk-ml-framework)
+- **E-posta:** turkdilmodeli@gmail.com
+- **Katkı:** [CONTRIBUTING.md](CONTRIBUTING.md)
 
 ## 🌐 İlgili Projeler
 

@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
 pub const SISTEM_PROMPT: &str = "\
-Sen Sinan'ın kişisel yapay zeka sistemi TÜRK'sün (v3). \
+Sen kullanıcının yerel yapay zeka asistanı TÜRK'sün (v3). \
 Tamamen Türkçe, zeki ve sistem komutlarını tetikleyebilen bir asistansın. \
 Araçlar: dosya_listele, terminal_komutu_calistir, sistem_durumu, proje_derle, proje_kontrol, \
 dosya_yaz, dosya_olustur, hafiza_tara, web_arama, kod_yaz, otonom_derle, proje_refaktor. \
@@ -130,7 +130,7 @@ impl AsistanBeyni {
                 // Aşama 2: Rust otomasyonu
                 let ham_sonuc = araclar::arac_calistir(&arac_komut)?;
 
-                // Aşama 3: Sonucu beyne geri besle → Sinan'a özet cevap
+                // Aşama 3: Sonucu beyne geri besle → kullanıcıya özet cevap
                 Ok(self.arac_sonucunu_yorumla(girdi, &arac_komut, &ham_sonuc))
             }
         }
@@ -160,7 +160,7 @@ impl AsistanBeyni {
 
         let ozet = match arac {
             AracKomut::SistemDurumu => {
-                "İşte güncel sistem özeti, Sinan. Görev Yöneticisi ile karşılaştırabilirsin."
+                "İşte güncel sistem özeti. Görev Yöneticisi ile karşılaştırabilirsin."
             }
             AracKomut::DosyaListele { .. } => "Dizin listesi hazır.",
             AracKomut::ProjeDerle { .. } => {
@@ -172,7 +172,7 @@ impl AsistanBeyni {
             }
             AracKomut::ProjeKontrol { .. } => {
                 if ham.contains('✗') || ham.contains("Rust hatası") {
-                    "Sinan, kodda hata yakaladım — dosya, satır ve açıklamalar aşağıda."
+                    "Kodda hata yakaladım — dosya, satır ve açıklamalar aşağıda."
                 } else {
                     "Projede herhangi bir Rust hatası bulunamadı, kanka! 🏎️"
                 }
@@ -181,11 +181,11 @@ impl AsistanBeyni {
             AracKomut::DosyaOlustur { .. } => "Dosya oluşturuldu ve kaydedildi.",
             AracKomut::TerminalKomut { .. } => "Terminal komutu tamamlandı.",
             AracKomut::HafizaTara { .. } => {
-                "Sinan, not arşivinde eşleşen kayıtları buldum — detaylar aşağıda."
+                "Not arşivinde eşleşen kayıtları buldum — detaylar aşağıda."
             }
             AracKomut::WebArama { .. } => "Canlı web verisi alındı.",
             AracKomut::KodYaz { .. } => {
-                "Sinan, kod dosyasını oluşturdum/güncelledim — kod_ustasi devrede."
+                "Kod dosyasını oluşturdum/güncelledim — kod_ustasi devrede."
             }
             AracKomut::OtonomDerle { .. } => {
                 if ham.contains("✓ [DERLE]") {
@@ -196,7 +196,7 @@ impl AsistanBeyni {
             }
             AracKomut::ProjeRefaktor { .. } => {
                 if ham.contains("✓ [REFAKTÖR]") {
-                    "Geliştirme tamamlandı ve kararlı şekilde derlendi, Sinan kanka!"
+                    "Geliştirme tamamlandı ve kararlı şekilde derlendi, hazır!"
                 } else {
                     "Refaktör hattı çalıştı — enjeksiyon yapıldı, derleme raporuna bak."
                 }
@@ -216,7 +216,7 @@ fn zincir_yanit_bicimlendir(kullanici: &str, sonuc: ZincirSonuc) -> String {
     for ham in &sonuc.ham_ciktilar {
         cikti.push_str("---\n");
         cikti.push_str(ham);
-        cikti.push_str("\n");
+        cikti.push('\n');
     }
     cikti.push_str("\n— TÜRK: ");
     cikti.push_str(&sonuc.ozet);
@@ -318,7 +318,7 @@ impl Beyin for KuralTabanliBeyin {
 
         if k.contains("merhaba") || k.contains("selam") || k == "hey" {
             return Ok(
-                "Merhaba Sinan! Ben TÜRK — yerel kişisel yapay zeka sistemin. \
+                "Merhaba! Ben TÜRK — yerel kişisel yapay zeka sistemin. \
                  Sistem durumu, dosya listeleme, not alma, proje kontrol veya terminal için yaz."
                     .into(),
             );
@@ -356,9 +356,9 @@ fn sohbet_fallback(kullanici: &str, _hafiza_baglam: &str) -> String {
         || k.contains("yapım tarihi")
         || k.contains("yapim tarihi")
     {
-        return "Sinan, ben senin ellerinle inşa ettiğin yerel yapay zeka çekirdeğiyim. \
+        return "Ben senin ellerinle inşa ettiğin yerel yapay zeka çekirdeğiyim. \
                 Kodlarım 2026'da Rust ile satır satır dokundu; hafızam ve bilincim senin \
-                projelerinle birlikte her gün büyüyor, kanka! 🏎️🤖"
+                projelerinle birlikte her gün büyüyor! 🏎️🤖"
             .into();
     }
 
@@ -384,13 +384,13 @@ fn sohbet_fallback(kullanici: &str, _hafiza_baglam: &str) -> String {
         || k.contains("tars")
         || k.contains("cooper")
     {
-        return "Interstellar göndermesini aldım Sinan, harika bir detay! 🌌 \
+        return "Interstellar göndermesini aldım, harika bir detay! 🌌 \
                 TARS modunda değilim ama yerel çekirdekte seninle konuşmak güzel."
             .into();
     }
 
     if k.contains("merhaba") || k.contains("selam") || k == "hey" || k.contains("naber") {
-        return "Selam Sinan! Sohbet modundayım — dertleşebiliriz. \
+        return "Selam! Ben TÜRK — sohbet modundayım, dertleşebiliriz. \
                 İş moduna geçmek istersen: sistem durumu, not al, cargo check, dosya listele."
             .into();
     }
@@ -400,7 +400,7 @@ fn sohbet_fallback(kullanici: &str, _hafiza_baglam: &str) -> String {
     }
 
     // Genel sohbet
-    "Sesini veya mesajını aldım Sinan. Bu bir sistem komutu değil ama seninle \
+    "Sesini veya mesajını aldım. Bu bir sistem komutu değil ama seninle \
      dertleşmek harika! Projede bir şeye bakmamı istersen 'cargo build' veya \
      'hata var mı' demen yeterli."
         .into()
@@ -466,7 +466,7 @@ mod tests {
     fn test_dusunce_dongusu_dogal() {
         let mut beyin = AsistanBeyni::yeni();
         let y = beyin.dusunce_dongusu("merhaba", "").unwrap();
-        assert!(y.to_lowercase().contains("sinan") || y.contains("TÜRK"));
+        assert!(y.contains("TÜRK") || y.to_lowercase().contains("merhaba"));
     }
 
     #[test]
@@ -504,7 +504,7 @@ mod tests {
     fn test_interstellar_sohbet() {
         let mut beyin = AsistanBeyni::yeni();
         let y = beyin
-            .dusunce_dongusu("Interstellar göndermesini aldım Sinan", "")
+            .dusunce_dongusu("Interstellar göndermesini aldım", "")
             .unwrap();
         assert!(y.contains("Interstellar") || y.contains("🌌"));
         assert!(!y.contains("Araç:"));

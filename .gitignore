@@ -50,6 +50,11 @@ credentials.json
 .DS_Store
 Thumbs.db
 
+# Yerel veritabanı / SQLite kalıntıları
+*.sqlite
+*.sqlite3
+*.db
+
 # Büyük / yerel veri ve model ağırlıkları
 /data/
 *.h5

@@ -237,7 +237,7 @@ pub fn zincir_yurut(plan: &[ZincirAdimi]) -> Result<ZincirSonuc> {
                 basarili: false,
                 adim_loglari,
                 ham_ciktilar,
-                ozet: format!("Zincir adım {no}/{toplam} başarısız oldu. Logları incele, Sinan."),
+                ozet: format!("Zincir adım {no}/{toplam} başarısız oldu. Logları incele."),
             });
         }
 
@@ -248,7 +248,7 @@ pub fn zincir_yurut(plan: &[ZincirAdimi]) -> Result<ZincirSonuc> {
         basarili: true,
         adim_loglari,
         ham_ciktilar,
-        ozet: "✓ Çoklu operasyon zinciri başarıyla kararlı sonuca ulaştırıldı, Sinan kanka!".into(),
+        ozet: "✓ Çoklu operasyon zinciri başarıyla kararlı sonuca ulaştırıldı, hazır!".into(),
     })
 }
 

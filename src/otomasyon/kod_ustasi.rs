@@ -122,10 +122,10 @@ pub fn rs_yol_ayikla(metin: &str) -> Option<String> {
         if temiz.contains(".rs") {
             return Some(temiz.to_string());
         }
-        if temiz.contains('/') || temiz.contains('\\') {
-            if temiz.ends_with(".rs") || !temiz.contains('.') {
-                continue;
-            }
+        if (temiz.contains('/') || temiz.contains('\\'))
+            && (temiz.ends_with(".rs") || !temiz.contains('.'))
+        {
+            continue;
         }
     }
     None

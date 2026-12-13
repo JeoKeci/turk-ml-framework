@@ -9,12 +9,6 @@
     clippy::should_implement_trait
 )]
 
-extern crate lazy_static;
-
-// BLAS (isteğe bağlı) — ndarray matmul hızlandırır
-#[cfg(feature = "blas")]
-extern crate blas_src;
-
 // Standart modüller
 pub mod aktivasyon;
 pub mod dtype;

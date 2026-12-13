@@ -1,8 +1,9 @@
 //! Tensor operasyonları için performans karşılaştırması
 use criterion::{black_box, criterion_group, criterion_main, Criterion};
 use ndarray::{Array2, ArrayView2, Zip};
+use turk::Float;
 
-fn sequential_mul(a: &ArrayView2<f64>, b: &ArrayView2<f64>) -> Array2<f64> {
+fn sequential_mul(a: &ArrayView2<Float>, b: &ArrayView2<Float>) -> Array2<Float> {
     let mut result = Array2::zeros(a.dim());
     for i in 0..a.nrows() {
         for j in 0..a.ncols() {
@@ -12,7 +13,7 @@ fn sequential_mul(a: &ArrayView2<f64>, b: &ArrayView2<f64>) -> Array2<f64> {
     result
 }
 
-fn parallel_mul(a: &ArrayView2<f64>, b: &ArrayView2<f64>) -> Array2<f64> {
+fn parallel_mul(a: &ArrayView2<Float>, b: &ArrayView2<Float>) -> Array2<Float> {
     let mut result = Array2::zeros(a.dim());
     Zip::from(&mut result)
         .and(a)

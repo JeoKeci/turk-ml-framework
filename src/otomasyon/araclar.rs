@@ -197,10 +197,10 @@ pub fn arac_calistir(arac: &AracKomut) -> Result<String> {
         AracKomut::WebArama { sorgu } => {
             if hava_sorgusu_mu(sorgu) {
                 return canli_hava_durumu_cek(&sehir_ayikla(sorgu))
-                    .map_err(|e| crate::error::TurkError::RuntimeError(e));
+                    .map_err(crate::error::TurkError::RuntimeError);
             }
             "Web araması henüz yalnızca hava durumu için aktif. \
-             Örnek: «izmirde hava durumu kaç»"
+             Örnek: «istanbulda hava durumu kaç»"
                 .into()
         }
         AracKomut::KodYaz {
@@ -208,13 +208,13 @@ pub fn arac_calistir(arac: &AracKomut) -> Result<String> {
             icerik,
             enjekte_hedef,
         } => kod_yaz_uygula(yol, icerik, enjekte_hedef.as_deref())
-            .map_err(|e| crate::error::TurkError::RuntimeError(e))?,
+            .map_err(crate::error::TurkError::RuntimeError)?,
         AracKomut::OtonomDerle {
             yol,
             uyarilari_temizle,
         } => otonom_derle_rapor(yol, *uyarilari_temizle),
         AracKomut::ProjeRefaktor { yol, istek } => proje_refaktor_yurut(yol, istek)
-            .map_err(|e| crate::error::TurkError::RuntimeError(e))?,
+            .map_err(crate::error::TurkError::RuntimeError)?,
     })
 }
 

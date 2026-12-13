@@ -97,10 +97,10 @@ async fn vekil_dongusu(tx: mpsc::Sender<VekilOlay>, mut rx_komut: mpsc::Receiver
                             break;
                         }
                     }
-                } else if YUK_UYARISI_AKTIF.swap(false, Ordering::SeqCst) {
-                    if tx.send(VekilOlay::YukNormaleDondu).await.is_err() {
-                        break;
-                    }
+                } else if YUK_UYARISI_AKTIF.swap(false, Ordering::SeqCst)
+                    && tx.send(VekilOlay::YukNormaleDondu).await.is_err()
+                {
+                    break;
                 }
             }
             Some(komut) = rx_komut.recv() => {
@@ -271,12 +271,12 @@ fn ana_disk_yuzde() -> f32 {
 
 /// Sohbet paneline düşecek sabit TÜRK vekil uyarı metni.
 pub const TURK_VEKIL_UYARI_MESAJ: &str = "\
-[TÜRK Uyarısı]: Sinan, sistemde yüksek yük tespit ettim. \
+[TÜRK Uyarısı]: sistemde yüksek yük tespit ettim. \
 Arka plandaki bazı süreçleri veya tarayıcı sekmelerini optimize etmemi ister misin? 🚨";
 
 /// Süreç optimizasyonu tamamlandığında panel logu.
 pub const TURK_VEKIL_OPTIMIZE_MESAJ: &str = "\
-🚨 [TÜRK Vekil]: Kritik sistem yükü nedeniyle arka plan süreçleri otonom olarak optimize edildi, Sinan kanka!";
+🚨 [TÜRK Vekil]: Kritik sistem yükü nedeniyle arka plan süreçleri otonom olarak optimize edildi, hazır!";
 
 #[cfg(test)]
 mod tests {

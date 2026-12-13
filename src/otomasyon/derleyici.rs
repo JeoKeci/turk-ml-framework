@@ -192,11 +192,12 @@ pub fn hata_onar(hata: &DerlemeHatasi) -> Result<String, String> {
     let mesaj_k = hata.mesaj.to_lowercase();
     let satir = &mut satirlar[idx];
 
-    if mesaj_k.contains("expected `;`") || mesaj_k.contains("expected semicolon") {
-        if !satir.trim_end().ends_with(';') && !satir.trim().is_empty() {
-            satir.push(';');
-            return kaydet_ve_bildir(&yol, &satirlar, &icerik, "noktalı virgül eklendi");
-        }
+    if (mesaj_k.contains("expected `;`") || mesaj_k.contains("expected semicolon"))
+        && !satir.trim_end().ends_with(';')
+        && !satir.trim().is_empty()
+    {
+        satir.push(';');
+        return kaydet_ve_bildir(&yol, &satirlar, &icerik, "noktalı virgül eklendi");
     }
 
     if mesaj_k.contains("expected `}`") || mesaj_k.contains("unclosed delimiter") {
@@ -204,12 +205,12 @@ pub fn hata_onar(hata: &DerlemeHatasi) -> Result<String, String> {
         return kaydet_ve_bildir(&yol, &satirlar, &icerik, "kapanış süslü parantez eklendi");
     }
 
-    if mesaj_k.contains("unused import") || mesaj_k.contains("is never used") {
-        if satir.trim_start().starts_with("use ") {
-            let yorum = format!("// TÜRK otomatik: {satir}");
-            *satir = yorum;
-            return kaydet_ve_bildir(&yol, &satirlar, &icerik, "kullanılmayan import yorumlandı");
-        }
+    if (mesaj_k.contains("unused import") || mesaj_k.contains("is never used"))
+        && satir.trim_start().starts_with("use ")
+    {
+        let yorum = format!("// TÜRK otomatik: {satir}");
+        *satir = yorum;
+        return kaydet_ve_bildir(&yol, &satirlar, &icerik, "kullanılmayan import yorumlandı");
     }
 
     if mesaj_k.contains("cannot find") && mesaj_k.contains("main") {

@@ -194,14 +194,18 @@ cargo build --release --no-default-features --features csv
 
 Örnek:
 ```bash
-TURK_LOG_LEVEL=debug TURK_DATA_DIR=/home/user/turk_data ./target/release/turk
+# Linux / macOS
+TURK_LOG_LEVEL=debug TURK_DATA_DIR="$HOME/turk_data" ./target/release/turk
+
+# Windows (PowerShell)
+$env:TURK_LOG_LEVEL="debug"; $env:TURK_DATA_DIR="$HOME\turk_data"; .\target\release\turk.exe
 ```
 
 ### Konfigürasyon Dosyası
 
 TÜRK, aşağıdaki sırayla konfigürasyon dosyası arar:
 
-1. Komut satırında belirtilen dosya: `turk --config /path/to/config.toml`
+1. Komut satırında belirtilen dosya: `turk --config ./config.toml`
 2. Çalışma dizinindeki `turk.toml` dosyası
 3. Kullanıcı dizinindeki `.turk/config.toml` dosyası
 
@@ -210,7 +214,7 @@ TÜRK, aşağıdaki sırayla konfigürasyon dosyası arar:
 ```toml
 [general]
 log_level = "info"
-data_dir = "/usr/local/share/turk/data"
+data_dir = "./data"
 
 [model]
 default_optimizer = "adam"

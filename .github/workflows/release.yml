@@ -34,7 +34,7 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
 
-      # plotters → fontconfig (cli feature); Ubuntu'da sistem paketi gerekir
+      # egui / fontconfig (gui feature); Ubuntu'da sistem paketi gerekir
       - name: Linux sistem bağımlılıkları
         if: runner.os == 'Linux'
         run: |

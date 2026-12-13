@@ -312,14 +312,14 @@ pub fn minimal_telemetry_ciz(
         let iz_renk = egui::Color32::from_rgba_premultiplied(35, 35, 42, 160);
         painter.line_segment(
             [egui::pos2(rect.left(), cy), egui::pos2(rect.right(), cy)],
-            egui::Stroke::new(0.5, iz_renk),
+            egui::Stroke::new(0.5_f32, iz_renk),
         );
         let dolu_x = rect.left() + rect.width() * o;
         let renk = telemetri_rengi(o, kritik);
         if o > 0.001 {
             painter.line_segment(
                 [egui::pos2(rect.left(), cy), egui::pos2(dolu_x, cy)],
-                egui::Stroke::new(0.5, renk),
+                egui::Stroke::new(0.5_f32, renk),
             );
             let glow_r = if kritik || o >= 0.9 {
                 2.5 + (anim * 6.0).sin().abs() * 2.0
@@ -345,13 +345,13 @@ pub fn vu_metre_ciz(ui: &mut egui::Ui, seviye: f32, anim: f32) {
     let cy = rect.center().y;
     painter.line_segment(
         [egui::pos2(rect.left(), cy), egui::pos2(rect.right(), cy)],
-        egui::Stroke::new(0.5, TERMINAL_DIM.linear_multiply(0.4)),
+        egui::Stroke::new(0.5_f32, TERMINAL_DIM.linear_multiply(0.4)),
     );
     let s = (seviye + (anim * 8.0).sin().abs() * 0.08).clamp(0.05, 1.0);
     let x = rect.left() + rect.width() * s;
     painter.line_segment(
         [egui::pos2(rect.left(), cy), egui::pos2(x, cy)],
-        egui::Stroke::new(1.0, ACCENT_GREEN.linear_multiply(0.85)),
+        egui::Stroke::new(1.0_f32, ACCENT_GREEN.linear_multiply(0.85)),
     );
     painter.circle_filled(egui::pos2(x, cy), 2.0, ACCENT_GREEN.linear_multiply(0.35));
 }
@@ -361,13 +361,11 @@ pub fn log_satir_rengi(satir: &str) -> egui::Color32 {
         LOG_NEON_ZINCIR
     } else if satir.contains("operasyon zinciri başarıyla")
         || (satir.contains("[ZİNCİR]") && satir.contains('✓'))
-    {
-        ACCENT_GREEN
-    } else if satir.contains('✓')
-        && (satir.contains("[KOD]")
-            || satir.contains("[DERLE]")
-            || satir.contains("[REFAKTÖR]")
-            || (satir.contains("[TÜRK Vekil]") && satir.contains("optimize edildi")))
+        || (satir.contains('✓')
+            && (satir.contains("[KOD]")
+                || satir.contains("[DERLE]")
+                || satir.contains("[REFAKTÖR]")
+                || (satir.contains("[TÜRK Vekil]") && satir.contains("optimize edildi"))))
     {
         ACCENT_GREEN
     } else if satir.contains('▸')
@@ -426,7 +424,7 @@ pub fn tab_oneri(metin: &str) -> Option<String> {
 }
 
 pub fn komut_satir_sayisi(metin: &str) -> usize {
-    metin.lines().count().max(1).min(4)
+    metin.lines().count().clamp(1, 4)
 }
 
 pub fn splash_ciz(ctx: &egui::Context, baslangic: Instant, anim: f32) {
@@ -486,7 +484,7 @@ pub fn kritik_banner_ciz(ctx: &egui::Context, aktif: bool, anim: f32, ust_ofset:
     painter.rect_filled(rect, 0.0, NEON_ALERT.linear_multiply(0.20 * alpha));
     painter.line_segment(
         [rect.left_top(), rect.right_top()],
-        egui::Stroke::new(0.5, NEON_ALERT.linear_multiply(0.55 * alpha)),
+        egui::Stroke::new(0.5_f32, NEON_ALERT.linear_multiply(0.55 * alpha)),
     );
     painter.text(
         rect.center(),
@@ -507,6 +505,6 @@ pub fn otuken_pulse_ciz(ui: &mut egui::Ui, pulse: f32) {
     painter.rect_stroke(
         rect.shrink(2.0),
         4.0,
-        egui::Stroke::new(1.5, ACCENT_GREEN.linear_multiply(a)),
+        egui::Stroke::new(1.5_f32, ACCENT_GREEN.linear_multiply(a)),
     );
 }

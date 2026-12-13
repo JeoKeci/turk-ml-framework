@@ -1,9 +1,9 @@
 use criterion::{black_box, criterion_group, criterion_main, Criterion};
 use ndarray::Array2;
-use turk::{Adam, AdamW, Optimizer, RMSProp, SGD};
+use turk::{Float, Adam, AdamW, Optimizer, RMSProp, SGD};
 
-fn random_matrix(rows: usize, cols: usize) -> Array2<f64> {
-    Array2::from_shape_fn((rows, cols), |(i, j)| ((i + j) % 7) as f64 * 0.01 - 0.03)
+fn random_matrix(rows: usize, cols: usize) -> Array2<Float> {
+    Array2::from_shape_fn((rows, cols), |(i, j)| ((i + j) % 7) as Float * 0.01 - 0.03)
 }
 
 fn bench_optimizers(c: &mut Criterion) {

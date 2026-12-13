@@ -2,9 +2,9 @@
 name = "turk-gui"
 version = "0.3.0"
 edition = "2021"
-authors = ["TURK Dil Topluluğu <TurkDilModeli@gmail.com>"]
-description = "TURK Programlama Dili için grafik kullanıcı arayüzü"
-repository = "https://github.com/NeonChipher/turk-ml-framework"
+authors = ["SphereX <turkdilmodeli@gmail.com>"]
+description = "TÜRK Programlama Dili için grafik kullanıcı arayüzü"
+repository = "https://github.com/SphereXLabs/turk-ml-framework"
 license = "MIT"
 
 [dependencies]

@@ -14,7 +14,7 @@ pub const REFAKTOR_BAGIMLI_TARAMA: &str =
     "▸ [REFAKTÖR] Bağımlı dosyalar taranıyor ve yan etkiler temizleniyor...";
 
 pub const REFAKTOR_BASARI: &str =
-    "✓ [REFAKTÖR] Geliştirme tamamlandı ve kararlı şekilde derlendi, Sinan kanka!";
+    "✓ [REFAKTÖR] Geliştirme tamamlandı ve kararlı şekilde derlendi, hazır!";
 
 /// Yerel akıl süzgeci çıktısı
 #[derive(Debug, Clone)]

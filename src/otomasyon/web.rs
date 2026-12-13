@@ -3,13 +3,13 @@
 use serde::Deserialize;
 use std::time::Duration;
 
-const VARSAYILAN_SEHIR: &str = "İzmir";
+const VARSAYILAN_SEHIR: &str = "Istanbul";
 const WEB_ISTEK_TIMEOUT: Duration = Duration::from_secs(3);
 
 /// İnternet/API hatasında dönecek yerel mod fallback metni.
 pub const HAVA_FALLBACK_MESAJ: &str = "\
-[TÜRK]: Sinan, şu an dış dünyadaki hava durumu verilerine erişemedim kanka, \
-yerel modda kalıp bilgisayarı korumaya devam ediyorum! 🏎️";
+[TÜRK]: şu an dış dünyadaki hava durumu verilerine erişemedim; \
+yerel modda kalıp bilgisayarı korumaya devam ediyorum.";
 
 /// open-meteo üzerinden güncel hava durumu (senkron sarmalayıcı, 3 sn timeout).
 pub fn canli_hava_durumu_cek(sehir: &str) -> Result<String, String> {
@@ -121,10 +121,7 @@ async fn hava_sicakligi(client: &reqwest::Client, lat: f64, lon: f64) -> Result<
 
 fn hava_yaniti_uret(sehir: &str, sicaklik: f32) -> String {
     let derece = sicaklik.round() as i32;
-    format!(
-        "[TÜRK]: {sehir}'de şu an hava güncel olarak {derece} derece kanka. \
-         Karşıyaka sahili esiyordur ama Selçuk'ta gökyüzü tam skydiving yapmalık, pürüzsüz! 🏎️🌤️"
-    )
+    format!("[TÜRK]: {sehir}'de şu an hava yaklaşık {derece}°C.")
 }
 
 /// Doğal dil girdisinden şehir adı ayıklar.
@@ -169,7 +166,7 @@ mod tests {
     #[test]
     fn test_sehir_ayikla() {
         assert_eq!(sehir_ayikla("izmirde hava durumu kaç"), "İzmir");
-        assert_eq!(sehir_ayikla("hava nasıl"), "İzmir");
+        assert_eq!(sehir_ayikla("hava nasıl"), "Istanbul");
     }
 
     #[test]

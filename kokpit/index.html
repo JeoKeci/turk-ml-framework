@@ -124,7 +124,7 @@
         </div>
         <div class="composer">
           <button type="button" class="btn btn-mic" id="mic-btn" title="Mikrofon">🎙</button>
-          <input id="cmd" type="text" placeholder='Örn: "benim adım Sinan" · "relu nedir" · "XOR DSL üret" · "aşırı uyum"' autocomplete="off" />
+          <input id="cmd" type="text" placeholder='Örn: "benim adım Deniz" · "relu nedir" · "XOR DSL üret" · "aşırı uyum"' autocomplete="off" />
           <button type="button" class="btn btn-primary" id="send-btn">Gönder</button>
         </div>
       </section>
@@ -1076,7 +1076,7 @@
           if (profile.name) {
             addBubble("bot", `Sizi **${profile.name}** olarak tanıyorum.${profile.role ? `\n- Rol: **${profile.role}**` : ""}`, { badges, chips });
           } else {
-            addBubble("bot", "Henüz adınızı bilmiyorum.\n\nÖrnek: **«benim adım Sinan»**", { badges, chips });
+            addBubble("bot", "Henüz adınızı bilmiyorum.\n\nÖrnek: **«benim adım Deniz»**", { badges, chips });
           }
         } else {
           addBubble("bot", `Profil:\n- Ad: **${profile.name || "(yok)"}**\n- Rol: **${profile.role || "(yok)"}**`, { badges, chips });
@@ -1339,7 +1339,7 @@
         setStatus("WASM yüklendi — beyin eğitiliyor…", "ok");
         addBubble("bot", `Merhaba${profile.name ? `, **${profile.name}**` : ""}. Ben **ALPER v${ALPER_VERSION}**.\n\n- ${st.intents} niyet · ${st.total} örnek · ${st.articles} makale\n- Önbellekli açılış · döviz + gündem\n- Mini-batch ${TRAIN_BATCH} · ${TRAIN_EPOCHS} epoch (yalnızca ilk/yeniden eğitim)`);
         await trainAlperBrain({ force: false });
-        addBubble("bot", `Beyin hazır. Deneyin:\n- «benim adım Sinan» · «relu nedir» · «bunu biraz daha aç»\n- «XOR DSL üret» · «aşırı uyum nasıl çözülür»\n- Öğret: \`Öğren: saati söylesene -> saat_tarih\``, {
+        addBubble("bot", `Beyin hazır. Deneyin:\n- «benim adım Deniz» · «relu nedir» · «bunu biraz daha aç»\n- «XOR DSL üret» · «aşırı uyum nasıl çözülür»\n- Öğret: \`Öğren: saati söylesene -> saat_tarih\``, {
           chips: followUpChips("selamlama"),
         });
       } catch (e) {

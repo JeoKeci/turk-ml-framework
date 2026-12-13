@@ -37,7 +37,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     for i in 0..n {
         for j in 0..784 {
-            let p = mnist.trn_img[i * 784 + j] as f64 / 255.0;
+            let p = f64::from(mnist.trn_img[i * 784 + j]) / 255.0;
             write!(w, "{p},")?;
         }
         writeln!(w, "{}", mnist.trn_lbl[i])?;

@@ -1,20 +1,20 @@
+//! DSL Örnek — main.turk dosyasını okuyup, XOR verisiyle gerçek eğitim yapar.
+//!
+//! Çalıştırmak için:
+//!   cargo run --example dsl_ornek
+//!
+//! `examples/main.turk` dosyasını okur (yoksa yerleşik mimari kullanılır).
+
 use env_logger::Builder;
 use log::{info, warn, LevelFilter};
 use ndarray::arr2;
+use turk::aktivasyon::Activation;
 use turk::error::Result;
-/// DSL Örnek — main.turk dosyasını okuyup, XOR verisiyle gerçek eğitim yapar.
-///
-/// Çalıştırmak için:
-///   cargo run --example dsl_ornek
-///
-/// `examples/main.turk` dosyasını okur (yoksa yerleşik mimari kullanılır).
-use turk::{
-    aktivasyon::Activation,
-    initializers::{GlorotUniform, Zeros},
-    layer::BatchNormalization,
-    model::{EarlyStopping, Sequential},
-    optimizer::Adam,
-};
+use turk::initializers::{GlorotUniform, Zeros};
+use turk::layer::BatchNormalization;
+use turk::model::{EarlyStopping, Sequential};
+use turk::optimizer::Adam;
+use turk::Float;
 
 fn main() -> Result<()> {
     // ── Loglama ────────────────────────────────────────────────────────────
@@ -44,8 +44,8 @@ fn main() -> Result<()> {
 
     // ── XOR veri seti ──────────────────────────────────────────────────────
     //   Girdi: 2 özellik   Çıktı: 1 sınıf
-    let x_train = arr2(&[[0.0_f64, 0.0], [0.0, 1.0], [1.0, 0.0], [1.0, 1.0]]);
-    let y_train = arr2(&[[0.0_f64], [1.0], [1.0], [0.0]]);
+    let x_train = arr2(&[[0.0_f64, 0.0], [0.0, 1.0], [1.0, 0.0], [1.0, 1.0]]).mapv(|v| v as Float);
+    let y_train = arr2(&[[0.0_f64], [1.0], [1.0], [0.0]]).mapv(|v| v as Float);
 
     // Doğrulama için aynı veri (küçük örnekte anlamlı)
     let x_val = x_train.clone();
@@ -125,17 +125,17 @@ fn main() -> Result<()> {
     // ── Tahmin ─────────────────────────────────────────────────────────────
     info!("--- XOR Tahminleri ---");
     let tahminler = model.predict(&x_train.view())?;
-    let girdiler = [
-        ([0.0_f64, 0.0], 0.0),
+    let girdiler: [([Float; 2], Float); 4] = [
+        ([0.0, 0.0], 0.0),
         ([0.0, 1.0], 1.0),
         ([1.0, 0.0], 1.0),
         ([1.0, 1.0], 0.0),
     ];
     let mut dogru = 0usize;
     for (idx, (girdi, beklenen)) in girdiler.iter().enumerate() {
-        let tahmin: f64 = tahminler[[idx, 0]];
-        let sinif: f64 = if tahmin > 0.5 { 1.0 } else { 0.0 };
-        let esit = (sinif - *beklenen).abs() < 1e-6_f64;
+        let tahmin: Float = tahminler[[idx, 0]];
+        let sinif: Float = if tahmin > 0.5 { 1.0 } else { 0.0 };
+        let esit = (sinif - *beklenen).abs() < 1e-6 as Float;
         if esit {
             dogru += 1;
         }

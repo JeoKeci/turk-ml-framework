@@ -4,10 +4,9 @@
 //! `bolme` parametresi ile doğrulama kümesi ayrılır (val set bellekte tutulur).
 
 use std::fs::File;
-use std::io::{Read, Seek, SeekFrom};
+use std::io::{BufRead, BufReader, Seek, SeekFrom};
 
 use crate::rastgele::uretec;
-use log::warn;
 use ndarray::Array2;
 use rand::seq::SliceRandom;
 
@@ -29,6 +28,9 @@ pub struct CsvSemasi {
     pub n_sutun: usize,
     pub ozellik_sayisi: usize,
     pub baslik_var: bool,
+    /// Sütun ayırıcı: `,` (varsayılan), `;` ya da sekme. `;` ve sekmede
+    /// ondalık virgül (`1,5`) de kabul edilir (Türkçe Excel CSV'leri).
+    pub ayirici: char,
     pub indeks: CsvSatirIndeksi,
     /// Eğitimde kullanılacak satır indeksleri (0..toplam_satir aralığından).
     pub egitim_satirlari: Vec<usize>,
@@ -167,6 +169,7 @@ impl CsvVeriAkisi {
             n_sutun: ozellik_sayisi + y.ncols(),
             ozellik_sayisi,
             baslik_var: false,
+            ayirici: ',',
             indeks: CsvSatirIndeksi {
                 satir_ofsetleri: vec![0; n],
                 toplam_satir: n,
@@ -285,7 +288,7 @@ impl CsvVeriAkisi {
 
 /// Tek epoch boyunca diskten veya bellekten batch üreten iterator.
 pub struct CsvEpochOkuyucu {
-    file: Option<File>,
+    file: Option<BufReader<File>>,
     sema: CsvSemasi,
     batch_boyutu: usize,
     okuma_sirasi: Vec<usize>,
@@ -315,7 +318,7 @@ impl CsvEpochOkuyucu {
             .map_err(|e| TurkError::IOError(format!("'{}' açılamadı: {e}", sema.kaynak)))?;
 
         Ok(Self {
-            file: Some(file),
+            file: Some(BufReader::new(file)),
             sema: sema.clone(),
             batch_boyutu,
             okuma_sirasi,
@@ -352,6 +355,7 @@ impl CsvEpochOkuyucu {
                 n_sutun: x.ncols() + y.ncols(),
                 ozellik_sayisi: x.ncols(),
                 baslik_var: false,
+                ayirici: ',',
                 indeks: CsvSatirIndeksi {
                     satir_ofsetleri: vec![],
                     toplam_satir: x.nrows(),
@@ -381,9 +385,9 @@ impl CsvEpochOkuyucu {
 
     fn satir_isle(&self, ham: &str, satir_no: usize) -> Result<(Vec<Float>, Float)> {
         let degerler: Vec<Float> = ham
-            .split(',')
+            .split(self.sema.ayirici)
             .enumerate()
-            .map(|(sutun, s)| hucre_ayristir(s, satir_no, sutun))
+            .map(|(sutun, s)| hucre_ayristir(s, satir_no, sutun, self.sema.ayirici))
             .collect::<Result<Vec<_>>>()?;
 
         if degerler.len() != self.sema.n_sutun {
@@ -505,7 +509,7 @@ fn csv_semasi_ve_indeks<F>(
 where
     F: FnMut(usize),
 {
-    let mut file = File::open(dosya_yolu).map_err(|e| {
+    let file = File::open(dosya_yolu).map_err(|e| {
         // MNIST dosyası yoksa nasıl elde edileceğini söyle
         let ipucu = if dosya_yolu.to_lowercase().contains("mnist") {
             format!("\n  İpucu: veriyi indirmek için `turk veri mnist {dosya_yolu}` çalıştırın.")
@@ -520,43 +524,55 @@ where
         };
         TurkError::IOError(format!("'{dosya_yolu}' açılamadı: {e}{ipucu}"))
     })?;
+    let mut file = BufReader::new(file);
 
     let mut ilk_satir = String::new();
-    dosyadan_satir_oku(&mut file, &mut ilk_satir)
-        .map_err(|e| TurkError::IOError(format!("Okuma hatası: {e}")))?;
+    // Bir sonraki satırın dosyadaki bayt ofseti (tamponlu okuyucuda elle izlenir)
+    let mut ofset = dosyadan_satir_oku(&mut file, &mut ilk_satir)
+        .map_err(|e| TurkError::IOError(format!("Okuma hatası: {e}")))? as u64;
+    // UTF-8 BOM (Excel) ilk sütun adına yapışmasın
+    let ilk_satir = ilk_satir.trim_start_matches('\u{feff}');
 
     if ilk_satir.trim().is_empty() {
         return Err(TurkError::DataError(format!("'{dosya_yolu}' boş dosya")));
     }
 
+    let ayirici = ayirici_bul(ilk_satir);
     let basliklar: Vec<String> = ilk_satir
-        .split(',')
+        .split(ayirici)
         .map(|s| s.trim().trim_matches('"').to_string())
         .collect();
 
     let n_sutun = basliklar.len();
     if n_sutun < 2 {
         return Err(TurkError::DataError(format!(
-            "'{dosya_yolu}' en az 2 sütun içermeli (özellik + hedef)."
+            "'{dosya_yolu}' en az 2 sütun içermeli (özellik + hedef). \
+             Desteklenen ayırıcılar: virgül, noktalı virgül ve sekme."
         )));
     }
 
-    let baslik_var = basliklar[0].parse::<Float>().is_err();
-    let hedef_idx = if baslik_var {
-        if let Some(ad) = hedef_kolon {
-            basliklar
-                .iter()
-                .position(|b| b.eq_ignore_ascii_case(ad))
-                .unwrap_or_else(|| {
-                    warn!("Hedef kolon '{ad}' bulunamadı, son sütun kullanılıyor.");
-                    n_sutun - 1
-                })
-        } else {
-            n_sutun - 1
+    let baslik_var = hucre_ayristir(&basliklar[0], 1, 0, ayirici).is_err();
+    let hedef_idx = match (hedef_kolon, baslik_var) {
+        (Some(ad), true) => basliklar
+            .iter()
+            .position(|b| {
+                use crate::metin::turkce_kucuk_harf as kucuk;
+                kucuk(b) == kucuk(ad.trim())
+            })
+            .ok_or_else(|| {
+                TurkError::DataError(format!(
+                    "'{dosya_yolu}' içinde '{ad}' adlı hedef sütun yok. Sütunlar: {}",
+                    basliklar.join(", ")
+                ))
+            })?,
+        (Some(ad), false) => {
+            return Err(TurkError::DataError(format!(
+                "'{dosya_yolu}' başlık satırı içermiyor; hedef_kolon=\"{ad}\" aranamaz \
+                 (başlıksız dosyalarda hedef son sütundur)."
+            )))
         }
-    } else {
-        // Başlık yok — ilk satır veri; ofset listesine geri ekle
-        n_sutun - 1
+        // Hedef belirtilmediyse son sütun
+        (None, _) => n_sutun - 1,
     };
 
     let mut satir_ofsetleri = Vec::new();
@@ -566,16 +582,15 @@ where
         satir_ofsetleri.push(0);
     }
 
+    let mut satir = String::new();
     loop {
-        let offset = file
-            .stream_position()
-            .map_err(|e| TurkError::IOError(format!("Ofset okunamadı: {e}")))?;
-        let mut satir = String::new();
+        let offset = ofset;
         let n = dosyadan_satir_oku(&mut file, &mut satir)
             .map_err(|e| TurkError::IOError(format!("Satır okunamadı: {e}")))?;
         if n == 0 {
             break;
         }
+        ofset += n as u64;
         if satir.trim().is_empty() {
             continue;
         }
@@ -609,6 +624,7 @@ where
         n_sutun,
         ozellik_sayisi: n_sutun - 1,
         baslik_var,
+        ayirici,
         indeks: indeks.clone(),
         egitim_satirlari: (0..indeks.toplam_satir).collect(),
     };
@@ -648,8 +664,10 @@ fn satirlari_oku(
     sema: &CsvSemasi,
     satir_indeksleri: &[usize],
 ) -> Result<(Array2<Float>, Array2<Float>)> {
-    let mut file = File::open(&sema.kaynak)
-        .map_err(|e| TurkError::IOError(format!("'{}' açılamadı: {e}", sema.kaynak)))?;
+    let mut file = BufReader::new(
+        File::open(&sema.kaynak)
+            .map_err(|e| TurkError::IOError(format!("'{}' açılamadı: {e}", sema.kaynak)))?,
+    );
 
     let mut x_satirlar = Vec::with_capacity(satir_indeksleri.len());
     let mut y_degerler = Vec::with_capacity(satir_indeksleri.len());
@@ -665,9 +683,9 @@ fn satirlari_oku(
 
         let degerler: Vec<Float> = ham
             .trim()
-            .split(',')
+            .split(sema.ayirici)
             .enumerate()
-            .map(|(sutun, s)| hucre_ayristir(s, satir_no, sutun))
+            .map(|(sutun, s)| hucre_ayristir(s, satir_no, sutun, sema.ayirici))
             .collect::<Result<Vec<_>>>()?;
         if degerler.len() != sema.n_sutun {
             return Err(TurkError::DataError(format!(
@@ -704,10 +722,34 @@ fn satirlari_oku(
 }
 
 /// Dosyadan tek satır okur (newline hariç).
+/// İlk satırdan sütun ayırıcıyı seçer: virgül (varsayılan), noktalı virgül
+/// ya da sekme. Ondalık virgüllü satırlarda (`1,5;2,5;0`) her sayıda en fazla
+/// bir virgül bulunur; bu yüzden virgül sayısı noktalı virgül sayısını en çok
+/// bir geçiyorsa noktalı virgül seçilir.
+fn ayirici_bul(satir: &str) -> char {
+    let say = |c: char| satir.matches(c).count();
+    let (virgul, noktali, sekme) = (say(','), say(';'), say('\t'));
+    if sekme > 0 && sekme >= virgul && sekme >= noktali {
+        '\t'
+    } else if noktali > 0 && virgul <= noktali + 1 {
+        ';'
+    } else {
+        ','
+    }
+}
+
 /// Tek bir CSV hücresini sayıya çevirir; sayı olmayan ve sonlu olmayan
 /// (NaN, inf) değerleri satır/sütun bilgisiyle reddeder.
-fn hucre_ayristir(ham: &str, satir_no: usize, sutun: usize) -> Result<Float> {
+fn hucre_ayristir(ham: &str, satir_no: usize, sutun: usize, ayirici: char) -> Result<Float> {
     let temiz = ham.trim().trim_matches('"');
+    // `;` / sekme ayırıcılı dosyalarda ondalık virgül: "1,5" → 1.5
+    let normal;
+    let temiz = if ayirici != ',' && temiz.contains(',') {
+        normal = temiz.replace(',', ".");
+        normal.as_str()
+    } else {
+        temiz
+    };
     let deger = temiz.parse::<Float>().map_err(|_| {
         TurkError::DataError(format!(
             "{satir_no}. veri satırı, {}. sütun: sayısal olmayan hücre '{temiz}'",
@@ -723,26 +765,20 @@ fn hucre_ayristir(ham: &str, satir_no: usize, sutun: usize) -> Result<Float> {
     Ok(deger)
 }
 
-fn dosyadan_satir_oku(file: &mut File, buf: &mut String) -> Result<usize> {
+fn dosyadan_satir_oku<R: BufRead>(okuyucu: &mut R, buf: &mut String) -> Result<usize> {
+    // Tamponlu okuma (önceden bayt bayt okunuyordu: büyük dosyada saniyeler
+    // süren sistem çağrısı) ve UTF-8 çözümleme (önceden her bayt ayrı bir
+    // karaktere çevriliyor, Türkçe sütun adları bozuluyordu).
     buf.clear();
-    let mut byte = [0u8; 1];
-    let mut count = 0usize;
-    loop {
-        match file.read(&mut byte) {
-            Ok(0) => break,
-            Ok(_) => {
-                count += 1;
-                if byte[0] == b'\n' {
-                    break;
-                }
-                buf.push(byte[0] as char);
-            }
-            Err(e) => {
-                return Err(TurkError::IOError(format!("Okuma hatası: {e}")));
-            }
-        }
+    let mut baytlar = Vec::new();
+    let n = okuyucu
+        .read_until(b'\n', &mut baytlar)
+        .map_err(|e| TurkError::IOError(format!("Okuma hatası: {e}")))?;
+    if baytlar.last() == Some(&b'\n') {
+        baytlar.pop();
     }
-    Ok(count)
+    buf.push_str(&String::from_utf8_lossy(&baytlar));
+    Ok(n)
 }
 
 #[cfg(test)]
@@ -797,6 +833,37 @@ mod tests {
             CsvVeriAkisi::yeni_bolme(&dosya, Some("y"), Some(0.5)).map(|_| ())
         });
         assert!(sonuc.is_ok());
+    }
+
+    #[test]
+    fn noktali_virgul_ve_ondalik_virgul() {
+        // Türkçe Excel: `;` ayırıcı, ondalık virgül, BOM ve Türkçe başlık
+        let (_dizin, dosya) = gecici_csv("\u{feff}Yaş;Gelir;Işık\n1,5;2;0\n3;4,25;1\n");
+        let sema = csv_semasi_oku(&dosya, Some("ışık")).unwrap();
+        assert_eq!(sema.ayirici, ';');
+        assert_eq!(sema.hedef_idx, 2);
+        let (x, y) = satirlari_oku(&sema, &[0, 1]).unwrap();
+        assert_eq!(x[[0, 0]], 1.5);
+        assert_eq!(x[[1, 1]], 4.25);
+        assert_eq!(y[[1, 0]], 1.0);
+
+        // BOM'lu dosyada ilk sütun adıyla hedef seçilebilir
+        let sema = csv_semasi_oku(&dosya, Some("yaş")).unwrap();
+        assert_eq!(sema.hedef_idx, 0);
+
+        let (_d2, sekmeli) = gecici_csv("a\tb\ty\n1\t2\t0\n");
+        assert_eq!(csv_semasi_oku(&sekmeli, None).unwrap().ayirici, '\t');
+    }
+
+    #[test]
+    fn olmayan_hedef_sutun_hata_verir() {
+        let (_dizin, dosya) = gecici_csv("a,b,c\n1,2,0\n");
+        let hata = csv_semasi_oku(&dosya, Some("zz")).unwrap_err().to_string();
+        assert!(hata.contains("'zz'") && hata.contains("a, b, c"), "{hata}");
+
+        let (_d2, basliksiz) = gecici_csv("1,2,0\n3,4,1\n");
+        assert!(csv_semasi_oku(&basliksiz, Some("c")).is_err());
+        assert!(csv_semasi_oku(&basliksiz, None).is_ok());
     }
 
     #[test]

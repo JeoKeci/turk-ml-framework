@@ -37,6 +37,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Hedef sütun bulunamazsa hata**: `veri_yukle(..., hedef_kolon="x")` artık sütunları listeleyen
+  açık bir hata verir (önceden uyarıyla son sütunu hedef alıp yanlış eğitiyordu); başlıksız
+  dosyada `hedef_kolon` verilirse de hata verir
+- **Noktalı virgüllü ve sekmeli CSV**: ayırıcı ilk satırdan algılanır; `;` / sekme dosyalarında
+  ondalık virgül (`1,5`) kabul edilir (Türkçe Excel CSV'leri). UTF-8 BOM ilk sütun adından atılır
+- **CSV okuma hızı ve UTF-8**: satırlar tamponlu okunur (36 MB dosyanın indekslenmesi 5,5 sn →
+  0,03 sn) ve UTF-8 olarak çözülür; Türkçe sütun adları (`Işık`, `yaş`) bozulmaz, hedef sütun
+  Türkçe büyük/küçük harf kurallarıyla eşleşir
+- `derle`, `egit` ve `veri_yukle` bilinmeyen parametre adlarında (`egit(10, 4, sabirr=3)`),
+  fazla konumsal değerde ve `adam(foo=1)` / `adam(0.1, 0.2)` gibi optimizer argümanlarında
+  hata verir (önceden sessizce yok sayılıyordu)
+- WASM: epoch metriklerinde doğruluk artık gerçekten ölçüldüğü epoch'ta yazılır (ALPER her epoch
+  sonunda ölçer; oyun alanında yalnızca son epoch, diğerleri `null`). Önceden her epoch'a son
+  doğruluk kopyalanıyordu
+- `turk veri mnist dosya.csv 0` indirmeye başlamadan reddedilir
 - **Dondurulmuş katmanlar eğitimde güncelleniyordu**: `set_trainable(false)` olan katmanlar
   artık optimizer adımından atlanır
 - **Geri yayılım ileri geçişi tekrarlamıyor**: ara girdiler `forward` sırasında saklanır.

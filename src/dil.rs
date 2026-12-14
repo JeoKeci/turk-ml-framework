@@ -1534,6 +1534,24 @@ impl TurkDil {
         let mut hedef_kolon: Option<String> = None;
         let mut bolme: Option<f64> = None;
 
+        komut_parametre_kontrol(
+            "veri_yukle",
+            icerik,
+            &[
+                "kaynak",
+                "dosya",
+                "source",
+                "hedef_kolon",
+                "hedef",
+                "label",
+                "etiket",
+                "bolme",
+                "val_oran",
+                "validation",
+            ],
+            0,
+        )?;
+
         // İlk tırnaklı string CSV yolu olarak kullanılır
         if let Some(yol) = ilk_tirnakli_deger(icerik) {
             dosya_yolu = Some(yol);
@@ -1870,6 +1888,32 @@ fn anahtar_ayirici(kisim: &str) -> Option<usize> {
         .filter(|&i| i < parantez)
 }
 
+/// Komut parametrelerini doğrular: yalnızca `izinli` adlara ve en fazla
+/// `azami_konumsal` konumsal değere izin verir. Yazım hatalı parametreler
+/// (ör. `egit(10, 4, sabirr=3)`) sessizce yok sayılmak yerine hata verir.
+fn komut_parametre_kontrol(
+    komut: &str,
+    icerik: &str,
+    izinli: &[&str],
+    azami_konumsal: usize,
+) -> Result<()> {
+    for anahtar in dsl_anahtar_degerler(icerik).keys() {
+        if !izinli.contains(&anahtar.as_str()) {
+            return Err(TurkError::SyntaxError(format!(
+                "{komut}: bilinmeyen parametre '{anahtar}' (geçerli adlar: {})",
+                izinli.join(", ")
+            )));
+        }
+    }
+    let konumsal = dsl_pozisyonel_tokenler(icerik).len();
+    if konumsal > azami_konumsal {
+        return Err(TurkError::SyntaxError(format!(
+            "{komut}: en fazla {azami_konumsal} konumsal parametre alır, {konumsal} verildi"
+        )));
+    }
+    Ok(())
+}
+
 fn dsl_anahtar_degerler(icerik: &str) -> HashMap<String, String> {
     let mut map = HashMap::new();
     for kisim in ust_duzey_bol(icerik) {
@@ -1917,6 +1961,21 @@ fn sayi_parse(s: &str, ad: &str) -> Result<f64> {
 }
 
 fn derle_parametreleri_parse(icerik: &str) -> Result<DerleParametreleri> {
+    komut_parametre_kontrol(
+        "derle",
+        icerik,
+        &[
+            "optimizer",
+            "eniyileyici",
+            "loss",
+            "kayip",
+            "ogrenme_orani",
+            "lr",
+            "learning_rate",
+            "cihaz",
+        ],
+        2,
+    )?;
     let map = dsl_anahtar_degerler(icerik);
     let poz = dsl_pozisyonel_tokenler(icerik);
 
@@ -1931,19 +1990,25 @@ fn derle_parametreleri_parse(icerik: &str) -> Result<DerleParametreleri> {
 
     // `adam(0.01)` veya `adam(ogrenme_orani=0.01)` — satır içi öğrenme oranı
     let (optimizer, opt_argumanlar) = cagri_ayir(&optimizer_token);
+    if opt_argumanlar.len() > 1 {
+        return Err(TurkError::SyntaxError(format!(
+            "{optimizer}(...): yalnızca öğrenme oranı verilebilir, ör. {optimizer}(0.01)"
+        )));
+    }
     let mut satir_ici_lr = None;
     for arg in &opt_argumanlar {
         match anahtar_ayirici(arg) {
             Some(pos) => {
                 let anahtar = arg[..pos].trim().to_lowercase();
-                if matches!(anahtar.as_str(), "ogrenme_orani" | "lr" | "learning_rate") {
-                    satir_ici_lr = Some(sayi_parse(&arg[pos + 1..], "ogrenme_orani")?);
+                if !matches!(anahtar.as_str(), "ogrenme_orani" | "lr" | "learning_rate") {
+                    return Err(TurkError::SyntaxError(format!(
+                        "{optimizer}(...): bilinmeyen parametre '{anahtar}' \
+                         (geçerli adlar: ogrenme_orani, lr, learning_rate)"
+                    )));
                 }
+                satir_ici_lr = Some(sayi_parse(&arg[pos + 1..], "ogrenme_orani")?);
             }
-            None if satir_ici_lr.is_none() => {
-                satir_ici_lr = Some(sayi_parse(arg, "ogrenme_orani")?);
-            }
-            None => {}
+            None => satir_ici_lr = Some(sayi_parse(arg, "ogrenme_orani")?),
         }
     }
 
@@ -2127,6 +2192,24 @@ fn sinif_kimliklerini_dogrula(y: &ndarray::Array2<Float>, k: usize) -> Result<()
 }
 
 fn egit_parametreleri_parse(icerik: &str) -> Result<EgitParametreleri> {
+    komut_parametre_kontrol(
+        "egit",
+        icerik,
+        &[
+            "epoch",
+            "epochs",
+            "batch_boyutu",
+            "batch",
+            "devam_et",
+            "devam",
+            "sabir",
+            "patience",
+            "min_delta",
+            "esik",
+            "gecmis",
+        ],
+        3,
+    )?;
     let map = dsl_anahtar_degerler(icerik);
     let poz = dsl_pozisyonel_tokenler(icerik);
 
@@ -2678,6 +2761,32 @@ mod tests {
             .unwrap_err()
             .to_string();
         assert!(hata.contains("çok büyük"), "{hata}");
+    }
+
+    #[test]
+    fn bilinmeyen_komut_parametresi_hata_verir() {
+        let mut dil = TurkDil::new();
+        for k in [
+            "veri_yukle(\"xor\")",
+            "model_olustur()",
+            "katman_ekle(yogun(2, 1, \"sigmoid\"))",
+            "derle(adam, mse)",
+        ] {
+            dil.calistir(k).unwrap();
+        }
+        for (komut, beklenen) in [
+            ("veri_yukle(\"xor\", bolmee=0.2)", "bolmee"),
+            ("derle(adam, mse, ogrenmee_orani=0.1)", "ogrenmee_orani"),
+            ("derle(adam(foo=1), mse)", "foo"),
+            ("derle(adam(0.1, 0.2), mse)", "yalnızca öğrenme oranı"),
+            ("egit(10, 4, sabirr=3)", "sabirr"),
+            ("egit(1, 2, 3, 4, 5)", "konumsal"),
+        ] {
+            let hata = dil.calistir(komut).unwrap_err().to_string();
+            assert!(hata.contains(beklenen), "{komut}: {hata}");
+        }
+        assert!(egit_parametreleri_parse("10, 4, sabir=3, min_delta=0.001").is_ok());
+        assert!(derle_parametreleri_parse("adam(lr=0.01), kayip=mse, cihaz=cpu").is_ok());
     }
 
     #[test]

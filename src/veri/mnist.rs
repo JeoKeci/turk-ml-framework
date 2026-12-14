@@ -23,6 +23,11 @@ pub const AZAMI_SATIR: usize = 60_000;
 /// MNIST eğitim kümesini indirir ve `cikti` CSV'sine ilk `satir` örneği yazar.
 /// Yazılan satır sayısını döndürür.
 pub fn mnist_csv_indir(cikti: &Path, satir: usize) -> Result<usize> {
+    if satir == 0 {
+        return Err(TurkError::ValueError(
+            "MNIST satır sayısı en az 1 olmalı (indirme başlamadan reddedildi)".into(),
+        ));
+    }
     let kaynak =
         std::env::var("TURK_MNIST_KAYNAK").unwrap_or_else(|_| VARSAYILAN_KAYNAK.to_string());
     let goruntuler = gz_ac(&oku(&kaynak, GORUNTU_DOSYASI)?)?;
@@ -194,5 +199,11 @@ mod tests {
     fn bozuk_baslik_reddedilir() {
         assert!(idx_ayristir(&[0, 0, 8, 1, 0, 0, 0, 1], 0x0803, 8).is_err());
         assert!(idx_ayristir(&[0, 0], 0x0801, 8).is_err());
+    }
+
+    #[test]
+    fn sifir_satir_indirmeden_reddedilir() {
+        let hata = mnist_csv_indir(Path::new("kullanilmaz.csv"), 0).unwrap_err();
+        assert!(hata.to_string().contains("en az 1"), "{hata}");
     }
 }

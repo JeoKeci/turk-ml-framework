@@ -23,7 +23,9 @@ use wasm_bindgen::prelude::*;
 struct EpochMetrik {
     epoch: usize,
     loss: f64,
-    accuracy: f64,
+    /// Yalnızca gerçekten ölçülen epoch'larda dolu; diğerleri JSON'da `null`
+    /// (grafikte boşluk). Önceden her epoch'a son doğruluk yazılıyordu.
+    accuracy: Option<f64>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -84,7 +86,7 @@ impl TurkWasmRunner {
                     metrics.push(EpochMetrik {
                         epoch: *epoch,
                         loss: *train_loss,
-                        accuracy: 0.0, // eğitim sonrası doldurulur
+                        accuracy: None, // son epoch eğitim sonrası ölçülür
                     });
                 }
                 logs.push(ilerleme_log(&olay));
@@ -111,9 +113,9 @@ impl TurkWasmRunner {
         // Son kalan kanal mesajları
         bosalt(&rx, &mut logs, &mut metrics);
 
-        let accuracy = self.dataset_accuracy().unwrap_or(0.0);
-        for m in &mut metrics {
-            m.accuracy = accuracy;
+        // Doğruluk yalnızca eğitim sonunda ölçülür: son epoch'a yazılır
+        if let Some(son) = metrics.last_mut() {
+            son.accuracy = self.dataset_accuracy();
         }
 
         let (input_dim, output_dim) = self.model_dims();
@@ -417,27 +419,31 @@ impl AlperBeyin {
 
         let epochs = epochs.max(1);
         let batch = batch_size.clamp(1, n);
-        let history = self
-            .model
-            .fit(&x.view(), &y.view(), epochs, batch, None)
-            .map_err(|e| JsValue::from_str(&format!("ALPER eğitim hatası: {e}")))?;
 
-        let mut metrics = Vec::with_capacity(history.train_losses.len());
-        for (i, &loss) in history.train_losses.iter().enumerate() {
+        // Her epoch ayrı eğitilir ve doğruluk o epoch'un sonunda ölçülür
+        // (optimizer durumu epoch'lar arasında korunur).
+        let mut metrics = Vec::with_capacity(epochs);
+        let mut final_accuracy = 0.0;
+        for epoch in 1..=epochs {
+            let history = self
+                .model
+                .fit(&x.view(), &y.view(), 1, batch, None)
+                .map_err(|e| JsValue::from_str(&format!("ALPER eğitim hatası: {e}")))?;
+            let pred = self
+                .model
+                .predict(&x.view())
+                .map_err(|e| JsValue::from_str(&format!("doğruluk tahmini: {e}")))?;
+            final_accuracy = dtype::to_f64(Accuracy::new().compute(&y.view(), &pred.view()));
             metrics.push(EpochMetrik {
-                epoch: i + 1,
-                loss: dtype::to_f64(loss),
-                accuracy: 0.0,
+                epoch,
+                loss: history
+                    .train_losses
+                    .last()
+                    .copied()
+                    .map(dtype::to_f64)
+                    .unwrap_or(0.0),
+                accuracy: Some(final_accuracy),
             });
-        }
-
-        let pred = self
-            .model
-            .predict(&x.view())
-            .map_err(|e| JsValue::from_str(&format!("doğruluk tahmini: {e}")))?;
-        let final_accuracy = dtype::to_f64(Accuracy::new().compute(&y.view(), &pred.view()));
-        for m in &mut metrics {
-            m.accuracy = final_accuracy;
         }
 
         let sonuc = AlperEgitimSonuc {

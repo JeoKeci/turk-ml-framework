@@ -34,8 +34,8 @@ Hızlı kurulum için aşağıdaki adımları izleyebilirsiniz:
 
 ```bash
 # Depoyu klonlayın
-git clone https://github.com/kullaniciadi/turk.git
-cd turk
+git clone https://github.com/SphereXLabs/turk-ml-framework.git
+cd turk-ml-framework
 
 # Projeyi derleyin
 cargo build --release
@@ -67,8 +67,8 @@ cargo run --release
 
 4. **TÜRK Projesini İndirin ve Derleyin**:
    ```batch
-   git clone https://github.com/kullaniciadi/turk.git
-   cd turk
+   git clone https://github.com/SphereXLabs/turk-ml-framework.git
+   cd turk-ml-framework
    cargo build --release
    ```
 
@@ -99,8 +99,8 @@ cargo run --release
 
 4. **TÜRK Projesini İndirin ve Derleyin**:
    ```bash
-   git clone https://github.com/kullaniciadi/turk.git
-   cd turk
+   git clone https://github.com/SphereXLabs/turk-ml-framework.git
+   cd turk-ml-framework
    cargo build --release
    ```
 
@@ -137,8 +137,8 @@ cargo run --release
 
 3. **TÜRK Projesini İndirin ve Derleyin**:
    ```bash
-   git clone https://github.com/kullaniciadi/turk.git
-   cd turk
+   git clone https://github.com/SphereXLabs/turk-ml-framework.git
+   cd turk-ml-framework
    cargo build --release
    ```
 

@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.0] — 2026-12-14
+
 ### Added
 
 - **Betik yorumlayıcısı (`src/betik.rs`)** — `.turk` dosyalarında değişkenler, ifadeler
@@ -41,6 +43,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Paket adı `turk-ml`** — `turk` adı crates.io ve PyPI'da alınmış olduğu için. Kütüphane
+  adı (`use turk::...`) ve `turk` komutu değişmedi
+- **PyPI wheel'i** — `pip install turk-ml`, Rust gerektirmeden `turk` aracını kurar (maturin);
+  sürüm iş akışı crates.io ve PyPI'ya (Trusted Publishing) yayınlar, CI yayın provası yapar
 - `turk run` / `turk check`, Model Zoo ve WASM playground aynı betik yorumlayıcısını kullanır;
   sözdizimi hataları (kapanmayan blok dahil) çalıştırmadan önce bulunur
 

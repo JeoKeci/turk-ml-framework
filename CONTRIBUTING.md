@@ -119,7 +119,7 @@ Her değişiklik için test eklenmeli ve mevcut testler başarıyla çalıştır
 cargo test
 
 # Belirli bir test modülünü çalıştır
-cargo test --package turk --lib tests::model_tests
+cargo test --package turk-ml --lib tests::model_tests
 
 # Belirli bir testi çalıştır
 cargo test test_sequential_model

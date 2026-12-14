@@ -84,3 +84,21 @@ jobs:
           --target wasm32-unknown-unknown
           --no-default-features
           --features wasm
+
+  package:
+    name: Package (crates.io + PyPI)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: crates.io paketi (yayın provası)
+        run: cargo publish --dry-run --locked
+      - name: PyPI wheel derle ve kur
+        run: |
+          python3 -m venv /tmp/v
+          /tmp/v/bin/pip install "maturin>=1.5,<2.0"
+          /tmp/v/bin/maturin build --release --out dist
+          /tmp/v/bin/pip install dist/*.whl
+          /tmp/v/bin/turk check examples/xor.turk

@@ -1,17 +1,31 @@
 [package]
-name = "turk"
-version = "0.4.0"
+name = "turk-ml"
+version = "0.5.0"
 edition = "2021"
 authors = ["SphereXLabs <turkdilmodeli@gmail.com>"]
-description = "Türkçe DSL ve sinir ağı kütüphanesi — Sequential MLP, Embedding/Conv1D, WASM playground ve ALPER asistanı"
+description = "TÜRK: Türkçe yapay zeka dili ve sinir ağı kütüphanesi — Türkçe DSL, LSTM/GRU/dikkat, Türkçe BPE tokenizer, WASM playground"
 license = "MIT"
 repository = "https://github.com/SphereXLabs/turk-ml-framework"
-documentation = "https://docs.rs/turk"
+documentation = "https://docs.rs/turk-ml"
+homepage = "https://spherexlabs.github.io/turk-ml-framework/"
 # Sadece kütüphane olarak derleme yapmak için default-features
 default-run = "turk"
 readme = "README.md"
-categories = ["science", "machine-learning", "neural-networks"]
-keywords = ["turk", "turkish", "neural-network", "deep-learning", "dsl", "wasm"]
+categories = ["science", "command-line-utilities", "wasm"]
+keywords = ["turkish", "neural-network", "deep-learning", "dsl", "nlp"]
+# crates.io paketine girmeyecek dosyalar (paket 10 MB sınırının altında kalsın)
+exclude = [
+    "target/",
+    "kokpit/",
+    "playground/",
+    "scripts/",
+    "python/",
+    "editors/",
+    ".github/",
+    "examples/taslak/",
+    "*.csv",
+    "!model_zoo/xor/xor_data.csv",
+]
 
 [lib]
 name = "turk"

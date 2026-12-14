@@ -2,7 +2,7 @@ from setuptools import setup
 
 setup(
     name="turk",
-    version="0.3.0",
+    version="0.5.0",
     py_modules=["turk", "cli"],
     install_requires=[],
     extras_require={"numpy": ["numpy>=1.19.0"]},

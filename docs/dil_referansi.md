@@ -226,7 +226,7 @@ Yerleşik veri setleri (aynı adlı bir dosya yoksa bellekten üretilir):
 | 2. konumsal / `batch_boyutu` / `batch` | Batch boyutu |
 | `sabir` | Erken durdurma: iyileşme olmadan beklenecek epoch |
 | `min_delta` | Erken durdurma: iyileşme sayılacak en küçük fark (varsayılan `0.0001`) |
-| `devam_et` | `evet` ise son `kaydet` dosyasından eğitime devam eder |
+| `devam_et` | `evet` ise son `kaydet` dosyasından eğitime devam eder. Dosya ağırlıklarla birlikte optimizer'ın ayarlarını ve birikmiş durumunu (Adam momentleri, SGD hızı, adım sayaçları) da taşır; devam, kesintisiz eğitimle aynı sonucu verir |
 | `gecmis` | Eğitim geçmişinin (kayıplar) yazılacağı JSON dosyası, ör. `gecmis="gecmis.json"` |
 
 `egit` çalışma dizinine kendiliğinden dosya yazmaz. `kaydet("model.json")` eğitimden önce

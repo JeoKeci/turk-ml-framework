@@ -45,6 +45,14 @@ pub trait Optimizer: fmt::Debug + Send + Sync {
 
     /// Optimizer'ın tipini döndürür
     fn optimizer_type(&self) -> &'static str;
+
+    /// Ayarları ve birikmiş durumu içeren tam kayıt (checkpoint için).
+    ///
+    /// `None` dönen (ör. kullanıcı tanımlı) optimizer'lar yalnızca öğrenme
+    /// oranıyla kaydedilir; checkpoint'ten devam ederken durumları sıfırlanır.
+    fn kayit(&self) -> Option<OptimizerKaydi> {
+        None
+    }
 }
 
 /// Optimizer için Clone trait'i implementasyonu
@@ -90,6 +98,176 @@ impl Momentler {
             durum.insert(katman, Momentler::yeni(w, b));
         }
         durum.get_mut(&katman).expect("az önce eklendi")
+    }
+}
+
+/// Bir katmanın kaydedilebilir optimizer durumu (checkpoint için).
+///
+/// SGD momentumunda hız `m_w`/`m_b`, RMSProp'ta kare gradyan ortalaması
+/// `v_w`/`v_b`, Adam/AdamW'da birinci ve ikinci momentler ve adım sayacı `t`
+/// tutulur. Kullanılmayan alanlar sıfır matristir.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct KatmanDurumu {
+    /// Modeldeki katman indeksi
+    pub katman: usize,
+    pub m_w: Array2<Float>,
+    pub m_b: Array2<Float>,
+    pub v_w: Array2<Float>,
+    pub v_b: Array2<Float>,
+    /// Bu katmanda atılan Adam adımı sayısı (sapma düzeltmesi için)
+    pub t: i32,
+}
+
+/// Optimizer'ın tam kaydı: türü, bütün ayarları ve eğitim sırasında biriken
+/// durumu. Checkpoint dosyasına yazılır; [`optimizer_kayittan`] ile aynı
+/// optimizer kaldığı yerden geri kurulur.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct OptimizerKaydi {
+    /// "sgd", "adam", "adamw" veya "rmsprop"
+    pub tur: String,
+    pub learning_rate: Float,
+    /// SGD momentumu
+    pub momentum: Option<Float>,
+    /// SGD Nesterov
+    #[serde(default)]
+    pub nesterov: bool,
+    pub beta1: Option<Float>,
+    pub beta2: Option<Float>,
+    pub epsilon: Option<Float>,
+    pub weight_decay: Option<Float>,
+    /// SGD: öğrenme oranı azalması; RMSProp: kare ortalama bozunumu (rho)
+    pub decay: Option<Float>,
+    /// SGD adım sayacı (öğrenme oranı azalması için)
+    #[serde(default)]
+    pub iterations: u64,
+    /// Katman indeksine göre sıralı durum
+    #[serde(default)]
+    pub katmanlar: Vec<KatmanDurumu>,
+}
+
+impl OptimizerKaydi {
+    fn yeni(tur: &str, learning_rate: Float) -> Self {
+        Self {
+            tur: tur.to_string(),
+            learning_rate,
+            momentum: None,
+            nesterov: false,
+            beta1: None,
+            beta2: None,
+            epsilon: None,
+            weight_decay: None,
+            decay: None,
+            iterations: 0,
+            katmanlar: Vec::new(),
+        }
+    }
+}
+
+fn durumu_kaydet(durum: &HashMap<usize, Momentler>) -> Vec<KatmanDurumu> {
+    let mut katmanlar: Vec<KatmanDurumu> = durum
+        .iter()
+        .map(|(&katman, m)| KatmanDurumu {
+            katman,
+            m_w: m.m_w.clone(),
+            m_b: m.m_b.clone(),
+            v_w: m.v_w.clone(),
+            v_b: m.v_b.clone(),
+            t: m.t,
+        })
+        .collect();
+    katmanlar.sort_by_key(|k| k.katman);
+    katmanlar
+}
+
+fn durumu_yukle(katmanlar: &[KatmanDurumu]) -> Result<HashMap<usize, Momentler>> {
+    let mut durum = HashMap::with_capacity(katmanlar.len());
+    for k in katmanlar {
+        if k.m_w.dim() != k.v_w.dim() || k.m_b.dim() != k.v_b.dim() {
+            return Err(TurkError::deserialization_error(&format!(
+                "Optimizer durumu bozuk: katman {} moment boyutları uyuşmuyor \
+                 (m_w {:?}, v_w {:?}, m_b {:?}, v_b {:?})",
+                k.katman,
+                k.m_w.dim(),
+                k.v_w.dim(),
+                k.m_b.dim(),
+                k.v_b.dim()
+            )));
+        }
+        let sonlu = [&k.m_w, &k.m_b, &k.v_w, &k.v_b]
+            .iter()
+            .all(|a| a.iter().all(|x| x.is_finite()));
+        if !sonlu || k.t < 0 {
+            return Err(TurkError::deserialization_error(&format!(
+                "Optimizer durumu bozuk: katman {} NaN/sonsuz değer ya da negatif adım sayısı içeriyor",
+                k.katman
+            )));
+        }
+        if durum
+            .insert(
+                k.katman,
+                Momentler {
+                    m_w: k.m_w.clone(),
+                    m_b: k.m_b.clone(),
+                    v_w: k.v_w.clone(),
+                    v_b: k.v_b.clone(),
+                    t: k.t,
+                },
+            )
+            .is_some()
+        {
+            return Err(TurkError::deserialization_error(&format!(
+                "Optimizer durumu bozuk: katman {} iki kez kaydedilmiş",
+                k.katman
+            )));
+        }
+    }
+    Ok(durum)
+}
+
+/// Kayıttan optimizer'ı ayarları ve birikmiş durumuyla birlikte kurar.
+///
+/// Eğitime checkpoint'ten devam ederken kullanılır: Adam momentleri, SGD hızı
+/// ve adım sayaçları kaydedildiği andaki değerleriyle geri gelir.
+pub fn optimizer_kayittan(k: &OptimizerKaydi) -> Result<Box<dyn Optimizer>> {
+    let durum = durumu_yukle(&k.katmanlar)?;
+    let lr = k.learning_rate;
+    match k.tur.to_lowercase().as_str() {
+        "sgd" => {
+            let mut o = SGD::new(lr, k.momentum, k.nesterov);
+            o.decay = k.decay.unwrap_or(0.0);
+            o.iterations = k.iterations as usize;
+            o.durum = durum;
+            Ok(Box::new(o))
+        }
+        "adam" => {
+            let mut o = Adam::new(
+                lr,
+                k.beta1.unwrap_or(0.9),
+                k.beta2.unwrap_or(0.999),
+                k.epsilon.unwrap_or(1e-8),
+            );
+            o.durum = durum;
+            Ok(Box::new(o))
+        }
+        "adamw" => {
+            let mut o = AdamW::new(
+                lr,
+                k.beta1.unwrap_or(0.9),
+                k.beta2.unwrap_or(0.999),
+                k.epsilon.unwrap_or(1e-8),
+                k.weight_decay.unwrap_or(0.01),
+            );
+            o.durum = durum;
+            Ok(Box::new(o))
+        }
+        "rmsprop" => {
+            let mut o = RMSProp::new(lr, k.decay.unwrap_or(0.9), k.epsilon.unwrap_or(1e-8));
+            o.durum = durum;
+            Ok(Box::new(o))
+        }
+        diger => Err(TurkError::ValueError(format!(
+            "Bilinmeyen optimizer: {diger}"
+        ))),
     }
 }
 
@@ -327,6 +505,16 @@ impl Optimizer for SGD {
         Box::new(self.clone())
     }
 
+    fn kayit(&self) -> Option<OptimizerKaydi> {
+        let mut k = OptimizerKaydi::yeni("sgd", self.learning_rate);
+        k.momentum = self.momentum;
+        k.nesterov = self.nesterov;
+        k.decay = Some(self.decay);
+        k.iterations = self.iterations as u64;
+        k.katmanlar = durumu_kaydet(&self.durum);
+        Some(k)
+    }
+
     fn reset(&mut self) {
         self.durum.clear();
         self.velocity_weights = None;
@@ -488,6 +676,15 @@ impl Optimizer for Adam {
 
     fn set_learning_rate(&mut self, learning_rate: Float) {
         self.learning_rate = learning_rate;
+    }
+
+    fn kayit(&self) -> Option<OptimizerKaydi> {
+        let mut k = OptimizerKaydi::yeni("adam", self.learning_rate);
+        k.beta1 = Some(self.beta1);
+        k.beta2 = Some(self.beta2);
+        k.epsilon = Some(self.epsilon);
+        k.katmanlar = durumu_kaydet(&self.durum);
+        Some(k)
     }
 
     fn reset(&mut self) {
@@ -677,6 +874,16 @@ impl Optimizer for AdamW {
         self.learning_rate = learning_rate;
     }
 
+    fn kayit(&self) -> Option<OptimizerKaydi> {
+        let mut k = OptimizerKaydi::yeni("adamw", self.learning_rate);
+        k.beta1 = Some(self.beta1);
+        k.beta2 = Some(self.beta2);
+        k.epsilon = Some(self.epsilon);
+        k.weight_decay = Some(self.weight_decay);
+        k.katmanlar = durumu_kaydet(&self.durum);
+        Some(k)
+    }
+
     fn reset(&mut self) {
         self.durum.clear();
         self.m_weights = None;
@@ -821,6 +1028,14 @@ impl Optimizer for RMSProp {
         self.learning_rate = learning_rate;
     }
 
+    fn kayit(&self) -> Option<OptimizerKaydi> {
+        let mut k = OptimizerKaydi::yeni("rmsprop", self.learning_rate);
+        k.decay = Some(self.decay);
+        k.epsilon = Some(self.epsilon);
+        k.katmanlar = durumu_kaydet(&self.durum);
+        Some(k)
+    }
+
     fn reset(&mut self) {
         self.durum.clear();
         self.cache_weights = None;
@@ -862,9 +1077,9 @@ pub fn create_optimizer_from_params(
 ) -> Result<Box<dyn Optimizer>> {
     match optimizer_type.to_lowercase().as_str() {
         "sgd" => {
-            let momentum_val = momentum.unwrap_or(0.0);
-            let nesterov = momentum_val > 0.0;
-            Ok(Box::new(SGD::new(learning_rate, momentum, nesterov)))
+            // Eski kayıtlar Nesterov bilgisini taşımaz; momentum varsa klasik
+            // momentum kullanılır (önceden her momentumlu SGD Nesterov'a dönüyordu).
+            Ok(Box::new(SGD::new(learning_rate, momentum, false)))
         }
         "adam" => {
             let beta1_val = beta1.unwrap_or(0.9);
@@ -952,6 +1167,27 @@ mod tests {
             adim(&mut adam, 0, &mut w, g);
         }
         assert!((w[[0, 0]] - 3.0).abs() < 0.01, "w = {}", w[[0, 0]]);
+    }
+
+    #[test]
+    fn kayittan_kurulum_bozuk_durumu_reddeder() {
+        let mut adam = Adam::new(0.1, 0.9, 0.999, 1e-8);
+        let mut w = arr2(&[[0.0, 0.0]]);
+        adim(&mut adam, 0, &mut w, 1.0);
+        let saglam = adam.kayit().unwrap();
+        assert!(optimizer_kayittan(&saglam).is_ok());
+
+        let mut boyut = saglam.clone();
+        boyut.katmanlar[0].v_w = Array2::zeros((3, 3));
+        let mut nan = saglam.clone();
+        nan.katmanlar[0].m_w[[0, 0]] = Float::NAN;
+        let mut cift = saglam.clone();
+        cift.katmanlar.push(cift.katmanlar[0].clone());
+        let mut tur = saglam.clone();
+        tur.tur = "bilinmeyen".into();
+        for bozuk in [boyut, nan, cift, tur] {
+            assert!(optimizer_kayittan(&bozuk).is_err(), "{:?}", bozuk.tur);
+        }
     }
 
     #[test]

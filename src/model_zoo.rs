@@ -171,7 +171,10 @@ pub fn manifest_dogrula(manifest: &ZooManifest, kok: &Path) -> Vec<String> {
         }
         for (alan, yol) in [("veri", &m.veri), ("agirlik", &m.agirlik)] {
             if let Some(yol) = yol {
-                if !yol.starts_with(&format!("{id}/")) {
+                let kacak = Path::new(yol)
+                    .components()
+                    .any(|c| !matches!(c, std::path::Component::Normal(_)));
+                if !yol.starts_with(&format!("{id}/")) || kacak {
                     sorunlar.push(format!(
                         "'{id}': {alan} '{yol}' model klasörünün ({id}/) içinde olmalı"
                     ));
@@ -303,7 +306,12 @@ mod tests {
         let mut kopya = m.models[0].clone();
         kopya.turk_dosya = "baska/model.turk".into();
         kopya.veri = Some("../disarida.csv".into());
+        let mut kacak = m.models[0].clone();
+        kacak.id = "kacak_yol".into();
+        kacak.turk_dosya = "kacak_yol/model.turk".into();
+        kacak.veri = Some("kacak_yol/../xor/xor_data.csv".into());
         m.models.push(kopya);
+        m.models.push(kacak);
         m.models.push(ZooModelMeta {
             id: "Kotu-Id".into(),
             ad: "x".into(),
@@ -314,6 +322,10 @@ mod tests {
             etiketler: vec![],
         });
         let s = manifest_dogrula(&m, &kok).join("\n");
+        assert!(
+            s.contains("'kacak_yol': veri"),
+            "klasör dışına çıkan yol yakalanmalı:\n{s}"
+        );
         for beklenen in [
             "birden fazla",
             "turk_dosya",

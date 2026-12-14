@@ -1919,6 +1919,12 @@ fn optimizer_olustur(ad: &str, lr: Option<f64>) -> Result<Box<dyn crate::optimiz
         }
     }
     let lr = dtype::from_f64(lr.unwrap_or(0.001));
+    // f32 derlemesinde çok küçük/büyük f64 değerler 0 ya da sonsuza yuvarlanabilir
+    if !lr.is_finite() || lr <= 0.0 {
+        return Err(TurkError::ValueError(format!(
+            "Öğrenme oranı bu sayı duyarlığında temsil edilemiyor: {lr}"
+        )));
+    }
     match ad.to_lowercase().as_str() {
         "sgd" => Ok(Box::new(SGD::new(lr, None, false))),
         "adam" => Ok(Box::new(Adam::new(lr, 0.9, 0.999, 1e-8))),

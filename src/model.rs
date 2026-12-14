@@ -1093,7 +1093,9 @@ impl Sequential {
 
         // Doğrulama kaybını hesapla (eğer varsa) — çıkarım modu
         let val_loss = if let Some((x_val, y_val)) = validation_data {
-            Some(self.validation_loss(x_val, y_val)?)
+            let kayip = self.validation_loss(x_val, y_val)?;
+            kayip_sonlu_mu(kayip)?;
+            Some(kayip)
         } else {
             None
         };
@@ -1317,7 +1319,9 @@ impl Sequential {
         let avg_train_loss = total_loss / batch_count as Float;
 
         let val_loss = if let Some((x_val, y_val)) = validation_data {
-            Some(self.validation_loss(&x_val.view(), &y_val.view())?)
+            let kayip = self.validation_loss(&x_val.view(), &y_val.view())?;
+            kayip_sonlu_mu(kayip)?;
+            Some(kayip)
         } else {
             None
         };

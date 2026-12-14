@@ -42,6 +42,11 @@ pub fn csv_yaz(goruntuler: &[u8], etiketler: &[u8], cikti: &Path, satir: usize) 
     if pikseller.len() < n_goruntu * PIKSEL || etiket_baytlari.len() < n_etiket {
         return Err(TurkError::DataError("MNIST dosyası eksik/bozuk".into()));
     }
+    if n_goruntu == 0 {
+        return Err(TurkError::DataError(
+            "MNIST dosyasında hiç örnek yok".into(),
+        ));
+    }
     let n = satir.clamp(1, n_goruntu);
 
     let dosya = File::create(cikti)
@@ -176,6 +181,13 @@ mod tests {
         let akis =
             crate::veri::csv_akisi::CsvVeriAkisi::yeni(cikti.to_str().unwrap(), None).unwrap();
         assert_eq!(akis.ozellik_sayisi(), PIKSEL);
+    }
+
+    #[test]
+    fn bos_mnist_reddedilir() {
+        let (g, e) = sahte_mnist(0);
+        let dizin = tempfile::tempdir().unwrap();
+        assert!(csv_yaz(&g, &e, &dizin.path().join("m.csv"), 10).is_err());
     }
 
     #[test]

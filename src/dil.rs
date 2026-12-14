@@ -847,6 +847,8 @@ impl TurkDil {
                      (çalıştırmadan önce dosyayı oluşturun)"
                 );
                 self.harici_veri_bekleniyor = true;
+                // Önceki veri setinin boyutlarıyla yanlış doğrulama yapılmasın
+                self.aktif_veri = None;
                 return Ok(Value::None);
             }
         }
@@ -1763,6 +1765,20 @@ mod tests {
         dil.kontrol_et("derle(adam)").unwrap();
         dil.kontrol_et("veri_yukle(\"olmayan_dosya_123.csv\")")
             .unwrap();
+        assert!(dil.kontrol_et("egit(1, 32)").is_ok());
+    }
+
+    #[test]
+    fn test_kontrol_eksik_dosya_onceki_veriyi_kullanmaz() {
+        let mut dil = TurkDil::new();
+        dil.kontrol_et("veri_yukle(\"xor\")").unwrap();
+        dil.kontrol_et("veri_yukle(\"olmayan_mnist_123.csv\")")
+            .unwrap();
+        dil.kontrol_et("model_olustur()").unwrap();
+        dil.kontrol_et("katman_ekle(yogun(784, 10, \"sigmoid\"))")
+            .unwrap();
+        dil.kontrol_et("derle(adam)").unwrap();
+        // xor'un 2 özelliğiyle değil, bekleyen CSV ile denetlenmeli (atlanmalı)
         assert!(dil.kontrol_et("egit(1, 32)").is_ok());
     }
 

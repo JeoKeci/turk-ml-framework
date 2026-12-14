@@ -50,6 +50,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   sıfırlamıyor
 - JSON model dosyasındaki ağırlıklar bit bit aynı geri okunuyor (`serde_json`
   `float_roundtrip`; önceden bazı değerler son basamakta kayıyordu)
+- Durumsuz `Optimizer::update` artık eğitimdeki durumlu yolla (`update_katman`) aynı formülü
+  çalıştırır; dört optimizer'daki ikinci kopya matematik ve hiç okunmayan alanlar
+  (`velocity_*`, `m_weights`/`v_weights`, `cache_*`, Adam `t`) kaldırıldı. Davranış aynı: her çağrı
+  sıfır durumdan ilk adımdır. `cargo bench --bench optimizer_benchmarks` (128×64): SGD
+  10.2→7.1 µs, Adam 40.7→28.1 µs, AdamW 44.3→28.0 µs, RMSProp 24.2→16.6 µs
 - **Hedef sütun bulunamazsa hata**: `veri_yukle(..., hedef_kolon="x")` artık sütunları listeleyen
   açık bir hata verir (önceden uyarıyla son sütunu hedef alıp yanlış eğitiyordu); başlıksız
   dosyada `hedef_kolon` verilirse de hata verir

@@ -420,9 +420,23 @@ mod tests {
             let b = k.forward(&ters.view()).unwrap();
             (a - b).mapv(Float::abs).sum()
         };
-        assert!(fark(&mut k) > 1e-6, "konum kodlamasıyla sıra önemli olmalı");
+        let konumlu = fark(&mut k);
         k.konum = false;
-        assert!(fark(&mut k) < 1e-9, "konumsuz ortalama sıradan bağımsız");
+        let konumsuz = fark(&mut k);
+        // f32 derlemesinde toplama sırası farkı ~1e-7 düzeyinde yuvarlama bırakır
+        let tolerans: Float = if std::mem::size_of::<Float>() == 4 {
+            1e-4
+        } else {
+            1e-9
+        };
+        assert!(
+            konumlu > 1e-3,
+            "konum kodlamasıyla sıra önemli olmalı: {konumlu}"
+        );
+        assert!(
+            konumsuz < tolerans,
+            "konumsuz ortalama sıradan bağımsız: {konumsuz}"
+        );
     }
 
     #[test]

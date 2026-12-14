@@ -291,6 +291,21 @@ fn hata(satir: usize, mesaj: impl fmt::Display) -> TurkError {
     TurkError::SyntaxError(format!("Satır {satir}: {mesaj}"))
 }
 
+/// Çalışma sırasında oluşan, sözdizimiyle ilgisi olmayan hata (özyineleme, tanımsız ad).
+fn calisma_hatasi(satir: usize, mesaj: impl fmt::Display) -> TurkError {
+    TurkError::RuntimeError(format!("Satır {satir}: {mesaj}"))
+}
+
+/// Geçersiz değer (sınır dışı indeks, sıfır adım, negatif karekök...).
+fn deger_hatasi(satir: usize, mesaj: impl fmt::Display) -> TurkError {
+    TurkError::ValueError(format!("Satır {satir}: {mesaj}"))
+}
+
+/// Yanlış türde ya da sayıda argüman.
+fn tip_hatasi(satir: usize, mesaj: impl fmt::Display) -> TurkError {
+    TurkError::TypeError(format!("Satır {satir}: {mesaj}"))
+}
+
 fn ad_karakteri_mi(c: char, ilk: bool) -> bool {
     c == '_' || c.is_alphabetic() || (!ilk && c.is_numeric())
 }
@@ -1171,7 +1186,7 @@ impl Yorumlayici<'_, '_> {
                         (0..n as usize).map(|k| Deger::Sayi(k as f64)).collect()
                     }
                     diger => {
-                        return Err(hata(
+                        return Err(tip_hatasi(
                             *satir,
                             format!("'her' bir liste bekliyor, {} geldi", diger.tur_adi()),
                         ))
@@ -1195,7 +1210,10 @@ impl Yorumlayici<'_, '_> {
             Deyim::Tekrarla { sayi, govde, satir } => {
                 let n = self.degerlendir(sayi, *satir)?.sayi("tekrarla")?;
                 if n < 0.0 || n.fract() != 0.0 {
-                    return Err(hata(*satir, "'tekrarla' negatif olmayan tam sayı bekliyor"));
+                    return Err(deger_hatasi(
+                        *satir,
+                        "'tekrarla' negatif olmayan tam sayı bekliyor",
+                    ));
                 }
                 self.dongu_derinligi += 1;
                 let sonuc = (|| {
@@ -1292,7 +1310,7 @@ impl Yorumlayici<'_, '_> {
                     if let Some(o) = oneri(ad, adlar.iter().map(String::as_str)) {
                         mesaj.push_str(&format!(" — '{o}' mi demek istediniz?"));
                     }
-                    return Err(hata(satir, mesaj));
+                    return Err(calisma_hatasi(satir, mesaj));
                 }
             },
             Ifade::Degil(i) => Deger::Mantiksal(!self.degerlendir(i, satir)?.dogru_mu()),
@@ -1324,13 +1342,18 @@ impl Yorumlayici<'_, '_> {
                 let ogeler = match liste {
                     Deger::Liste(l) => l,
                     Deger::Metin(m) => m.chars().map(|c| Deger::Metin(c.to_string())).collect(),
-                    diger => return Err(hata(satir, format!("{} indekslenemez", diger.tur_adi()))),
+                    diger => {
+                        return Err(tip_hatasi(
+                            satir,
+                            format!("{} indekslenemez", diger.tur_adi()),
+                        ))
+                    }
                 };
                 let n = ogeler.len() as i64;
                 let k = indeks as i64;
                 let gercek = if k < 0 { n + k } else { k };
                 if indeks.fract() != 0.0 || gercek < 0 || gercek >= n {
-                    return Err(hata(
+                    return Err(deger_hatasi(
                         satir,
                         format!("İndeks {} sınır dışında (uzunluk {n})", sayi_yaz(indeks)),
                     ));
@@ -1355,7 +1378,7 @@ impl Yorumlayici<'_, '_> {
         let katli = katla(ad);
         if let Some(islev) = self.islevler.get(&katli).cloned() {
             if islev.parametreler.len() != argumanlar.len() {
-                return Err(hata(
+                return Err(tip_hatasi(
                     satir,
                     format!(
                         "'{}' {} argüman bekliyor, {} verildi",
@@ -1366,7 +1389,7 @@ impl Yorumlayici<'_, '_> {
                 ));
             }
             if self.derinlik >= AZAMI_DERINLIK {
-                return Err(hata(
+                return Err(calisma_hatasi(
                     satir,
                     format!("Çok derin işlev çağrısı (>{AZAMI_DERINLIK}) — sonsuz özyineleme?"),
                 ));
@@ -1391,7 +1414,7 @@ impl Yorumlayici<'_, '_> {
             if let Some(o) = oneri(ad, adlar.iter().map(String::as_str)) {
                 mesaj.push_str(&format!(" — '{o}' mi demek istediniz?"));
             }
-            Err(hata(satir, mesaj))
+            Err(calisma_hatasi(satir, mesaj))
         })
     }
 
@@ -1630,7 +1653,7 @@ fn yerlesik(
         if uygun {
             Ok(())
         } else {
-            Err(hata(
+            Err(tip_hatasi(
                 satir,
                 format!("'{ad}' {beklenen} argüman bekliyor, {} verildi", a.len()),
             ))
@@ -1659,7 +1682,12 @@ fn yerlesik(
                 Deger::Sayi(match &a[0] {
                     Deger::Liste(l) => l.len() as f64,
                     Deger::Metin(m) => m.chars().count() as f64,
-                    d => return Err(hata(satir, format!("{} için uzunluk yok", d.tur_adi()))),
+                    d => {
+                        return Err(tip_hatasi(
+                            satir,
+                            format!("{} için uzunluk yok", d.tur_adi()),
+                        ))
+                    }
                 })
             }
             "aralik" => {
@@ -1672,11 +1700,11 @@ fn yerlesik(
                     _ => unreachable!(),
                 };
                 if adim == 0.0 {
-                    return Err(hata(satir, "aralik: adım 0 olamaz"));
+                    return Err(deger_hatasi(satir, "aralik: adım 0 olamaz"));
                 }
                 let adet = ((son - bas) / adim).ceil().max(0.0);
                 if adet > 1e6 {
-                    return Err(hata(satir, "aralik: en fazla 1.000.000 öğe"));
+                    return Err(deger_hatasi(satir, "aralik: en fazla 1.000.000 öğe"));
                 }
                 Deger::Liste(
                     (0..adet as usize)
@@ -1703,7 +1731,7 @@ fn yerlesik(
                 arg_sayisi("1", a.len() == 1)?;
                 let x = a[0].sayi("karekok")?;
                 if x < 0.0 {
-                    return Err(hata(satir, "karekok: negatif sayı"));
+                    return Err(deger_hatasi(satir, "karekok: negatif sayı"));
                 }
                 Deger::Sayi(x.sqrt())
             }
@@ -1718,19 +1746,21 @@ fn yerlesik(
             "sayi" => {
                 arg_sayisi("1", a.len() == 1)?;
                 match &a[0] {
-                    Deger::Metin(m) => Deger::Sayi(
-                        m.trim()
-                            .replace(',', ".")
-                            .parse()
-                            .map_err(|_| hata(satir, format!("'{m}' sayıya çevrilemedi")))?,
-                    ),
+                    Deger::Metin(m) => {
+                        Deger::Sayi(m.trim().replace(',', ".").parse().map_err(|_| {
+                            deger_hatasi(satir, format!("'{m}' sayıya çevrilemedi"))
+                        })?)
+                    }
                     d => Deger::Sayi(d.sayi("sayi")?),
                 }
             }
             "min" | "maks" => {
                 let s = sayi_listesi(&a)?;
                 if s.is_empty() {
-                    return Err(hata(satir, format!("'{ad}' en az bir sayı bekliyor")));
+                    return Err(deger_hatasi(
+                        satir,
+                        format!("'{ad}' en az bir sayı bekliyor"),
+                    ));
                 }
                 let f = if ad == "min" { f64::min } else { f64::max };
                 Deger::Sayi(s.into_iter().reduce(f).expect("boş değil"))
@@ -1739,7 +1769,7 @@ fn yerlesik(
             "ortalama" => {
                 let s = sayi_listesi(&a)?;
                 if s.is_empty() {
-                    return Err(hata(satir, "'ortalama' en az bir sayı bekliyor"));
+                    return Err(deger_hatasi(satir, "'ortalama' en az bir sayı bekliyor"));
                 }
                 Deger::Sayi(s.iter().sum::<f64>() / s.len() as f64)
             }
@@ -1752,7 +1782,7 @@ fn yerlesik(
                         Deger::Liste(yeni)
                     }
                     d => {
-                        return Err(hata(
+                        return Err(tip_hatasi(
                             satir,
                             format!("'ekle' liste bekliyor, {} geldi", d.tur_adi()),
                         ))
@@ -1923,6 +1953,37 @@ yazdir(d > 0.9, k < 0.1)
     fn kapanmayan_blok_calistirmadan_once_yakalanir() {
         let e = calistir_yakala("yazdir(1)\neger dogru {\n yazdir(2)").unwrap_err();
         assert!(e.to_string().contains("'}' eksik"), "{e}");
+    }
+
+    #[test]
+    fn calisma_hatalari_dogru_turde() {
+        use crate::error::TurkError;
+        assert!(matches!(
+            calistir_yakala("l = [1, 2]\nyazdir(l[5])"),
+            Err(TurkError::ValueError(_))
+        ));
+        assert!(matches!(
+            calistir_yakala("yazdir(aralik(0, 5, 0))"),
+            Err(TurkError::ValueError(_))
+        ));
+        // Derin özyineleme: hata ayıklama derlemesinde test iş parçacığının 2 MB
+        // yığını yetmez; ana iş parçacığı (8 MB) gibi geniş yığınla çalıştır.
+        let ozyineleme = std::thread::Builder::new()
+            .stack_size(32 * 1024 * 1024)
+            .spawn(|| {
+                matches!(
+                    calistir_yakala("işlev f(n) {\n  döndür f(n + 1)\n}\nf(1)"),
+                    Err(TurkError::RuntimeError(_))
+                )
+            })
+            .unwrap()
+            .join()
+            .unwrap();
+        assert!(ozyineleme);
+        assert!(matches!(
+            calistir_yakala("yazdir(("),
+            Err(TurkError::SyntaxError(_))
+        ));
     }
 
     #[test]

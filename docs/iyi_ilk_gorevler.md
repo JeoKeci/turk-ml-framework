@@ -46,19 +46,13 @@ Başlamadan önce issue'ya "üstleniyorum" yazın; takıldığınızda sorun.
 
 ## Orta — `help wanted`
 
-### 8. Eğitim çıktılarını çalışma dizinine yazmamak
-- **Sorun:** `egit` her zaman `model_en_iyi.json` (kaydet yoksa) ve `egitim_gecmisi.json`
-  dosyalarını çalışma dizinine yazıyor.
-- **Yapılacak:** Geçmişi `kaydet` yolunun yanına yazın (`<ad>_gecmis.json`); kaydet yoksa
-  checkpoint'i geçici dizine alın; `egit(..., gecmis="yol.json")` anahtarı.
-
-### 9. Dikkat katmanına dolgu maskesi
+### 8. Dikkat katmanına dolgu maskesi
 - **Dosya:** `src/dikkat.rs`
 - **Yapılacak:** Dolgu (kimlik 0) adımlarını softmax'ta `-∞` ile maskeleyin. Katman kimlikleri
   görmediği için gömme katmanının dolgu bilgisini iletmesi ya da `maske` girdisi gerekir —
   önce issue'da tasarımı tartışın. Gradyan testleri korunmalı.
 
-### 10. `rand` 0.9 / `ndarray` 0.16 güncellemesi
+### 9. `rand` 0.9 / `ndarray` 0.16 güncellemesi
 - **Sorun:** Dependabot'un `rand` 0.9 PR'ı, `ndarray-rand` ile uyumsuz olduğu için derlenmiyor.
 - **Yapılacak:** `ndarray` 0.16 + uyumlu `ndarray-rand`/`rand` sürümlerine geçiş; tüm testler geçmeli.
 

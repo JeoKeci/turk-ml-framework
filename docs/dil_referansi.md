@@ -225,6 +225,17 @@ Yerleşik veri setleri (aynı adlı bir dosya yoksa bellekten üretilir):
 | `sabir` | Erken durdurma: iyileşme olmadan beklenecek epoch |
 | `min_delta` | Erken durdurma: iyileşme sayılacak en küçük fark |
 | `devam_et` | `evet` ise son `kaydet` dosyasından eğitime devam eder |
+| `gecmis` | Eğitim geçmişinin (kayıplar) yazılacağı JSON dosyası, ör. `gecmis="gecmis.json"` |
+
+`egit` çalışma dizinine kendiliğinden dosya yazmaz. `kaydet("model.json")` eğitimden önce
+çağrılmışsa en iyi ağırlıklar `model_en_iyi.json`, geçmiş `model_gecmis.json` olarak onun
+yanına yazılır; çağrılmamışsa en iyi ağırlıklar geçici dizinde tutulup eğitim sonunda silinir.
+
+**Etiketler ve çıkış boyutu:** son katman 1 çıkışlıysa etiket tek sayıdır
+(`ikili_capraz_entropi` için 0 ya da 1). Son katman `k` çıkışlıysa ve CSV'de tek etiket
+sütunu varsa etiketler 0..k−1 arası sınıf kimliği sayılır ve otomatik one-hot'a çevrilir
+(`seyrek_capraz_entropi` kimliği doğrudan kullanır). Uyuşmayan durumlar hem `turk check`
+hem çalıştırma sırasında açıklayıcı bir hatayla durur.
 
 ## Katmanlar
 

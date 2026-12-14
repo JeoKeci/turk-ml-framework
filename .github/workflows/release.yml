@@ -155,7 +155,7 @@ jobs:
   # Yayın, PyPI "Trusted Publishing" ile yapılır; token gerekmez. Bir kez PyPI'da
   # turk-ml projesi için bu repo + release.yml + "pypi" ortamı yayıncı olarak eklenmelidir.
   pypi-wheels:
-    name: PyPI wheel (${{ matrix.os }})
+    name: PyPI wheel (${{ matrix.os }}, ${{ matrix.target }})
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ${{ matrix.os }}
     strategy:
@@ -168,6 +168,9 @@ jobs:
             target: x64
           - os: macos-14
             target: aarch64
+          # Intel Mac: Apple Silicon runner'da çapraz derlenir (macos-13 runner'ları kaldırıldı)
+          - os: macos-14
+            target: x86_64
     steps:
       - uses: actions/checkout@v4
       - uses: PyO3/maturin-action@v1
@@ -177,7 +180,7 @@ jobs:
           manylinux: auto
       - uses: actions/upload-artifact@v4
         with:
-          name: wheels-${{ matrix.os }}
+          name: wheels-${{ matrix.os }}-${{ matrix.target }}
           path: dist
 
   pypi-sdist:

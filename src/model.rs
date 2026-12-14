@@ -961,18 +961,23 @@ impl Sequential {
 
     /// Modeli dosyadan yükler (JSON).
     pub fn load(&mut self, path: &str) -> Result<()> {
-        let mut file = fs::File::open(path)?;
+        let mut file = fs::File::open(path)
+            .map_err(|e| TurkError::IOError(format!("Model dosyası açılamadı '{path}': {e}")))?;
         let mut contents = String::new();
-        file.read_to_string(&mut contents)?;
-        self.load_from_json_str(&contents)?;
+        file.read_to_string(&mut contents)
+            .map_err(|e| TurkError::IOError(format!("Model dosyası okunamadı '{path}': {e}")))?;
+        self.load_from_json_str(&contents)
+            .map_err(|e| TurkError::ModelError(format!("'{path}' yüklenemedi: {e}")))?;
         info!("Model başarıyla yüklendi: {}", path);
         Ok(())
     }
 
     /// İkili (bincode) dosyadan model yükler — `modeli_ikili_yukle`.
     pub fn modeli_ikili_yukle(&mut self, path: &str) -> Result<()> {
-        let bytes = fs::read(path)?;
-        self.load_from_bincode_bytes(&bytes)?;
+        let bytes = fs::read(path)
+            .map_err(|e| TurkError::IOError(format!("Model dosyası okunamadı '{path}': {e}")))?;
+        self.load_from_bincode_bytes(&bytes)
+            .map_err(|e| TurkError::ModelError(format!("'{path}' yüklenemedi: {e}")))?;
         info!("Model ikili yüklendi: {} ({} bayt)", path, bytes.len());
         Ok(())
     }

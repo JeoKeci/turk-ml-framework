@@ -2,6 +2,9 @@
 
 Rust `turk.exe` binary'sini Python'dan çağırır.
 
+> Bu klasör yerel geliştirme içindir ve PyPI'ye yüklenmez (paket adı `turk-ml-sarmalayici`).
+> Yalnızca `turk` komutunu istiyorsanız `pip install turk-ml` yeterlidir.
+
 ## Kurulum
 
 ```powershell

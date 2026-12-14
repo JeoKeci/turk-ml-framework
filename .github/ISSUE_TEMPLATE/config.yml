@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: 📘 Dil referansı
+    url: https://github.com/SphereXLabs/turk-ml-framework/blob/main/docs/dil_referansi.md
+    about: Komutlar, katmanlar ve betik dili
+  - name: 🎓 Eğitim serisi
+    url: https://github.com/SphereXLabs/turk-ml-framework/tree/main/docs/egitim
+    about: Adım adım dersler

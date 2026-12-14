@@ -1,0 +1,15 @@
+# TÜRK Model Zoo — Türkçe Duygu Analizi (gömme + LSTM)
+# model_indir("duygu_lstm") sonrası: turk run models/duygu_lstm/model.turk
+# Veri: duygu.csv — 600 Türkçe yorum (bkz. examples/veri/README.md)
+
+metin_veri_yukle("duygu.csv", sozluk=300, uzunluk=16, bolme=0.2)
+model_olustur()
+katman_ekle(gommeli(kelime=300, boyut=16, sekans=16))
+katman_ekle(lstm(giris=16, gizli=16, sekans=16))
+katman_ekle(yogun(16, 1, "sigmoid"))
+derle(adam(0.01), ikili_capraz_entropi)
+kaydet("duygu_model.json")
+egit(12, 16)
+yazdir("Doğrulama doğruluğu:", yuvarla(dogruluk() * 100, 1), "%")
+sozluk_kaydet("duygu_sozluk.json")
+tahmin_metin("Kitap hiç de kötü değildi", "Mağazayı hiç beğenmedim")

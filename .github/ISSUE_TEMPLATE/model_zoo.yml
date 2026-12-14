@@ -1,0 +1,29 @@
+name: 🦁 Model Zoo önerisi
+description: Model Zoo'ya yeni bir model eklemeyi önerin
+labels: ["model-zoo"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Model ekleme adımları: [model_zoo/KATKI.md](https://github.com/SphereXLabs/turk-ml-framework/blob/main/model_zoo/KATKI.md)
+  - type: input
+    id: kimlik
+    attributes:
+      label: Model kimliği
+      description: Küçük harf, rakam ve alt çizgi
+      placeholder: duygu_lstm
+    validations:
+      required: true
+  - type: textarea
+    id: aciklama
+    attributes:
+      label: Model ne yapıyor?
+    validations:
+      required: true
+  - type: textarea
+    id: veri
+    attributes:
+      label: Veri ve lisansı
+      description: Hangi veriyle eğitiliyor? Veri setinin lisansı nedir, nereden indirilir?
+    validations:
+      required: true

@@ -15,8 +15,8 @@ TÜRK projesi, Türkçe konuşan geliştiricilerin yapay zeka alanında kendi di
 1. **Projeyi Fork Edin**: GitHub'da projeyi fork ederek kendi kopyanızı oluşturun.
 2. **Yerel Geliştirme Ortamını Kurun**:
    ```bash
-   git clone https://github.com/kullaniciadi/turk.git
-   cd turk
+   git clone https://github.com/<kullanici-adiniz>/turk-ml-framework.git
+   cd turk-ml-framework
    cargo build
    ```
 3. **Yeni Bir Dal Oluşturun**:
@@ -39,6 +39,14 @@ TÜRK projesi, Türkçe konuşan geliştiricilerin yapay zeka alanında kendi di
    git push origin ozellik/yeni-ozellik
    ```
 8. **Pull Request Açın**: GitHub üzerinden bir Pull Request açın.
+
+## 🌱 Nereden başlamalı?
+
+- TÜRK'ü öğrenmek için: [Eğitim serisi](docs/egitim/README.md) ve [Dil referansı](docs/dil_referansi.md)
+- Yeni başlayanlara uygun görevler: [docs/iyi_ilk_gorevler.md](docs/iyi_ilk_gorevler.md) ve GitHub'daki `good first issue` etiketi
+- Model Zoo'ya model eklemek: [model_zoo/KATKI.md](model_zoo/KATKI.md)
+- Hata ya da öneri: GitHub'da **New issue** → hazır şablonlardan birini seçin
+- Pull request açtığınızda şablondaki kontrol listesi (`fmt`, `clippy`, `test`, `turk check`) doldurulur
 
 ## 📂 Katkı Alanları
 

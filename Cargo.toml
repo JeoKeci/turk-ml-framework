@@ -24,7 +24,7 @@ exclude = [
     ".github/",
     "examples/taslak/",
     "*.csv",
-    "!model_zoo/xor/xor_data.csv",
+    "!model_zoo/*/*.csv",
 ]
 
 [lib]

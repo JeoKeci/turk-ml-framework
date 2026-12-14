@@ -1,0 +1,29 @@
+name: ✨ Özellik önerisi
+description: TÜRK diline ya da kütüphaneye yeni bir şey önerin
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: sorun
+    attributes:
+      label: Hangi sorunu çözüyor?
+      placeholder: "Türkçe metinlerde ... yapamıyorum, çünkü ..."
+    validations:
+      required: true
+  - type: textarea
+    id: oneri
+    attributes:
+      label: Önerilen çözüm
+      description: Mümkünse önerdiğiniz sözdizimini bir .turk örneğiyle gösterin
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: alternatif
+    attributes:
+      label: Düşündüğünüz alternatifler
+  - type: checkboxes
+    id: katki
+    attributes:
+      label: Katkı
+      options:
+        - label: Bunu kendim gerçekleştirmek isterim

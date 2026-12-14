@@ -8,7 +8,11 @@
       "turk_dosya": "xor/model.turk",
       "agirlik": null,
       "veri": "xor/xor_data.csv",
-      "etiketler": ["ornek", "egitim", "kucuk"]
+      "etiketler": [
+        "ornek",
+        "egitim",
+        "kucuk"
+      ]
     },
     {
       "id": "mnist_mlp",
@@ -17,7 +21,11 @@
       "turk_dosya": "mnist_mlp/model.turk",
       "agirlik": null,
       "veri": null,
-      "etiketler": ["mnist", "mlp", "goruntu"]
+      "etiketler": [
+        "mnist",
+        "mlp",
+        "goruntu"
+      ]
     },
     {
       "id": "mnist_cnn",
@@ -26,7 +34,25 @@
       "turk_dosya": "mnist_cnn/model.turk",
       "agirlik": null,
       "veri": null,
-      "etiketler": ["mnist", "cnn", "goruntu"]
+      "etiketler": [
+        "mnist",
+        "cnn",
+        "goruntu"
+      ]
+    },
+    {
+      "id": "duygu_lstm",
+      "ad": "Türkçe Duygu Analizi",
+      "aciklama": "Alt-sözcük tokenizer + gömme + LSTM, 600 Türkçe yorumla olumlu/olumsuz",
+      "turk_dosya": "duygu_lstm/model.turk",
+      "agirlik": null,
+      "veri": "duygu_lstm/duygu.csv",
+      "etiketler": [
+        "metin",
+        "nlp",
+        "lstm",
+        "turkce"
+      ]
     }
   ]
 }

@@ -108,6 +108,82 @@ pub fn model_script_yolu(id: &str) -> Result<PathBuf> {
     Ok(indirilen.join("model.turk"))
 }
 
+/// Manifesti `model_zoo/manifest.schema.json` kurallarına ve diskteki dosyalara göre
+/// denetler. Dönen liste boşsa manifest geçerlidir; her öğe bir sorunu Türkçe anlatır.
+///
+/// CI bu denetimi testlerle çalıştırır; Model Zoo'ya model ekleyen her katkı buradan geçer.
+pub fn manifest_dogrula(manifest: &ZooManifest, kok: &Path) -> Vec<String> {
+    let mut sorunlar = Vec::new();
+    let mut gorulen = std::collections::HashSet::new();
+    let gecerli_id = |id: &str| {
+        let mut c = id.chars();
+        matches!(c.next(), Some('a'..='z'))
+            && (2..=40).contains(&id.len())
+            && id
+                .chars()
+                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
+    };
+    for m in &manifest.models {
+        let id = m.id.as_str();
+        if !gecerli_id(id) {
+            sorunlar.push(format!(
+                "'{id}': id küçük harfle başlamalı, yalnızca a-z, 0-9 ve _ içermeli (2–40 karakter)"
+            ));
+        }
+        if !gorulen.insert(id.to_string()) {
+            sorunlar.push(format!("'{id}': aynı id birden fazla kez kullanılmış"));
+        }
+        if m.ad.trim().chars().count() < 3 {
+            sorunlar.push(format!("'{id}': ad en az 3 karakter olmalı"));
+        }
+        if m.aciklama.trim().chars().count() < 10 {
+            sorunlar.push(format!("'{id}': aciklama en az 10 karakter olmalı"));
+        }
+        if m.etiketler.is_empty() {
+            sorunlar.push(format!("'{id}': en az bir etiket gerekli"));
+        }
+        for e in &m.etiketler {
+            if e.is_empty()
+                || !e
+                    .chars()
+                    .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
+            {
+                sorunlar.push(format!(
+                    "'{id}': etiket '{e}' yalnızca a-z, 0-9 ve _ içermeli"
+                ));
+            }
+        }
+        let beklenen = format!("{id}/model.turk");
+        if m.turk_dosya != beklenen {
+            sorunlar.push(format!(
+                "'{id}': turk_dosya '{beklenen}' olmalı, '{}' yazılmış",
+                m.turk_dosya
+            ));
+        }
+        let betik = kok.join(&beklenen);
+        match fs::read_to_string(&betik) {
+            Ok(icerik) => {
+                if let Err(e) = crate::betik::sozdizimi_denetle(&icerik) {
+                    sorunlar.push(format!("'{id}': {beklenen} sözdizimi hatası: {e}"));
+                }
+            }
+            Err(_) => sorunlar.push(format!("'{id}': {beklenen} bulunamadı")),
+        }
+        for (alan, yol) in [("veri", &m.veri), ("agirlik", &m.agirlik)] {
+            if let Some(yol) = yol {
+                if !yol.starts_with(&format!("{id}/")) {
+                    sorunlar.push(format!(
+                        "'{id}': {alan} '{yol}' model klasörünün ({id}/) içinde olmalı"
+                    ));
+                } else if !kok.join(yol).is_file() {
+                    sorunlar.push(format!("'{id}': {alan} dosyası '{yol}' bulunamadı"));
+                }
+            }
+        }
+    }
+    sorunlar
+}
+
 /// Model listesini metin tablosu olarak formatlar
 pub fn zoo_listesi_metin() -> String {
     let manifest = manifest_yukle().unwrap_or_else(|_| ZooManifest {
@@ -207,6 +283,47 @@ mod tests {
         let m = manifest_yukle().unwrap();
         assert!(!m.models.is_empty());
         assert!(m.models.iter().any(|x| x.id == "xor"));
+    }
+
+    #[test]
+    fn manifest_gecerli() {
+        let kok = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("model_zoo");
+        let sorunlar = manifest_dogrula(&manifest_yukle().unwrap(), &kok);
+        assert!(
+            sorunlar.is_empty(),
+            "Model Zoo manifest sorunları:\n{}",
+            sorunlar.join("\n")
+        );
+    }
+
+    #[test]
+    fn manifest_dogrula_hatalari_bulur() {
+        let kok = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("model_zoo");
+        let mut m = manifest_yukle().unwrap();
+        let mut kopya = m.models[0].clone();
+        kopya.turk_dosya = "baska/model.turk".into();
+        kopya.veri = Some("../disarida.csv".into());
+        m.models.push(kopya);
+        m.models.push(ZooModelMeta {
+            id: "Kotu-Id".into(),
+            ad: "x".into(),
+            aciklama: "kısa".into(),
+            turk_dosya: "Kotu-Id/model.turk".into(),
+            agirlik: None,
+            veri: None,
+            etiketler: vec![],
+        });
+        let s = manifest_dogrula(&m, &kok).join("\n");
+        for beklenen in [
+            "birden fazla",
+            "turk_dosya",
+            "model klasörünün",
+            "küçük harfle",
+            "en az bir etiket",
+            "bulunamadı",
+        ] {
+            assert!(s.contains(beklenen), "'{beklenen}' bulunamadı:\n{s}");
+        }
     }
 
     #[test]

@@ -72,6 +72,14 @@ pub enum DslKomut {
     SozlukYukle {
         icerik: String,
     },
+    /// `tohum(42)` — ağırlık başlatma, karıştırma ve dropout'u tekrarlanabilir yapar
+    Tohum {
+        icerik: String,
+    },
+    /// `onnx_ice_aktar("model.onnx.json")` — ONNX JSON dosyasından model yükler
+    OnnxIceAktar {
+        icerik: String,
+    },
 }
 
 /// Tek satırlık komutu ayrıştırır.
@@ -141,6 +149,12 @@ pub fn komut_ayristir(komut: &str, satir_no: usize) -> Result<DslKomut> {
         return Ok(DslKomut::ModeliIkiliYukle { icerik });
     }
 
+    if let Some(icerik) = fonksiyon_ici(ham, "tohum", satir_no)? {
+        return Ok(DslKomut::Tohum { icerik });
+    }
+    if let Some(icerik) = fonksiyon_ici(ham, "onnx_ice_aktar", satir_no)? {
+        return Ok(DslKomut::OnnxIceAktar { icerik });
+    }
     if let Some(icerik) = fonksiyon_ici(ham, "tahmin_metin", satir_no)? {
         return Ok(DslKomut::TahminMetin { icerik });
     }

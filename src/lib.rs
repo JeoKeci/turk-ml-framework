@@ -27,6 +27,7 @@ pub mod metrics;
 pub mod model;
 pub mod optimizer;
 pub mod preprocessing;
+pub mod rastgele;
 pub mod token;
 pub mod utils;
 

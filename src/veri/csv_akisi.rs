@@ -6,10 +6,10 @@
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
 
+use crate::rastgele::uretec;
 use log::warn;
 use ndarray::Array2;
 use rand::seq::SliceRandom;
-use rand::thread_rng;
 
 use crate::dtype::Float;
 use crate::error::{Result, TurkError};
@@ -135,7 +135,7 @@ impl CsvVeriAkisi {
             if val_n == 0 || val_n >= n {
                 Vec::new()
             } else {
-                egitim_idx.shuffle(&mut thread_rng());
+                egitim_idx.shuffle(&mut uretec());
                 egitim_idx.split_off(n - val_n)
             }
         } else {
@@ -308,7 +308,7 @@ impl CsvEpochOkuyucu {
 
         let mut okuma_sirasi = sema.egitim_satirlari.clone();
         if karistir {
-            okuma_sirasi.shuffle(&mut thread_rng());
+            okuma_sirasi.shuffle(&mut uretec());
         }
 
         let file = File::open(&sema.kaynak)
@@ -341,7 +341,7 @@ impl CsvEpochOkuyucu {
 
         let mut okuma_sirasi: Vec<usize> = (0..x.nrows()).collect();
         if karistir {
-            okuma_sirasi.shuffle(&mut thread_rng());
+            okuma_sirasi.shuffle(&mut uretec());
         }
 
         Ok(Self {
@@ -379,20 +379,16 @@ impl CsvEpochOkuyucu {
         Ok(satir)
     }
 
-    fn satir_isle(&self, ham: &str) -> Result<(Vec<Float>, Float)> {
+    fn satir_isle(&self, ham: &str, satir_no: usize) -> Result<(Vec<Float>, Float)> {
         let degerler: Vec<Float> = ham
             .split(',')
-            .map(|s| {
-                s.trim()
-                    .trim_matches('"')
-                    .parse::<Float>()
-                    .map_err(|_| TurkError::DataError(format!("Sayısal olmayan hücre: '{s}'")))
-            })
+            .enumerate()
+            .map(|(sutun, s)| hucre_ayristir(s, satir_no, sutun))
             .collect::<Result<Vec<_>>>()?;
 
         if degerler.len() != self.sema.n_sutun {
             return Err(TurkError::DataError(format!(
-                "Sütun sayısı uyumsuz: beklenen {}, gelen {}",
+                "{satir_no}. veri satırı: sütun sayısı uyumsuz: beklenen {}, gelen {}",
                 self.sema.n_sutun,
                 degerler.len()
             )));
@@ -460,7 +456,7 @@ impl CsvEpochOkuyucu {
             if satir.is_empty() {
                 continue;
             }
-            let (ozellikler, hedef) = self.satir_isle(satir)?;
+            let (ozellikler, hedef) = self.satir_isle(satir, satir_idx + 1)?;
             x_satirlar.push(ozellikler);
             y_degerler.push(hedef);
         }
@@ -513,6 +509,12 @@ where
         // MNIST dosyası yoksa nasıl elde edileceğini söyle
         let ipucu = if dosya_yolu.to_lowercase().contains("mnist") {
             format!("\n  İpucu: veriyi indirmek için `turk veri mnist {dosya_yolu}` çalıştırın.")
+        } else if std::path::Path::new(dosya_yolu).is_relative() {
+            // Göreli yollar .turk dosyasına değil, çalışma dizinine göre çözülür
+            let dizin = std::env::current_dir()
+                .map(|d| d.display().to_string())
+                .unwrap_or_else(|_| "?".into());
+            format!("\n  İpucu: göreli yollar çalışma dizinine göredir (şu an: {dizin}).")
         } else {
             String::new()
         };
@@ -617,7 +619,7 @@ where
 fn satir_bol(indeks: &CsvSatirIndeksi, bolme_orani: Option<Float>) -> (Vec<usize>, Vec<usize>) {
     let n = indeks.toplam_satir;
     let mut sirali: Vec<usize> = (0..n).collect();
-    sirali.shuffle(&mut thread_rng());
+    sirali.shuffle(&mut uretec());
 
     let bolme = bolme_orani.unwrap_or(0.0);
     if bolme <= 0.0 || n < 2 {
@@ -644,6 +646,7 @@ fn satirlari_oku(
     let mut y_degerler = Vec::with_capacity(satir_indeksleri.len());
 
     for &idx in satir_indeksleri {
+        let satir_no = idx + 1;
         let offset = sema.indeks.satir_ofsetleri[idx];
         file.seek(SeekFrom::Start(offset))
             .map_err(|e| TurkError::IOError(format!("Seek hatası: {e}")))?;
@@ -654,13 +657,16 @@ fn satirlari_oku(
         let degerler: Vec<Float> = ham
             .trim()
             .split(',')
-            .map(|s| {
-                s.trim()
-                    .trim_matches('"')
-                    .parse::<Float>()
-                    .map_err(|_| TurkError::DataError(format!("Sayısal olmayan hücre: '{s}'")))
-            })
+            .enumerate()
+            .map(|(sutun, s)| hucre_ayristir(s, satir_no, sutun))
             .collect::<Result<Vec<_>>>()?;
+        if degerler.len() != sema.n_sutun {
+            return Err(TurkError::DataError(format!(
+                "{satir_no}. veri satırı: sütun sayısı uyumsuz: beklenen {}, gelen {}",
+                sema.n_sutun,
+                degerler.len()
+            )));
+        }
 
         let hedef = degerler[sema.hedef_idx];
         let ozellikler: Vec<Float> = degerler
@@ -689,6 +695,25 @@ fn satirlari_oku(
 }
 
 /// Dosyadan tek satır okur (newline hariç).
+/// Tek bir CSV hücresini sayıya çevirir; sayı olmayan ve sonlu olmayan
+/// (NaN, inf) değerleri satır/sütun bilgisiyle reddeder.
+fn hucre_ayristir(ham: &str, satir_no: usize, sutun: usize) -> Result<Float> {
+    let temiz = ham.trim().trim_matches('"');
+    let deger = temiz.parse::<Float>().map_err(|_| {
+        TurkError::DataError(format!(
+            "{satir_no}. veri satırı, {}. sütun: sayısal olmayan hücre '{temiz}'",
+            sutun + 1
+        ))
+    })?;
+    if !deger.is_finite() {
+        return Err(TurkError::DataError(format!(
+            "{satir_no}. veri satırı, {}. sütun: sonlu olmayan değer '{temiz}' (NaN/inf kabul edilmez)",
+            sutun + 1
+        )));
+    }
+    Ok(deger)
+}
+
 fn dosyadan_satir_oku(file: &mut File, buf: &mut String) -> Result<usize> {
     buf.clear();
     let mut byte = [0u8; 1];
@@ -722,6 +747,30 @@ mod tests {
         let yol = dizin.path().join("veri.csv");
         std::fs::write(&yol, icerik).unwrap();
         (dizin, yol.to_string_lossy().into_owned())
+    }
+
+    #[test]
+    fn sonlu_olmayan_deger_reddedilir() {
+        let (_dizin, dosya) = gecici_csv("a,b,y\n1,2,0\n3,NaN,1\n5,6,0\n7,inf,1\n");
+        let akis = CsvVeriAkisi::yeni(&dosya, Some("y")).unwrap();
+        let hata = akis
+            .epoch_batchleri(4)
+            .unwrap()
+            .collect::<Result<Vec<_>>>()
+            .unwrap_err()
+            .to_string();
+        assert!(hata.contains("sonlu olmayan"), "{hata}");
+        assert!(hata.contains("2. sütun"), "{hata}");
+    }
+
+    #[test]
+    fn eksik_sutunlu_val_satiri_panik_vermez() {
+        let (_dizin, dosya) = gecici_csv("a,b,y\n1,2,0\n3,4,1\n5,6,0\n7\n");
+        // Kısa satır doğrulama kısmına düşse de hata dönmeli, panik değil
+        let sonuc = std::panic::catch_unwind(|| {
+            CsvVeriAkisi::yeni_bolme(&dosya, Some("y"), Some(0.5)).map(|_| ())
+        });
+        assert!(sonuc.is_ok());
     }
 
     #[test]

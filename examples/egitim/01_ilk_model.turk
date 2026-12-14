@@ -1,0 +1,13 @@
+# Ders 1 — İlk model: XOR
+# Çalıştır: turk run examples/egitim/01_ilk_model.turk
+
+model_olustur()
+katman_ekle(yogun(2, 8, "relu"))
+katman_ekle(yogun(8, 1, "sigmoid"))
+derle(adam(0.05), ikili_capraz_entropi())
+
+veri_yukle("xor")
+egit(300, 4)
+
+model_bilgisi()
+tahmin([[0.0, 0.0], [0.0, 1.0], [1.0, 0.0], [1.0, 1.0]])

@@ -7,6 +7,8 @@
 
 TÜRK, Türkçe kullanarak yapay sinir ağları oluşturmanızı, eğitmenizi ve değerlendirmenizi sağlayan açık kaynaklı bir yapay zeka kütüphanesi ve DSL (Domain Specific Language) projesidir.
 
+> **v0.5.0 — Türkçe NLP:** LSTM / GRU / öz-dikkat katmanları, Türkçe alt-sözcük (BPE) tokenizer, `metin_veri_yukle` ve 600 yorumluk duygu analizi örneği; `pip install turk-ml` ile kurulum.
+>
 > **v0.4.0 — ALPER Kokpit:** 150+ kartlık Türkçe bilgi bankası (TF-IDF + kosinüs), Wikipedia köprüsü, not defteri / geri sayım / birim çevirici, Softmax vitrin, WASM playground karar sınırı; `f32`, paralel CPU ve tüm örnekleri denetleyen CI dahildir.
 
 > [!IMPORTANT]
@@ -66,7 +68,7 @@ Bu vizyon doğrultusunda, TÜRK projesi yalnızca bir dil veya kütüphane deği
 | Türkçe DSL (`TurkDil`) | `model_olustur`, `katman_ekle`, `egit`, `tahmin` — `.turk` dosyaları |
 | WASM / Playground | Tarayıcıda canlı eğitim ve tahmin (`--features wasm`) |
 | ALPER Kokpit | TF-IDF (uni+bigram) → MLP niyet beyni; harici LLM yok |
-| `turk_gui` / `turk_sistem` | egui masaüstü panel; isteğe bağlı sistem otomasyonu |
+| `turk_gui` · `crates/turk-sistem` | egui masaüstü panel; Göktürk Kokpit sistem otomasyonu ayrı crate'te (`cargo run -p turk-sistem`) |
 
 Ağır modeller ve kullanıcı önbelleği `~/.turk/` altında tutulur (repoya commit edilmez).
 
@@ -91,7 +93,12 @@ Ağır modeller ve kullanıcı önbelleği `~/.turk/` altında tutulur (repoya c
 ### Kurulum
 
 ```bash
-# Kaynak koddan (crates.io'da henüz yayımlanmadı — isim çakışması riski)
+# Paket olarak (v0.5.0 yayımlandıktan sonra)
+pip install turk-ml          # `turk` komut satırı aracı, Rust gerekmez
+cargo install turk-ml        # aynı araç, kaynaktan derlenir
+# Rust kütüphanesi: Cargo.toml → turk-ml = "0.5"  (kodda: use turk::...)
+
+# Kaynak koddan
 git clone https://github.com/SphereXLabs/turk-ml-framework.git
 cd turk-ml-framework
 cargo build --release
@@ -115,7 +122,6 @@ Detaylı kurulum için [INSTALL.md](INSTALL.md).
 | `f32` | Tek hassasiyet (`Float = f32`) — daha az bellek, daha hızlı SIMD |
 | `blas` | **Şu an etkisiz** iskelet bayrak. Gerçek BLAS için kendi `Cargo.toml`'unuzda `ndarray/blas` + `blas-src` bağlayın (bkz. `Cargo.toml` notu). |
 | `wasm` | Tarayıcı playground köprüsü (`wasm-bindgen`) |
-| `turk_sistem` | Göktürk Kokpit GUI + sistem otomasyonu (Windows odaklı) |
 | `gui` / `cli` / `full` | Arayüz ve yardımcı araç setleri |
 
 ```bash

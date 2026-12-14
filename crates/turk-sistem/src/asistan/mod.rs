@@ -17,8 +17,8 @@ pub use otonom_zincir_planlayici::{
     ZincirSonuc,
 };
 
-use crate::error::{Result, TurkError};
 use std::path::PathBuf;
+use turk::error::{Result, TurkError};
 
 /// TÜRK sistemi motoru: AsistanBeyni + hafıza
 pub struct TurkSistem {

@@ -83,13 +83,8 @@ pub mod alper;
 #[cfg(feature = "wasm")]
 pub mod wasm;
 
-// TÜRK Çekirdeği — yerel kişisel yapay zeka ekosistemi
-#[cfg(feature = "turk_sistem")]
-pub mod asistan;
-#[cfg(feature = "turk_sistem")]
-pub mod otomasyon;
-#[cfg(feature = "turk_ses")]
-pub mod ses;
+// Sistem otomasyonu, asistan ve ses modülleri ayrı crate'e taşındı:
+// crates/turk-sistem (Göktürk Kokpit masaüstü uygulaması).
 
 // Re-export
 pub use aktivasyon::Activation;
@@ -121,30 +116,6 @@ pub use source_position::SourcePosition;
 pub use veri::{CsvEpochOkuyucu, CsvVeriAkisi};
 #[cfg(feature = "wasm")]
 pub use wasm::TurkWasmRunner;
-
-#[cfg(feature = "turk_sistem")]
-pub use asistan::{
-    cok_adimli_mi, hafiza_tara, hafiza_tara_ozet, otonom_zincir_planla_ve_yurut, plan_olustur,
-    zincir_yurut, AsistanBeyni, AsistanYanit, Beyin, BeyinTuru, Hafiza, HafizaHavuzu,
-    HafizaMerkezi, SemantikKayit, TurkSistem, ZincirAdimi, ZincirSonuc, SISTEM_PROMPT,
-};
-#[cfg(feature = "turk_sistem")]
-pub use otomasyon::{
-    arac_calistir, canli_hava_durumu_cek, cpu_kullanim_guncelle, cpu_kullanim_oku, dosya_olustur,
-    dosya_yaz, dosyalari_listele, proje_derle, proje_kontrol, sistem_durumu,
-    terminal_komutu_calistir, AracCagrisiJson, AracKomut, SistemDurumu, SistemVekili, VekilKomut,
-    VekilOlay, TURK_VEKIL_OPTIMIZE_MESAJ, TURK_VEKIL_UYARI_MESAJ,
-};
-
-#[cfg(feature = "turk_ses")]
-pub use ses::{
-    konusmayi_metne_cevir, whisper_cli_yolu, whisper_hazir_mi, whisper_model_yolu, KayitSonucu,
-    Kulak, SesSinyal,
-};
-
-/// Geriye uyumluluk alias'i
-#[cfg(feature = "turk_sistem")]
-pub type TurkCekirdek = TurkSistem;
 
 // Kütüphane sürümü
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");

@@ -1211,7 +1211,7 @@ impl TurkDil {
                      boyut kontrolü atlandı",
                     p.epochs, p.batch_size
                 );
-                return Ok(Value::None);
+                return Ok(Value::Number(0.0));
             }
             None => {
                 return Err(TurkError::DataError(
@@ -1263,7 +1263,7 @@ impl TurkDil {
             p.sabir.map(|s| format!(", sabir={s}")).unwrap_or_default(),
             if p.devam_et { ", devam_et=true" } else { "" }
         );
-        Ok(Value::None)
+        Ok(Value::Number(0.0))
     }
 
     fn kaydet_on_kontrol_icerik(&self, icerik: &str) -> Result<Value> {
@@ -2176,6 +2176,23 @@ mod tests {
             geri.tokenizer.kodla("güzeldi"),
             isleyici.tokenizer.kodla("güzeldi")
         );
+    }
+
+    #[test]
+    fn test_kontrol_modunda_egit_sifir_dondurur() {
+        let mut dil = TurkDil::new();
+        for k in [
+            "veri_yukle(\"xor\")",
+            "model_olustur()",
+            "katman_ekle(yogun(2, 1, \"sigmoid\"))",
+            "derle(adam)",
+        ] {
+            dil.komut_calistir(k, 1, true).unwrap();
+        }
+        assert!(matches!(
+            dil.komut_calistir("egit(5, 4)", 1, true).unwrap(),
+            Value::Number(n) if n == 0.0
+        ));
     }
 
     #[test]

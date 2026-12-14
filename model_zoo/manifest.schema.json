@@ -1,0 +1,45 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/SphereXLabs/turk-ml-framework/model_zoo/manifest.schema.json",
+  "title": "TÜRK Model Zoo manifest",
+  "type": "object",
+  "required": ["version", "models"],
+  "additionalProperties": false,
+  "properties": {
+    "version": { "type": "string" },
+    "models": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "ad", "aciklama", "turk_dosya", "agirlik", "veri", "etiketler"],
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_]{1,39}$",
+            "description": "Klasör adıyla aynı; küçük harf, rakam, alt çizgi"
+          },
+          "ad": { "type": "string", "minLength": 3 },
+          "aciklama": { "type": "string", "minLength": 10 },
+          "turk_dosya": {
+            "type": "string",
+            "description": "Her zaman <id>/model.turk"
+          },
+          "agirlik": {
+            "type": ["string", "null"],
+            "description": "<id>/ altındaki önceden eğitilmiş ağırlık dosyası (isteğe bağlı)"
+          },
+          "veri": {
+            "type": ["string", "null"],
+            "description": "<id>/ altındaki veri dosyası; null ise betik veriyi kendisi bulur (ör. MNIST)"
+          },
+          "etiketler": {
+            "type": "array",
+            "items": { "type": "string", "pattern": "^[a-z0-9_]+$" },
+            "minItems": 1
+          }
+        }
+      }
+    }
+  }
+}

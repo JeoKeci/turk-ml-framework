@@ -1,11 +1,11 @@
 //! İşletim sistemi otomasyonu — dosya, süreç, sistem metrikleri.
 
-use crate::error::{Result, TurkError};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 use sysinfo::{System, MINIMUM_CPU_UPDATE_INTERVAL};
+use turk::error::{Result, TurkError};
 
 /// Task Manager benzeri yumuşatma penceresi
 const CPU_GUNCELLEME_ARALIGI: Duration = Duration::from_millis(1000);

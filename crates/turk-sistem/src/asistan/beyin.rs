@@ -1,10 +1,10 @@
 //! TÜRK beyin katmanı — 3 aşamalı düşünce döngüsü (reasoning loop).
 
 use super::otonom_zincir_planlayici::{self, ZincirSonuc};
-use crate::error::{Result, TurkError};
 use crate::otomasyon::araclar::{self, AracCagrisiJson, AracKomut};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
+use turk::error::{Result, TurkError};
 
 pub const SISTEM_PROMPT: &str = "\
 Sen kullanıcının yerel yapay zeka asistanı TÜRK'sün (v3). \

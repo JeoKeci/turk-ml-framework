@@ -18,7 +18,7 @@ try {
     # Eski PowerShell surumleri
 }
 Write-Host "TURK Sistemi baslatiliyor (gerekirse derlenir)..." -ForegroundColor Cyan
-& $CargoExe run --features turk_sistem --bin turk_sistem -- @args
+& $CargoExe run -p turk-sistem --bin turk_sistem -- @args
 $code = $LASTEXITCODE
 Pop-Location
 exit $code

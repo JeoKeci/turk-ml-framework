@@ -2,7 +2,7 @@
 
 //! TÜRK Çekirdeği — Kadim Siber Kokpit v0.3.0 (Göktürk Runik + Semantik Hafıza + Zincir)
 
-#[path = "../kokpit_ui.rs"]
+#[path = "../../../src/kokpit_ui.rs"]
 mod kokpit_ui;
 
 use chrono::Local;
@@ -22,10 +22,10 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 use sysinfo::{Disks, MemoryRefreshKind, ProcessRefreshKind, RefreshKind, System};
-use turk::{
-    cpu_kullanim_guncelle, konusmayi_metne_cevir, whisper_hazir_mi, EgitimIlerleme, Kulak,
-    SesSinyal, SistemVekili, TurkDil, TurkSistem, VekilKomut, VekilOlay, TURK_VEKIL_OPTIMIZE_MESAJ,
-    TURK_VEKIL_UYARI_MESAJ,
+use turk::{EgitimIlerleme, TurkDil};
+use turk_sistem::{
+    cpu_kullanim_guncelle, konusmayi_metne_cevir, whisper_hazir_mi, Kulak, SesSinyal, SistemVekili,
+    TurkSistem, VekilKomut, VekilOlay, TURK_VEKIL_OPTIMIZE_MESAJ, TURK_VEKIL_UYARI_MESAJ,
 };
 
 const KOMUT_MERKEZI_YUKSEKLIK_TABAN: f32 = 88.0;
@@ -68,7 +68,6 @@ impl Default for DiskIoOlcum {
 }
 
 fn main() -> Result<(), eframe::Error> {
-    #[cfg(feature = "turk_sistem")]
     {
         env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info")).init();
 
@@ -88,12 +87,6 @@ fn main() -> Result<(), eframe::Error> {
                 Box::new(TurkSistemGui::default())
             }),
         )
-    }
-
-    #[cfg(not(feature = "turk_sistem"))]
-    {
-        println!("Lütfen projeyi '--features turk_sistem' flag'i ile derleyin.");
-        Ok(())
     }
 }
 

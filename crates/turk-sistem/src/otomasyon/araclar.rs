@@ -9,8 +9,8 @@ use super::sistem::{
     terminal_komutu_calistir,
 };
 use super::web::{canli_hava_durumu_cek, hava_sorgusu_mu, sehir_ayikla};
-use crate::error::Result;
 use serde::Deserialize;
+use turk::error::Result;
 
 /// LLM'den beklenen JSON araç çağrısı
 #[derive(Debug, Clone, Deserialize)]
@@ -197,7 +197,7 @@ pub fn arac_calistir(arac: &AracKomut) -> Result<String> {
         AracKomut::WebArama { sorgu } => {
             if hava_sorgusu_mu(sorgu) {
                 return canli_hava_durumu_cek(&sehir_ayikla(sorgu))
-                    .map_err(crate::error::TurkError::RuntimeError);
+                    .map_err(turk::error::TurkError::RuntimeError);
             }
             "Web araması henüz yalnızca hava durumu için aktif. \
              Örnek: «istanbulda hava durumu kaç»"
@@ -208,13 +208,13 @@ pub fn arac_calistir(arac: &AracKomut) -> Result<String> {
             icerik,
             enjekte_hedef,
         } => kod_yaz_uygula(yol, icerik, enjekte_hedef.as_deref())
-            .map_err(crate::error::TurkError::RuntimeError)?,
+            .map_err(turk::error::TurkError::RuntimeError)?,
         AracKomut::OtonomDerle {
             yol,
             uyarilari_temizle,
         } => otonom_derle_rapor(yol, *uyarilari_temizle),
         AracKomut::ProjeRefaktor { yol, istek } => {
-            proje_refaktor_yurut(yol, istek).map_err(crate::error::TurkError::RuntimeError)?
+            proje_refaktor_yurut(yol, istek).map_err(turk::error::TurkError::RuntimeError)?
         }
     })
 }

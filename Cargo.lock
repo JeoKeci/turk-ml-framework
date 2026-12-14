@@ -4466,21 +4466,29 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d2df906b07856748fa3f6e0ad0cbaa047052d4a7dd609e231c4f72cee8c36f31"
 
 [[package]]
-name = "turk"
-version = "0.4.0"
+name = "turk-cli"
+version = "0.5.0"
+dependencies = [
+ "env_logger",
+ "log",
+ "tempfile",
+ "turk-ml",
+]
+
+[[package]]
+name = "turk-ml"
+version = "0.5.0"
 dependencies = [
  "approx",
  "bincode",
  "chrono",
  "colored",
- "cpal",
  "criterion",
  "csv",
  "eframe",
  "egui_plot",
  "env_logger",
  "getrandom 0.2.15",
- "hound",
  "indicatif",
  "itertools 0.14.0",
  "js-sys",
@@ -4495,16 +4503,33 @@ dependencies = [
  "rand_distr",
  "rayon",
  "regex",
- "reqwest",
  "rfd",
  "serde",
  "serde-wasm-bindgen",
  "serde_json",
- "sysinfo",
  "tempfile",
  "thiserror 1.0.69",
- "tokio",
  "wasm-bindgen",
+]
+
+[[package]]
+name = "turk-sistem"
+version = "0.5.0"
+dependencies = [
+ "chrono",
+ "cpal",
+ "eframe",
+ "egui_plot",
+ "env_logger",
+ "hound",
+ "log",
+ "reqwest",
+ "rfd",
+ "serde",
+ "serde_json",
+ "sysinfo",
+ "tokio",
+ "turk-ml",
  "windows-sys 0.52.0",
 ]
 

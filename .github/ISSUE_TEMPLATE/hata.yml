@@ -1,0 +1,46 @@
+name: 🐞 Hata bildirimi
+description: Beklendiği gibi çalışmayan bir şey bildirin
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Teşekkürler! Hatayı yeniden oluşturabilmemiz için mümkünse en kısa `.turk` betiğini ekleyin.
+  - type: textarea
+    id: ne_oldu
+    attributes:
+      label: Ne oldu?
+      description: Gördüğünüz davranış ve hata mesajı
+      placeholder: "turk run model.turk → 'Veri–Model giriş boyutu uyumsuzluğu' ..."
+    validations:
+      required: true
+  - type: textarea
+    id: betik
+    attributes:
+      label: Betik
+      description: Hatayı gösteren en kısa .turk betiği ya da Rust kodu
+      render: text
+  - type: textarea
+    id: beklenen
+    attributes:
+      label: Ne bekliyordunuz?
+    validations:
+      required: true
+  - type: input
+    id: surum
+    attributes:
+      label: Sürüm
+      description: "`turk --version` çıktısı ya da commit"
+      placeholder: "0.5.0"
+  - type: dropdown
+    id: ortam
+    attributes:
+      label: Ortam
+      multiple: true
+      options:
+        - Linux
+        - Windows
+        - macOS
+        - WASM playground
+        - Göktürk Kokpit / ALPER
+        - Python (turk-ml)

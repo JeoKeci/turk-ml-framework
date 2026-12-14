@@ -1,0 +1,28 @@
+# Ders 2 — Değişkenler, döngüler, koşullar ve işlevler
+# Çalıştır: turk run examples/egitim/02_betik.turk
+
+işlev model_kur(gizli, oran) {
+    model_olustur()
+    katman_ekle(yogun(2, gizli, "relu"))
+    katman_ekle(yogun(gizli, 1, "sigmoid"))
+    derle(adam(oran), ikili_capraz_entropi())
+}
+
+veri_yukle("xor")
+sonuclar = []
+
+her gizli için [2, 4, 8] {
+    model_kur(gizli, 0.05)
+    kayip = egit(200, 4)
+    d = dogruluk()
+    sonuclar = ekle(sonuclar, d)
+    yazdir("gizli =", gizli, "→ kayıp:", yuvarla(kayip, 4), "doğruluk:", d)
+}
+
+yazdir("Ortalama doğruluk:", yuvarla(ortalama(sonuclar), 2))
+
+eğer maks(sonuclar) == 1 {
+    yazdir("En az bir model XOR'u tam çözdü.")
+} değilse {
+    yazdir("Hiçbiri tam çözemedi; epoch sayısını artırmayı deneyin.")
+}

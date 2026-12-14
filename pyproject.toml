@@ -1,0 +1,32 @@
+# PyPI paketi: `pip install turk-ml` → `turk` komut satırı aracı.
+# Wheel, Rust `turk` ikilisini içerir (maturin "bin" bağlaması); Rust kurulu olması gerekmez.
+[build-system]
+requires = ["maturin>=1.5,<2.0"]
+build-backend = "maturin"
+
+[project]
+name = "turk-ml"
+description = "TÜRK: Türkçe yapay zeka dili — .turk betiklerini çalıştıran komut satırı aracı"
+readme = "python/PYPI.md"
+license = { text = "MIT" }
+requires-python = ">=3.8"
+authors = [{ name = "SphereXLabs", email = "turkdilmodeli@gmail.com" }]
+keywords = ["turkish", "neural-network", "deep-learning", "dsl", "nlp"]
+classifiers = [
+    "Programming Language :: Rust",
+    "Natural Language :: Turkish",
+    "License :: OSI Approved :: MIT License",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+    "Environment :: Console",
+]
+dynamic = ["version"]
+
+[project.urls]
+Homepage = "https://github.com/SphereXLabs/turk-ml-framework"
+Documentation = "https://github.com/SphereXLabs/turk-ml-framework/blob/main/docs/dil_referansi.md"
+
+[tool.maturin]
+bindings = "bin"
+# Yalnızca `turk` CLI (kök paketteki turk_gui wheel'e girmez)
+manifest-path = "crates/turk-cli/Cargo.toml"
+strip = true

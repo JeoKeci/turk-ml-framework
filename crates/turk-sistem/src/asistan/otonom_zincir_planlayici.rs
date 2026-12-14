@@ -1,9 +1,9 @@
 //! ALPER v0.3 — çok adımlı otonom araç zincirleme (Chain of Thought).
 
-use crate::error::Result;
 use crate::otomasyon::araclar::{self, AracKomut};
 use crate::otomasyon::kod_ustasi;
 use crate::otomasyon::vekil::os_seviyesi_kontrol;
+use turk::error::Result;
 
 /// Tek zincir adımı
 #[derive(Debug, Clone)]

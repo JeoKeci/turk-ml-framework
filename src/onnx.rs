@@ -357,7 +357,8 @@ impl OnnxModel {
                     };
                     model.add_boxed(kayit.json_yukle(&lt, &veri)?);
                 }
-                "Relu" | "Sigmoid" | "Tanh" | "Softmax" => {}
+                "Relu" | "Sigmoid" | "Tanh" | "Softmax" | "LeakyRelu" | "Elu" | "Selu" | "Gelu"
+                | "Mish" | "TurkSwish" => {}
                 _ => {
                     return Err(TurkError::onnx_error(format!(
                         "Desteklenmeyen ONNX düğüm tipi: {}",
@@ -384,11 +385,30 @@ impl OnnxModel {
     fn activation_after(&self, tensor: &str) -> Activation {
         for node in &self.graph.node {
             if node.input.first().map(String::as_str) == Some(tensor) {
+                if let Some(akt) = attr_string(node, "activation_json")
+                    .and_then(|j| serde_json::from_str::<Activation>(&j).ok())
+                {
+                    return akt;
+                }
+                let alfa = |varsayilan: Float| {
+                    node.attribute
+                        .iter()
+                        .find(|a| a.name == "alpha")
+                        .and_then(|a| a.f)
+                        .map(Float::from)
+                        .unwrap_or(varsayilan)
+                };
                 return match node.op_type.as_str() {
                     "Relu" => Activation::Relu,
                     "Sigmoid" => Activation::Sigmoid,
                     "Tanh" => Activation::Tanh,
                     "Softmax" => Activation::Softmax,
+                    "LeakyRelu" => Activation::LeakyRelu(alfa(0.01)),
+                    "Elu" => Activation::Elu(alfa(1.0)),
+                    "Selu" => Activation::Selu,
+                    "Gelu" => Activation::Gelu,
+                    "Mish" => Activation::Mish,
+                    "TurkSwish" => Activation::Swish,
                     _ => continue,
                 };
             }
@@ -493,31 +513,57 @@ fn turk_custom_node(
     }
 }
 
+fn attr_f(name: &str, v: Float) -> OnnxAttribute {
+    OnnxAttribute {
+        name: name.to_string(),
+        f: Some(dtype::to_f64(v) as f32),
+        i: None,
+        s: None,
+    }
+}
+
+/// Dense aktivasyonunu bir düğüm olarak ekler. Standart ONNX işlemi varsa o
+/// kullanılır (LeakyRelu, Elu, Selu: opset 6; Mish: 18; Gelu: 20); Swish için
+/// standart işlem olmadığından `TurkSwish` yazılır. Her düğüm ayrıca tam
+/// aktivasyonu `activation_json` niteliğinde taşır, böylece içe aktarma
+/// parametreleri (alfa) kaybetmez. (Önceden LeakyRelu/ELU/SELU/Swish hiç
+/// yazılmıyor, geri okunan model doğrusal aktivasyonla farklı tahmin veriyordu.)
 fn aktivasyon_dugumu_ekle(
     nodes: &mut Vec<OnnxNode>,
     idx: &mut usize,
     input: &str,
     activation: Activation,
 ) -> String {
-    let (op, out) = match activation {
-        Activation::Relu => ("Relu", format!("act_{idx}_relu")),
-        Activation::Sigmoid => ("Sigmoid", format!("act_{idx}_sigmoid")),
-        Activation::Tanh => ("Tanh", format!("act_{idx}_tanh")),
-        Activation::Softmax => ("Softmax", format!("act_{idx}_softmax")),
-        Activation::Linear
-        | Activation::LeakyRelu(_)
-        | Activation::Swish
-        | Activation::Elu(_)
-        | Activation::Selu => {
-            return input.to_string();
+    let mut nitelikler = Vec::new();
+    let op = match activation {
+        Activation::Linear => return input.to_string(),
+        Activation::Relu => "Relu",
+        Activation::Sigmoid => "Sigmoid",
+        Activation::Tanh => "Tanh",
+        Activation::Softmax => "Softmax",
+        Activation::LeakyRelu(a) => {
+            nitelikler.push(attr_f("alpha", a));
+            "LeakyRelu"
         }
+        Activation::Elu(a) => {
+            nitelikler.push(attr_f("alpha", a));
+            "Elu"
+        }
+        Activation::Selu => "Selu",
+        Activation::Gelu => "Gelu",
+        Activation::Mish => "Mish",
+        Activation::Swish => "TurkSwish",
     };
+    if let Ok(json) = serde_json::to_string(&activation) {
+        nitelikler.push(attr_s("activation_json", &json));
+    }
+    let out = format!("act_{idx}_{}", op.to_lowercase());
     nodes.push(OnnxNode {
         input: vec![input.to_string()],
         output: vec![out.clone()],
         name: out.clone(),
         op_type: op.to_string(),
-        attribute: vec![],
+        attribute: nitelikler,
     });
     *idx += 1;
     out
@@ -559,6 +605,42 @@ mod tests {
         assert!(content.contains("Gemm"));
         assert!(content.contains("dense_0_W"));
         assert!(Path::new(path).exists());
+    }
+
+    /// Her aktivasyon dışa/içe aktarmada korunur; tahminler aynı kalır.
+    #[test]
+    fn butun_aktivasyonlar_onnx_ile_korunur() {
+        for akt in [
+            Activation::Relu,
+            Activation::LeakyRelu(0.2),
+            Activation::Sigmoid,
+            Activation::Tanh,
+            Activation::Softmax,
+            Activation::Linear,
+            Activation::Elu(0.5),
+            Activation::Selu,
+            Activation::Swish,
+            Activation::Gelu,
+            Activation::Mish,
+        ] {
+            let mut m = Sequential::new();
+            m.add(dense_layer(3, 4, akt));
+            m.add(dense_layer(4, 2, Activation::Linear));
+            m.compile(SGD::new(0.01, None, false));
+            let file = NamedTempFile::new().unwrap();
+            let yol = file.path().to_str().unwrap();
+            export_onnx(&m, yol).unwrap();
+            let mut geri = import_onnx(yol).unwrap();
+            assert_eq!(geri.layers[0].activation_type(), akt, "{akt}");
+            geri.compile(SGD::new(0.01, None, false));
+            let x = ndarray::arr2(&[[-1.5, 0.3, 2.0], [0.7, -0.2, -3.0]]);
+            let a = m.predict(&x.view()).unwrap();
+            let b = geri.predict(&x.view()).unwrap();
+            assert!(
+                (a - b).iter().all(|d| d.abs() < 1e-5),
+                "{akt}: tahminler farklı"
+            );
+        }
     }
 
     #[test]

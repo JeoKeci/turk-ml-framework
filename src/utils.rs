@@ -141,7 +141,9 @@ pub mod tensor_ops {
                     )));
                 }
 
-                let mean = x.mean_axis(Axis(ax)).expect("Mean hesaplaması başarısız");
+                let mean = x.mean_axis(Axis(ax)).ok_or_else(|| {
+                    TurkError::InvalidValue(format!("Boş eksen üzerinde ortalama alınamaz: {ax}"))
+                })?;
                 Ok(mean.sum() / mean.len() as Float)
             }
             None => Ok(x.mean().unwrap_or(0.0)),
@@ -471,7 +473,8 @@ pub fn argmax(array: &ArrayView2<Float>, axis: usize) -> Vec<usize> {
         .map_axis(Axis(axis), |row| {
             row.iter()
                 .enumerate()
-                .max_by(|(_, a), (_, b)| a.partial_cmp(b).unwrap())
+                // NaN'da panik vermez: total_cmp NaN'ı en büyük sayar
+                .max_by(|(_, a), (_, b)| a.total_cmp(b))
                 .map(|(i, _)| i)
                 .unwrap_or(0)
         })
@@ -787,6 +790,25 @@ pub fn stack_selected_rows(
     }
 
     Ok(result)
+}
+
+/// Sürecin şu anki yerleşik bellek kullanımı (RSS, bayt).
+///
+/// Linux'ta `/proc/self/statm` okunur; diğer sistemlerde `None` döner.
+/// Bellek sızıntısı testleri ve eğitim sırasında ölçüm için kullanılır.
+pub fn bellek_kullanimi() -> Option<usize> {
+    #[cfg(target_os = "linux")]
+    {
+        let statm = std::fs::read_to_string("/proc/self/statm").ok()?;
+        let sayfa: usize = statm.split_whitespace().nth(1)?.parse().ok()?;
+        // Linux'ta sayfa boyutu neredeyse her zaman 4 KiB'dir; libc'siz okumak
+        // için sabit kullanılır.
+        Some(sayfa * 4096)
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        None
+    }
 }
 
 #[cfg(test)]

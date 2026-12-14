@@ -76,6 +76,8 @@ fn optimizerler() -> Vec<(&'static str, Box<dyn Optimizer>)> {
         ("adam", Box::new(Adam::new(0.01, 0.8, 0.99, 1e-7))),
         ("adamw", Box::new(AdamW::new(0.01, 0.9, 0.999, 1e-8, 0.1))),
         ("rmsprop", Box::new(RMSProp::new(0.01, 0.8, 1e-8))),
+        ("nadam", Box::new(Nadam::new(0.01, 0.8, 0.99, 1e-7))),
+        ("adagrad", Box::new(AdaGrad::new(0.05, 1e-9))),
     ]
 }
 
@@ -257,4 +259,86 @@ fn json_kaydi_agirliklari_bit_bit_korur() {
     epoch(&mut a, 3);
     let b = kaydet_yukle(&a, Bicim::Json);
     assert_eq!(agirliklar(&a), agirliklar(&b));
+}
+
+fn akisla_egit(m: &mut Sequential, epochs: usize) {
+    m.fit_streaming_with_checkpoint(
+        || Ok(batchler().into_iter().map(Ok)),
+        epochs,
+        None,
+        None,
+        None,
+        None,
+    )
+    .unwrap();
+}
+
+/// Öğrenme oranı planı ve gradyan kırpma ile de devam, kesintisiz eğitimle
+/// bit bit aynıdır: plan kaldığı epoch'tan sürer.
+#[test]
+fn plan_ve_kirpma_ile_devam() {
+    for bicim in [Bicim::Json, Bicim::Ikili] {
+        let mut baslangic = model(Box::new(AdamW::new(0.05, 0.9, 0.999, 1e-8, 0.01)));
+        // Planın süresi ilk uygulandığında sabitlenir; parça parça eğitimde
+        // bütün süre baştan verilir.
+        let mut plan = OgrenmePlani::yeni(2, Azalma::Kosinus { min_carpan: 0.1 }).unwrap();
+        plan.toplam = Some(8);
+        baslangic
+            .set_gradyan_kirpma(Some(0.5))
+            .unwrap()
+            .set_ogrenme_plani(Some(plan));
+
+        let mut kesintisiz = baslangic.clone();
+        akisla_egit(&mut kesintisiz, 8);
+
+        let mut ilk = baslangic.clone();
+        akisla_egit(&mut ilk, 3);
+        let mut devam = kaydet_yukle(&ilk, bicim);
+        assert_eq!(devam.egitim, ilk.egitim, "{bicim:?}: eğitim durumu");
+        devam.set_gradyan_kirpma(Some(0.5)).unwrap();
+        akisla_egit(&mut devam, 5);
+
+        assert_eq!(devam.egitim.tamamlanan_epoch, 8);
+        assert_eq!(agirliklar(&kesintisiz), agirliklar(&devam), "{bicim:?}");
+        // Son epoch'un oranı plandan gelir: 0.05 · çarpan(7)
+        let plan = devam.egitim.plan.unwrap();
+        let beklenen = 0.05 * plan.carpan(7);
+        let oo = devam.optimizer.as_ref().unwrap().learning_rate();
+        assert!((oo - beklenen).abs() < 1e-12, "{oo} ≠ {beklenen}");
+    }
+}
+
+/// Kırpma bütün gradyanları birlikte ölçekler: SGD(lr=1) adımının toplam
+/// normu tam olarak eşik kadar olur.
+#[test]
+fn gradyan_kirpma_global_normu_sinirlar() {
+    let mut m = model(Box::new(SGD::new(1.0, None, false)));
+    m.set_gradyan_kirpma(Some(1e-3)).unwrap();
+    let once = agirliklar(&m);
+    let (x, y) = &batchler()[0];
+    m.train_epoch_from_batches(std::iter::once(Ok((x.clone(), y.clone()))), None)
+        .unwrap();
+    let norm_once = m.son_gradyan_normu.unwrap();
+    assert!(norm_once > 1e-3, "test anlamlı olsun: {norm_once}");
+    let adim: Float = once
+        .iter()
+        .zip(agirliklar(&m))
+        .map(|(a, b)| (a - b) * (a - b))
+        .sum::<Float>()
+        .sqrt();
+    assert!((adim - 1e-3).abs() < 1e-9, "adım normu {adim}");
+
+    assert!(m.set_gradyan_kirpma(Some(0.0)).is_err());
+    assert!(m.set_gradyan_kirpma(Some(Float::NAN)).is_err());
+}
+
+/// Ağırlık sayısı tutmayan dosya rastgele ağırlıkla sessizce açılmaz.
+#[test]
+fn bozuk_agirlik_dosyasi_hata_verir() {
+    let m = model(Box::new(SGD::new(0.05, None, false)));
+    let mut json: serde_json::Value = serde_json::from_str(&m.to_json_string().unwrap()).unwrap();
+    json["layers"][0]["weights"].as_array_mut().unwrap().pop();
+    let mut y = Sequential::new();
+    let hata = y.load_from_json_str(&json.to_string()).unwrap_err();
+    assert!(hata.to_string().contains("bozuk"), "{hata}");
 }

@@ -30,6 +30,7 @@ pub mod preprocessing;
 pub mod rastgele;
 pub mod token;
 pub mod utils;
+pub mod zamanlayici;
 
 // Lexer modülü
 pub mod lexer;
@@ -69,7 +70,7 @@ pub mod source_position;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod onnx;
 
-// Hesaplama cihazı (CPU / GPU-paralel)
+// Hesaplama cihazı (CPU / paralel CPU; GPU yok)
 pub mod cihaz;
 
 // Model Zoo (disk — WASM'da yok)
@@ -100,7 +101,7 @@ pub use dtype::Float;
 pub use error::{Result, TurkError};
 pub use initializers::{GlorotNormal, GlorotUniform, HeNormal, HeUniform, Initializer};
 pub use katman_kayit::{Katman, KatmanKayit, KatmanYukleVerisi};
-pub use layer::{BatchNormalization, Dense, Dropout, Embedding, Layer};
+pub use layer::{BatchNormalization, Dense, Dropout, Embedding, Layer, PReLU};
 pub use loss::{CrossEntropy, Loss, MAE, MSE};
 pub use metrics::{Accuracy, Metric, Precision, Recall, F1};
 pub use model::{EarlyStopping, EpochCallback, History, Sequential};
@@ -112,13 +113,15 @@ pub use model_zoo::{
 #[cfg(not(target_arch = "wasm32"))]
 pub use onnx::{export_onnx, import_onnx};
 pub use optimizer::{
-    optimizer_kayittan, Adam, AdamW, KatmanDurumu, Optimizer, OptimizerKaydi, RMSProp, SGD,
+    optimizer_kayittan, AdaGrad, Adam, AdamW, KatmanDurumu, Nadam, Optimizer, OptimizerKaydi,
+    RMSProp, SGD,
 };
 pub use preprocessing::{MinMaxScaler, StandardScaler};
 pub use source_position::SourcePosition;
 pub use veri::{CsvEpochOkuyucu, CsvVeriAkisi};
 #[cfg(feature = "wasm")]
 pub use wasm::TurkWasmRunner;
+pub use zamanlayici::{Azalma, EgitimDurumu, OgrenmePlani};
 
 // Kütüphane sürümü
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");

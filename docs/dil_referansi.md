@@ -201,7 +201,7 @@ Bilinmeyen bir ad yazıldığında yorumlayıcı en yakın adı önerir:
 | 1. konumsal / `optimizer` | `adam`, `adam(0.01)`, `sgd(ogrenme_orani=0.1)` … | zorunlu |
 | 2. konumsal / `loss` / `kayip` | Kayıp fonksiyonu adı, `()` isteğe bağlı | `mse` |
 | `ogrenme_orani` / `lr` | Öğrenme oranı; optimizer içindeki değerden önceliklidir | `0.001` |
-| `cihaz` | `cpu` ya da `paralel` | `cpu` |
+| `cihaz` | `cpu` ya da `paralel` (çok çekirdekli CPU). TÜRK GPU kullanmaz; `gpu` yazılırsa uyarıyla `paralel` seçilir | `cpu` |
 
 ### `veri_yukle` anahtarları
 
@@ -228,6 +228,19 @@ Yerleşik veri setleri (aynı adlı bir dosya yoksa bellekten üretilir):
 | `min_delta` | Erken durdurma: iyileşme sayılacak en küçük fark (varsayılan `0.0001`) |
 | `devam_et` | `evet` ise son `kaydet` dosyasından eğitime devam eder. Dosya ağırlıklarla birlikte optimizer'ın ayarlarını ve birikmiş durumunu (Adam momentleri, SGD hızı, adım sayaçları) da taşır; devam, kesintisiz eğitimle aynı sonucu verir |
 | `gecmis` | Eğitim geçmişinin (kayıplar) yazılacağı JSON dosyası, ör. `gecmis="gecmis.json"` |
+| `kirp` | Gradyan kırpma: bütün gradyanların birlikte L2 normu bu değeri aşarsa ölçeklenir, ör. `kirp=1.0` |
+| `plan` | Öğrenme oranı planı: `sabit`, `adim` ya da `kosinus` |
+| `isinma` | Planın başında öğrenme oranının doğrusal arttığı epoch sayısı |
+| `adim_her`, `adim_carpan` | `plan="adim"`: her `adim_her` epoch'ta oran `adim_carpan` ile çarpılır (varsayılan 10 ve 0.5) |
+| `min_oran` | `plan="kosinus"`: oranın ineceği en düşük çarpan (varsayılan 0) |
+| `plan_suresi` | Planın toplam süresi (epoch). Verilmezse o `egit` çağrısının epoch sayısıdır; eğitimi parça parça yapacaksanız bütün süreyi verin |
+
+Öğrenme oranı planı ve tamamlanan epoch sayısı model dosyasına yazılır. `devam_et=evet` ile
+aynı plan kaldığı epoch'tan sürer; farklı bir plan verilirse yeni plan o andan başlar.
+
+```turk
+egit(100, 32, plan="kosinus", isinma=5, min_oran=0.01, kirp=1.0)
+```
 
 `egit` çalışma dizinine kendiliğinden dosya yazmaz. `kaydet("model.json")` eğitimden önce
 çağrılmışsa en iyi ağırlıklar `model_en_iyi.json`, geçmiş `model_gecmis.json` olarak onun
@@ -245,6 +258,7 @@ hem çalıştırma sırasında açıklayıcı bir hatayla durur.
 |-----------------------|--------------|-------|
 | `yogun` (`dense`) | girdi, çıktı, aktivasyon | `yogun(784, 128, "relu")` |
 | `dropout` | oran | `dropout(0.3)` |
+| `prelu` | özellik sayısı, [başlangıç α = 0.25] | `prelu(8)` — negatif eğimi özellik başına öğrenilen ReLU |
 | `batch_norm` (`batchnorm`) | özellik sayısı [, epsilon, momentum] | `batch_norm(128)` |
 | `conv2d` (`evrim`) | yükseklik, genişlik, kanal, filtre, çekirdek [, aktivasyon] | `conv2d(28, 28, 1, 8, 3, relu)` |
 | `maxpool` (`havuz`) | yükseklik, genişlik, kanal, havuz boyutu | `maxpool(26, 26, 8, 2)` |
@@ -309,7 +323,8 @@ Tam örnekler: [`examples/duygu_analizi.turk`](../examples/duygu_analizi.turk) (
 
 ## Aktivasyonlar
 
-`relu`, `leakyrelu`, `sigmoid`, `tanh`, `softmax`, `linear`, `elu`, `selu`, `swish`
+`relu`, `leakyrelu`, `sigmoid`, `tanh`, `softmax`, `linear`, `elu`, `selu`, `swish` (`silu`),
+`gelu` (tam tanım, erf ile), `mish`. Öğrenilebilir eğimli ReLU için `prelu(n)` katmanı kullanılır.
 
 ## Optimizer'lar
 
@@ -319,6 +334,8 @@ Tam örnekler: [`examples/duygu_analizi.turk`](../examples/duygu_analizi.turk) (
 | `adam` | β1=0.9, β2=0.999 |
 | `adamw` | Adam + 0.01 ağırlık azaltma |
 | `rmsprop` | ρ=0.9 |
+| `nadam` | Nesterov momentumlu Adam, β1=0.9, β2=0.999 |
+| `adagrad` | Kare gradyan toplamıyla ölçeklenen oran, ε=1e-10 |
 
 Öğrenme oranı üç biçimde verilebilir: `adam(0.01)`, `adam(ogrenme_orani=0.01)`
 ya da `derle(adam, ogrenme_orani=0.01)`.
@@ -333,6 +350,9 @@ ya da `derle(adam, ogrenme_orani=0.01)`.
 | `ikili_capraz_entropi` | `binary_crossentropy` | Tek çıkışlı `sigmoid` ile ikili sınıflandırma |
 | `capraz_entropi` | `categorical_crossentropy`, `crossentropy` | `softmax` ile çok sınıflı, one-hot etiket |
 | `seyrek_capraz_entropi` | `sparse_categorical_crossentropy` | `softmax` ile çok sınıflı, tamsayı etiket |
+| `kl_iraksamasi` | `kl`, `kl_divergence` | `softmax` ile yumuşak (olasılık) etiketler |
+| `mentese` | `hinge` | Doğrusal çıkış, −1/1 etiket (0/1 etiket −1/1'e çevrilir) |
+| `odak_kaybi` | `odak`, `focal` | Dengesiz ikili sınıflandırma, `sigmoid` çıkış (γ=2, α yok; DSL'den henüz ayarlanamaz) |
 
 ## Tam örnek
 

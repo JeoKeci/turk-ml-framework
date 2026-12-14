@@ -390,6 +390,10 @@ pub struct Sequential {
     pub val_loss_history: Vec<Float>,
     pub inputs: Option<Array2<Float>>,
     pub cihaz: Cihaz,
+    /// Son ileri yayılımda her katmana giren tensör; geri yayılım bunları
+    /// kullanır, böylece ileri geçiş tekrarlanmaz (Dropout maskesi ve
+    /// BatchNorm istatistikleri kaybın hesaplandığı geçişle aynı kalır).
+    ara_girdiler: Vec<Array2<Float>>,
 }
 
 /// Sequential için manuel Clone uygulaması
@@ -406,6 +410,7 @@ impl Clone for Sequential {
             val_loss_history: self.val_loss_history.clone(),
             inputs: self.inputs.clone(),
             cihaz: self.cihaz,
+            ara_girdiler: self.ara_girdiler.clone(),
         }
     }
 }
@@ -524,6 +529,7 @@ impl Sequential {
             val_loss_history: Vec::new(),
             inputs: None,
             cihaz: Cihaz::default(),
+            ara_girdiler: Vec::new(),
         }
     }
 
@@ -792,10 +798,13 @@ impl Sequential {
         self.ensure_compiled()?;
 
         self.inputs = Some(input.to_owned());
+        self.ara_girdiler.clear();
         let mut output = input.to_owned();
 
         for layer in &mut self.layers {
-            output = layer.forward(&output.view())?;
+            let sonraki = layer.forward(&output.view())?;
+            self.ara_girdiler.push(output);
+            output = sonraki;
         }
 
         Ok(output)
@@ -808,38 +817,36 @@ impl Sequential {
     pub fn backward<'a>(&mut self, grad: &'a ArrayView2<'a, Float>) -> Result<Array2<Float>> {
         self.ensure_compiled()?;
 
-        // Kayıt ettiğimiz ileri yayılım sonuçlarını kullanalım
-
-        // Geri yayılım için ters sırayla katmanları dolaşmalıyız
+        // Son ileri yayılımın ara girdileri kullanılır; ileri geçiş
+        // tekrarlanmaz (aksi halde Dropout farklı maske üretir, BatchNorm
+        // hareketli ortalamaları iki kez güncellenirdi).
         let n_layers = self.layers.len();
-
-        let mut inputs = Vec::with_capacity(n_layers);
-
-        // İleri yayılım sırasında tüm ara girdileri hesapla
-        let mut current_output = self.inputs.clone().unwrap_or_else(|| Array2::zeros((0, 0)));
-
-        for layer in &mut self.layers {
-            inputs.push(current_output.clone());
-            let output = layer.forward(&current_output.view())?;
-            current_output = output;
+        if self.ara_girdiler.len() != n_layers {
+            return Err(TurkError::ModelError(
+                "Geri yayılımdan önce forward çağrılmalı".into(),
+            ));
         }
 
-        // Geri yayılım
         let mut grad_output = grad.to_owned();
 
         for i in (0..n_layers).rev() {
             let layer = &mut self.layers[i];
-            let layer_input = &inputs[i];
+            let layer_input = &self.ara_girdiler[i];
 
             // Gradyanları hesapla
             let (grad_input, grad_weights, grad_biases) =
                 layer.backward(&layer_input.view(), &grad_output.view())?;
 
+            // Dondurulmuş (trainable=false) katmanlar güncellenmez
+            if !layer.is_trainable() {
+                grad_output = grad_input;
+                continue;
+            }
+
             // Ağırlık ve bias'ları al
             let mut _weights = layer.get_weights()?.to_owned();
             let mut _biases = layer.get_biases()?.to_owned();
 
-            // Optimizer ile güncellemeleri yap
             if let Some(optimizer) = &mut self.optimizer {
                 optimizer.update_katman(
                     i,
@@ -1147,7 +1154,8 @@ impl Sequential {
 
             let (batch_loss, grad) = self.batch_loss_and_grad(&y_batch.view(), &y_pred.view())?;
             kayip_sonlu_mu(batch_loss)?;
-            total_loss += batch_loss;
+            // Örnek sayısıyla ağırlıklı: küçük son batch ortalamayı çarpıtmaz
+            total_loss += batch_loss * batch_indices.len() as Float;
 
             self.backward(&grad.view())?;
 
@@ -1166,7 +1174,7 @@ impl Sequential {
         }
 
         // Ortalama eğitim kaybını hesapla
-        let avg_train_loss = total_loss / batch_count as Float;
+        let avg_train_loss = total_loss / n_samples.max(1) as Float;
 
         // Doğrulama kaybını hesapla (eğer varsa) — çıkarım modu
         let val_loss = if let Some((x_val, y_val)) = validation_data {
@@ -1370,13 +1378,15 @@ impl Sequential {
     {
         let mut total_loss = 0.0;
         let mut batch_count = 0usize;
+        let mut ornek_sayisi = 0usize;
 
         for batch_result in batches {
             let (x_batch, y_batch) = batch_result?;
             let y_pred = self.forward(&x_batch.view())?;
             let (batch_loss, grad) = self.batch_loss_and_grad(&y_batch.view(), &y_pred.view())?;
             kayip_sonlu_mu(batch_loss)?;
-            total_loss += batch_loss;
+            total_loss += batch_loss * x_batch.nrows() as Float;
+            ornek_sayisi += x_batch.nrows();
 
             self.backward(&grad.view())?;
             self.update()?;
@@ -1393,7 +1403,7 @@ impl Sequential {
             ));
         }
 
-        let avg_train_loss = total_loss / batch_count as Float;
+        let avg_train_loss = total_loss / ornek_sayisi.max(1) as Float;
 
         let val_loss = if let Some((x_val, y_val)) = validation_data {
             let kayip = self.validation_loss(&x_val.view(), &y_val.view())?;
@@ -1488,6 +1498,9 @@ impl Sequential {
 
     /// Dropout / BatchNorm eğitim bayrağını tüm katmanlarda ayarlar.
     pub fn set_training_mode(&mut self, training: bool) {
+        // Mod değişince önceki ileri geçişin ara girdileri geçersizdir
+        // (çıkarımdan sonra büyük tahmin tensörlerini bellekte tutmayız).
+        self.ara_girdiler.clear();
         for layer in &mut self.layers {
             layer.set_training(training);
         }
@@ -2552,5 +2565,64 @@ mod tests {
         let h = model.fit(&x.view(), &y.view(), 5, 4, None).unwrap();
         assert_eq!(h.epochs_run(), 5);
         assert!(h.last_train_loss().unwrap() >= 0.0);
+    }
+
+    #[test]
+    fn dondurulmus_katman_guncellenmez() {
+        let mut donmus = dense(3, 2, Activation::Linear);
+        donmus.set_trainable(false);
+        let mut model = Sequential::new();
+        model
+            .add(donmus)
+            .add(dense(2, 1, Activation::Linear))
+            .compile(sgd(0.1));
+        let w0 = model.layers[0].get_weights().unwrap();
+        let w1 = model.layers[1].get_weights().unwrap();
+        let x = Array2::<Float>::ones((4, 3));
+        let y = Array2::<Float>::ones((4, 1)) * 5.0;
+        model.fit(&x.view(), &y.view(), 3, 2, None).unwrap();
+        assert_eq!(model.layers[0].get_weights().unwrap(), w0);
+        assert_ne!(model.layers[1].get_weights().unwrap(), w1);
+    }
+
+    #[test]
+    fn geri_yayilim_ileri_gecisi_tekrarlamaz() {
+        // Dropout maskesi kaybın hesaplandığı ileri geçişle aynı olmalı:
+        // çıktısı sıfırlanan konumlara gradyan gitmemeli.
+        let mut model = Sequential::new();
+        model.add(Dropout::new(0.5)).compile(sgd(0.1));
+        model.set_training_mode(true);
+        let x = Array2::<Float>::ones((8, 16));
+        let cikti = model.forward(&x.view()).unwrap();
+        let grad = Array2::<Float>::ones(cikti.dim());
+        let dx = model.backward(&grad.view()).unwrap();
+        for (c, g) in cikti.iter().zip(dx.iter()) {
+            assert_eq!(*c == 0.0, *g == 0.0, "maske ileri ve geri geçişte farklı");
+        }
+        // forward olmadan backward açık hata verir
+        model.set_training_mode(false);
+        assert!(model.backward(&grad.view()).is_err());
+    }
+
+    #[test]
+    fn epoch_kaybi_ornek_agirlikli() {
+        // lr = 0: ağırlıklar değişmez, epoch kaybı tüm verinin MSE'sine
+        // eşit olmalı (son batch 1 örnekle küçük kalsa bile).
+        let mut model = Sequential::new();
+        model.add(dense(1, 1, Activation::Linear)).compile(sgd(0.0));
+        let x = arr2(&[[1.0], [2.0], [3.0], [4.0], [10.0]]);
+        let y = Array2::<Float>::zeros((5, 1));
+        let tam = model
+            .predict(&x.view())
+            .unwrap()
+            .mapv(|v| v * v)
+            .mean()
+            .unwrap();
+        let h = model.fit(&x.view(), &y.view(), 1, 4, None).unwrap();
+        let kayip = h.last_train_loss().unwrap();
+        assert!(
+            (kayip - tam).abs() <= 1e-5 * tam.abs().max(1.0),
+            "{kayip} ≠ {tam}"
+        );
     }
 }

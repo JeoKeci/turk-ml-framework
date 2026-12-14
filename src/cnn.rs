@@ -63,6 +63,11 @@ impl Conv2D {
                 "Conv2D: boyutlar sıfır olamaz".into(),
             ));
         }
+        if kernel_size > in_h || kernel_size > in_w {
+            return Err(TurkError::LayerError(format!(
+                "Conv2D: çekirdek ({kernel_size}) girdiden ({in_h}x{in_w}) büyük olamaz"
+            )));
+        }
         let out_h = conv_cikis_boyutu(in_h, kernel_size);
         let out_w = conv_cikis_boyutu(in_w, kernel_size);
         if out_h == 0 || out_w == 0 {

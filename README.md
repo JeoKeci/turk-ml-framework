@@ -82,6 +82,7 @@ Ağır modeller ve kullanıcı önbelleği `~/.turk/` altında tutulur (repoya c
 | `scripts/` | Windows yardımcı scriptler |
 | `docs/` | Ek mimari / sayfa dokümanları |
 | `python/` | `turk-py` sarmalayıcı |
+| `editors/vscode-turk/` | VS Code sözdizimi renklendirme eklentisi |
 | `model_zoo/` | İndirilebilir `.turk` modelleri |
 
 ## 🚀 Hızlı Başlangıç
@@ -244,8 +245,10 @@ derle(sgd, loss=mse, ogrenme_orani=0.05)
 egit(epoch, batch)
 egit(200, 4, sabir=15, min_delta=0.0001)  # erken durdurma
 
-# Çıkarım ve bilgi
+# Çıkarım, değerlendirme ve bilgi
 tahmin([[0.0, 1.0], [1.0, 1.0]])
+kayip = degerlendir()       # doğrulama (yoksa eğitim) kümesinde MSE
+d = dogruluk()              # 0–1 arası doğruluk
 model_bilgisi()
 
 # Kaydetme ve yükleme
@@ -253,7 +256,27 @@ kaydet("model.json")
 yukle("model.json")
 ```
 
-Tam liste: [docs/dil_referansi.md](docs/dil_referansi.md). Değişkenler, koşullar ve döngüler yol haritasında (Faz 2); planlanan blok sözdizimi örnekleri `examples/taslak/` altında.
+Değişkenler, koşullar, döngüler ve işlevler de desteklenir:
+
+```
+işlev model_kur(gizli, oran) {
+    model_olustur()
+    katman_ekle(yogun(2, gizli, "relu"))
+    katman_ekle(yogun(gizli, 1, "sigmoid"))
+    derle(adam(oran), ikili_capraz_entropi())
+}
+
+veri_yukle("xor")
+her oran için [0.1, 0.01] {
+    model_kur(8, oran)
+    kayip = egit(150, 4)
+    eğer dogruluk() == 1 {
+        yazdir("oran", oran, "XOR'u çözdü — kayıp:", yuvarla(kayip, 4))
+    }
+}
+```
+
+Tam liste: [docs/dil_referansi.md](docs/dil_referansi.md) · örnek: [`examples/hiperparametre_taramasi.turk`](examples/hiperparametre_taramasi.turk) · etkileşimli kabuk: `turk repl`. Planlanan blok model sözdizimi (`Model X { ... }`) örnekleri `examples/taslak/` altında.
 
 Bu sözdizimi, makine öğrenimi kavramlarını Türkçe dilinin yapısına uygun şekilde ifade etmek için özel olarak tasarlanmıştır.
 
@@ -307,6 +330,8 @@ katman_ekle(yogun(128, 64, "relu"))
 katman_ekle(yogun(64, 10, "sigmoid"))
 derle(adam(0.001), loss=mse)
 egit(5, 32, sabir=2)
+kayip = degerlendir()
+yazdir("Doğrulama kaybı:", kayip, "doğruluk:", dogruluk())
 kaydet("rakam_siniflandirici.json")
 ```
 

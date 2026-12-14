@@ -1,8 +1,9 @@
 # Taslak örnekler — henüz çalışmaz
 
-Bu klasördeki `.turk` dosyaları TÜRK dilinin **planlanan** blok sözdizimini
-(`Model X { ... }`, `Veri x = ...`, `Yazdir(...)`) ve henüz bulunmayan katmanları
-(LSTM, Transformer, transfer öğrenme) kullanır. Yorumlayıcı bunları bugün
+Bu klasördeki `.turk` dosyaları TÜRK dilinin **planlanan** blok model sözdizimini
+(`Model X { ... }`, `Veri x = Veri_Yukle(...)`, `egitim.x`) ve henüz bulunmayan
+katmanları (LSTM, Transformer, transfer öğrenme) kullanır. Değişkenler, `yazdir`,
+koşullar ve döngüler artık desteklenir (bkz. `examples/hiperparametre_taramasi.turk`). Yorumlayıcı bunları bugün
 çalıştıramaz; CI'daki `turk check` denetimi bu klasörü atlar.
 
 Bunlar yol haritasının hedefleridir:

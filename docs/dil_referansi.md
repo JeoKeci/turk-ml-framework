@@ -9,6 +9,10 @@ planlanan yapılar en sonda ayrı bir bölümde listelenir.
 
 - [Dosya yapısı](#dosya-yapısı)
 - [Çalıştırma ve denetleme](#çalıştırma-ve-denetleme)
+- [Değişkenler ve ifadeler](#değişkenler-ve-ifadeler)
+- [Koşullar ve döngüler](#koşullar-ve-döngüler)
+- [İşlevler](#işlevler)
+- [Yerleşik işlevler](#yerleşik-işlevler)
 - [Komutlar](#komutlar)
 - [Katmanlar](#katmanlar)
 - [Aktivasyonlar](#aktivasyonlar)
@@ -35,9 +39,133 @@ turk calistir dosya.turk   # ya da: turk run dosya.turk
 turk denetle dosya.turk    # ya da: turk check dosya.turk — eğitmeden doğrular
 ```
 
-`turk denetle` sözdizimini, katman zincirini ve veri ile modelin giriş boyutunun
-uyumunu kontrol eder; eğitim yapmaz ve diske yazmaz. Veri dosyası diskte yoksa
+`turk denetle` önce tüm dosyanın sözdizimini (kapanmayan bloklar dahil) denetler,
+sonra katman zincirini ve veri ile modelin giriş boyutunun uyumunu kontrol eder;
+eğitim yapmaz ve diske yazmaz. Koşullar ve döngüler yine işletilir; `egit`,
+`degerlendir` ve `dogruluk` bu modda `0` döndürür. Veri dosyası diskte yoksa
 (ör. henüz indirilmemiş MNIST CSV'si) hata yerine uyarı verir ve boyut kontrolünü atlar.
+
+Etkileşimli kabuk: `turk repl`. `{` ile açılan bloklar kapanana kadar satır toplanır;
+değişkenler ve işlevler oturum boyunca kalır.
+
+## Değişkenler ve ifadeler
+
+```turk
+oran = 0.01
+gizli = 8
+ad = "deneme " + 1          # metin + sayı → "deneme 1"
+liste = [1, 2, 3]
+son = liste[-1]             # negatif indeks sondan sayar
+hazir = dogru               # dogru / yanlış (Türkçe karakterli ya da karaktersiz)
+```
+
+| Tür | Örnek |
+|-----|-------|
+| Sayı | `42`, `0.001`, `1e-3` |
+| Metin | `"merhaba"`, `'merhaba'` |
+| Mantıksal | `dogru`, `yanlis` (`doğru`, `yanlış`) |
+| Liste | `[1, 2, 3]`, `[[0, 1], [1, 0]]` |
+| Yok | `yok` |
+
+İşleçler, öncelik sırasıyla:
+
+| İşleç | Anlamı |
+|-------|--------|
+| `-x`, `degil x` (`!x`) | Eksi, değil |
+| `*`, `/`, `%` | Çarpma, bölme, kalan |
+| `+`, `-` | Toplama (metin ve liste birleştirme), çıkarma |
+| `<`, `<=`, `>`, `>=`, `==`, `!=` | Karşılaştırma |
+| `ve` (`&&`) | Mantıksal ve |
+| `veya` (`\|\|`) | Mantıksal veya |
+
+**Model komutlarında değişkenler.** Değişkenler model komutlarının argümanlarında
+doğrudan kullanılabilir:
+
+```turk
+gizli = 16
+katman_ekle(yogun(2, gizli, "relu"))
+derle(adam(oran), ikili_capraz_entropi())
+kayip = egit(epoch * 2, 4)       # egit son kaybı döndürür
+```
+
+Değer döndüren komutlar: `egit` (son kayıp), `degerlendir()` (MSE kaybı),
+`dogruluk()` (0–1 arası oran), `tahmin(...)` (metin), `model_bilgisi()` (metin).
+
+## Koşullar ve döngüler
+
+Bloklar `{` ile başlık satırının sonunda açılır, `}` kendi satırında kapanır.
+Anahtar kelimeler Türkçe karakterli ya da karaktersiz yazılabilir.
+
+```turk
+eğer kayip < 0.05 {
+    yazdir("Çok iyi")
+} değilse eğer kayip < 0.2 {
+    yazdir("İdare eder")
+} değilse {
+    yazdir("Daha fazla eğitim gerekli")
+}
+
+her oran için [0.1, 0.01, 0.001] {
+    yazdir("oran:", oran)
+}
+
+her i için aralik(5) {       # 0, 1, 2, 3, 4
+    eğer i == 3 {
+        kır                  # döngüden çık
+    }
+}
+
+tekrarla 3 {
+    egit(10, 4)
+}
+```
+
+| Yapı | Anlamı |
+|------|--------|
+| `eğer k { } değilse eğer k { } değilse { }` | Koşul |
+| `her x için liste { }` | Listenin (ya da metnin karakterlerinin) her öğesi için |
+| `tekrarla n { }` | Gövdeyi `n` kez çalıştırır |
+| `kır` / `devam` | Döngüden çık / sonraki tura geç |
+
+## İşlevler
+
+```turk
+işlev model_kur(gizli, oran) {
+    model_olustur()
+    katman_ekle(yogun(2, gizli, "relu"))
+    katman_ekle(yogun(gizli, 1, "sigmoid"))
+    derle(adam(oran), ikili_capraz_entropi())
+}
+
+işlev kare(n) {
+    döndür n * n
+}
+
+model_kur(8, 0.01)
+yazdir(kare(4))   # 16
+```
+
+- İşlevler dosyanın herhangi bir yerinde tanımlanabilir; tanımdan önce çağrılabilir.
+- Parametreler ve işlev içinde atanan değişkenler yereldir; dışarıdaki değişkenler
+  okunabilir ama değiştirilmez.
+- `döndür` değer döndürür; `döndür` olmayan işlev `yok` döndürür. Özyineleme
+  desteklenir (en fazla 200 iç içe çağrı).
+
+## Yerleşik işlevler
+
+| İşlev | Ne yapar | Örnek |
+|-------|----------|-------|
+| `yazdir(a, b, ...)` | Değerleri boşlukla ayırarak yazdırır | `yazdir("kayıp:", k)` |
+| `uzunluk(x)` | Liste ya da metin uzunluğu | `uzunluk([1, 2])` → `2` |
+| `aralik(n)` / `aralik(a, b)` / `aralik(a, b, adim)` | Sayı listesi | `aralik(1, 4)` → `[1, 2, 3]` |
+| `yuvarla(x [, basamak])` | Yuvarlar | `yuvarla(0.12345, 2)` → `0.12` |
+| `mutlak(x)`, `karekok(x)`, `us(x, y)` | Matematik | `us(2, 10)` → `1024` |
+| `min(...)`, `maks(...)`, `toplam(...)`, `ortalama(...)` | Sayılar ya da bir liste üzerinde | `ortalama([1, 2, 3])` → `2` |
+| `metin(x)`, `sayi(x)` | Tür dönüşümü (`sayi("0,5")` de olur) | `sayi("12")` → `12` |
+| `ekle(liste, x)` | Sonuna öğe eklenmiş yeni liste | `l = ekle(l, 4)` |
+
+Bilinmeyen bir ad yazıldığında yorumlayıcı en yakın adı önerir:
+`Bilinmeyen işlev 'yazdr' — 'yazdir' mi demek istediniz?`
 
 ## Komutlar
 
@@ -49,6 +177,8 @@ uyumunu kontrol eder; eğitim yapmaz ve diske yazmaz. Veri dosyası diskte yoksa
 | `veri_yukle("kaynak" [, anahtarlar])` | CSV ya da yerleşik veri setini yükler | `veri_yukle("veri.csv", bolme=0.2)` |
 | `egit(epoch, batch [, anahtarlar])` | Modeli eğitir | `egit(200, 4, sabir=15)` |
 | `tahmin([[...], ...])` | Her satırı bir örnek olarak tahmin eder (`tahmin_et` de olur) | `tahmin([[0.0, 1.0], [1.0, 1.0]])` |
+| `degerlendir()` | Doğrulama (yoksa eğitim) kümesinde MSE kaybını döndürür | `k = degerlendir()` |
+| `dogruluk()` | Doğrulama (yoksa eğitim) kümesinde doğruluk oranını döndürür | `d = dogruluk()` |
 | `model_bilgisi()` | Katman zinciri, parametre sayısı, optimizer ve kaybı yazdırır | `model_bilgisi()` |
 | `kaydet("dosya.json")` / `yukle("dosya.json")` | Modeli JSON olarak kaydeder / yükler | `kaydet("xor_model.json")` |
 | `ikili_kaydet("dosya.bin")` / `ikili_yukle("dosya.bin")` | Bincode ikili checkpoint (`modeli_ikili_kaydet/yukle` de olur) | `ikili_kaydet("model.bin")` |
@@ -146,8 +276,9 @@ model_bilgisi()
 tahmin([[0.0, 0.0], [0.0, 1.0], [1.0, 0.0], [1.0, 1.0]])
 ```
 
-Diğer çalışan örnekler: `examples/basit_model.turk`, `examples/main.turk`,
-`examples/proje.turk`, `examples/mnist_cnn.turk`, `examples/turk_mnist.turk`.
+Diğer çalışan örnekler: `examples/hiperparametre_taramasi.turk` (değişken, döngü,
+koşul, işlev), `examples/basit_model.turk`, `examples/main.turk`, `examples/proje.turk`,
+`examples/mnist_cnn.turk`, `examples/turk_mnist.turk`.
 
 ## Planlanan yapılar
 
@@ -156,12 +287,8 @@ yapılarla yazılmıştır ve yol haritasının hedefidir.
 
 | Yapı | Örnek | Hedef |
 |------|-------|-------|
-| Değişken ve ifade | `kayip = degerlendir(...)`, `x = 5 + 2` | Faz 2 |
-| Yazdırma | `yazdir("Kayıp:", kayip)` | Faz 2 |
-| Koşul | `eger kayip < 0.1 { ... } degilse { ... }` | Faz 2 |
-| Döngü | `her oran icin [0.1, 0.01] { ... }` | Faz 2 |
-| Kullanıcı fonksiyonu | `islev blok(n) { ... }` | Faz 2 |
-| Blok model tanımı | `Model Ad { Katman(...) }` | Faz 2 |
-| Mantıksal değerler | `Dogru`, `Yanlis` | Faz 2 |
+| Blok model tanımı | `Model Ad { Katman(...) }` | Faz 2 sonrası |
+| Ayrı veri değişkenleri | `Veri x = Veri_Yukle(...)`, `egitim.x` | Faz 2 sonrası |
+| Dosya içe aktarma | `kullan "katmanlar.turk"` | Faz 2 sonrası |
 | Dizi katmanları | `lstm(...)`, `gru(...)`, `dikkat(...)` | Faz 3 |
 | Türkçe metin ön işleme | `metin_vektorlestir(...)`, Türkçe tokenizer | Faz 3 |

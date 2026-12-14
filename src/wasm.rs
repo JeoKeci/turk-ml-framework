@@ -6,6 +6,7 @@
 //! `AlperBeyin` — harici LLM olmadan niyet sınıflandırma ağı (TF-IDF/BoW vektörleri).
 
 use crate::aktivasyon::Activation;
+use crate::betik::BetikOlay;
 use crate::dil::{EgitimIlerleme, TurkDil};
 use crate::dtype::{self, Float};
 use crate::initializers::{GlorotUniform, Zeros};
@@ -68,33 +69,13 @@ impl TurkWasmRunner {
 
         let mut logs: Vec<String> = Vec::new();
         let mut metrics: Vec<EpochMetrik> = Vec::new();
-        let mut satir_no = 0usize;
 
-        for satir in kod.lines() {
-            satir_no += 1;
-            let satir = satir.trim();
-            if satir.is_empty() || satir.starts_with('#') || satir.starts_with("//") {
-                continue;
-            }
-
-            logs.push(format!("› {satir}"));
-            match self.dil.calistir_satir(satir, satir_no) {
-                Ok(val) => {
-                    if let Some(metin) = value_log(&val) {
-                        logs.push(metin);
-                    }
-                }
-                Err(e) => {
-                    let mesaj = format!("Hata (satır {satir_no}): {e}");
-                    logs.push(mesaj.clone());
-                    // Kalan ilerleme mesajlarını boşalt
-                    while let Ok(olay) = rx.try_recv() {
-                        logs.push(ilerleme_log(&olay));
-                    }
-                    return Err(JsValue::from_str(&mesaj));
-                }
-            }
-
+        // Kanal mesajlarını loglara ve metriklere aktarır
+        fn bosalt(
+            rx: &std::sync::mpsc::Receiver<EgitimIlerleme>,
+            logs: &mut Vec<String>,
+            metrics: &mut Vec<EpochMetrik>,
+        ) {
             while let Ok(olay) = rx.try_recv() {
                 if let EgitimIlerleme::Epoch {
                     epoch, train_loss, ..
@@ -110,20 +91,25 @@ impl TurkWasmRunner {
             }
         }
 
-        // Son kalan kanal mesajları
-        while let Ok(olay) = rx.try_recv() {
-            if let EgitimIlerleme::Epoch {
-                epoch, train_loss, ..
-            } = &olay
-            {
-                metrics.push(EpochMetrik {
-                    epoch: *epoch,
-                    loss: *train_loss,
-                    accuracy: 0.0,
-                });
+        let sonuc = crate::betik::calistir(&mut self.dil, kod, false, &mut |olay| match olay {
+            BetikOlay::KomutBasliyor { kaynak, .. } => logs.push(format!("› {kaynak}")),
+            BetikOlay::KomutSonucu { deger, .. } => {
+                bosalt(&rx, &mut logs, &mut metrics);
+                if let Some(metin) = value_log(deger) {
+                    logs.push(metin);
+                }
             }
-            logs.push(ilerleme_log(&olay));
+            BetikOlay::Yazdir(metin) => logs.push(metin.to_string()),
+        });
+        if let Err(e) = sonuc {
+            let mesaj = format!("Hata: {e}");
+            logs.push(mesaj.clone());
+            bosalt(&rx, &mut logs, &mut metrics);
+            return Err(JsValue::from_str(&mesaj));
         }
+
+        // Son kalan kanal mesajları
+        bosalt(&rx, &mut logs, &mut metrics);
 
         let accuracy = self.dataset_accuracy().unwrap_or(0.0);
         for m in &mut metrics {

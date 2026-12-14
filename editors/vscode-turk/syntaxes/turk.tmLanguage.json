@@ -1,0 +1,94 @@
+{
+  "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+  "name": "TÜRK",
+  "scopeName": "source.turk",
+  "patterns": [
+    { "include": "#comments" },
+    { "include": "#strings" },
+    { "include": "#keywords" },
+    { "include": "#constants" },
+    { "include": "#function-definition" },
+    { "include": "#model-commands" },
+    { "include": "#layers" },
+    { "include": "#builtins" },
+    { "include": "#numbers" },
+    { "include": "#operators" },
+    { "include": "#calls" }
+  ],
+  "repository": {
+    "comments": {
+      "patterns": [
+        { "name": "comment.line.number-sign.turk", "match": "#.*$" },
+        { "name": "comment.line.double-slash.turk", "match": "//.*$" }
+      ]
+    },
+    "strings": {
+      "patterns": [
+        {
+          "name": "string.quoted.double.turk",
+          "begin": "\"",
+          "end": "\"",
+          "patterns": [{ "name": "constant.character.escape.turk", "match": "\\\\." }]
+        },
+        {
+          "name": "string.quoted.single.turk",
+          "begin": "'",
+          "end": "'",
+          "patterns": [{ "name": "constant.character.escape.turk", "match": "\\\\." }]
+        }
+      ]
+    },
+    "keywords": {
+      "patterns": [
+        {
+          "name": "keyword.control.turk",
+          "match": "(?<![\\p{L}\\p{N}_])(eğer|eger|değilse|degilse|her|için|icin|tekrarla|döndür|dondur|kır|kir|devam)(?![\\p{L}\\p{N}_])"
+        },
+        {
+          "name": "keyword.operator.logical.turk",
+          "match": "(?<![\\p{L}\\p{N}_])(ve|veya|değil|degil)(?![\\p{L}\\p{N}_])"
+        },
+        {
+          "name": "storage.type.function.turk",
+          "match": "(?<![\\p{L}\\p{N}_])(işlev|islev)(?![\\p{L}\\p{N}_])"
+        }
+      ]
+    },
+    "constants": {
+      "name": "constant.language.turk",
+      "match": "(?<![\\p{L}\\p{N}_])(doğru|dogru|Dogru|yanlış|yanlis|Yanlis|yok)(?![\\p{L}\\p{N}_])"
+    },
+    "function-definition": {
+      "match": "(?<=işlev|islev)\\s+([\\p{L}_][\\p{L}\\p{N}_]*)",
+      "captures": { "1": { "name": "entity.name.function.turk" } }
+    },
+    "model-commands": {
+      "name": "support.function.model.turk",
+      "match": "(?<![\\p{L}\\p{N}_])(model_olustur|katman_ekle|derle|egit|veri_yukle|kaydet|yukle|modeli_ikili_kaydet|ikili_kaydet|modeli_ikili_yukle|ikili_yukle|onnx_disa_aktar|tahmin|tahmin_et|degerlendir|dogruluk|model_bilgisi|cihaz_bilgisi|cihazlar|model_zoo|model_indir|model_calistir)(?=\\s*\\()"
+    },
+    "layers": {
+      "name": "support.type.layer.turk",
+      "match": "(?<![\\p{L}\\p{N}_])(yogun|dense|dropout|batch_norm|batchnorm|batch_normalization|conv2d|evrim|maxpool|havuz|flatten|duzlestir|gommeli|embedding|gomme|evrisim1d|conv1d|adam|adamw|sgd|rmsprop)(?=\\s*\\()"
+    },
+    "builtins": {
+      "name": "support.function.builtin.turk",
+      "match": "(?<![\\p{L}\\p{N}_])(yazdir|yazdır|uzunluk|aralik|yuvarla|mutlak|karekok|us|metin|sayi|min|maks|toplam|ortalama|ekle)(?=\\s*\\()"
+    },
+    "numbers": {
+      "name": "constant.numeric.turk",
+      "match": "(?<![\\p{L}_])\\d+(\\.\\d+)?([eE][+-]?\\d+)?"
+    },
+    "operators": {
+      "patterns": [
+        { "name": "keyword.operator.comparison.turk", "match": "==|!=|<=|>=|<|>" },
+        { "name": "keyword.operator.logical.turk", "match": "&&|\\|\\||!" },
+        { "name": "keyword.operator.arithmetic.turk", "match": "[+\\-*/%]" },
+        { "name": "keyword.operator.assignment.turk", "match": "=" }
+      ]
+    },
+    "calls": {
+      "match": "([\\p{L}_][\\p{L}\\p{N}_]*)(?=\\s*\\()",
+      "captures": { "1": { "name": "entity.name.function.call.turk" } }
+    }
+  }
+}

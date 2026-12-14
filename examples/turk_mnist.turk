@@ -18,4 +18,7 @@ katman_ekle(yogun(64, 10, "sigmoid"))
 derle(adam(0.001), loss=mse)
 model_bilgisi()
 egit(5, 32, sabir=2)
+
+kayip = degerlendir()
+yazdir("Doğrulama kaybı:", yuvarla(kayip, 4), "— doğruluk:", yuvarla(dogruluk() * 100, 1), "%")
 kaydet("rakam_siniflandirici.json")

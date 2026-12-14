@@ -5,6 +5,31 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- **Betik yorumlayıcısı (`src/betik.rs`)** — `.turk` dosyalarında değişkenler, ifadeler
+  (`+ - * / %`, karşılaştırma, `ve` / `veya` / `değil`), listeler ve indeksleme
+- **Koşullar ve döngüler** — `eğer / değilse eğer / değilse`, `her x için liste`, `tekrarla n`,
+  `kır`, `devam`; anahtar kelimeler Türkçe karakterli ya da karaktersiz yazılabilir
+- **Kullanıcı işlevleri** — `işlev ad(a, b) { ... döndür ... }`, yerel kapsam, özyineleme
+- **Yerleşik işlevler** — `yazdir`, `uzunluk`, `aralik`, `yuvarla`, `mutlak`, `karekok`, `us`,
+  `min`, `maks`, `toplam`, `ortalama`, `metin`, `sayi`, `ekle`
+- **Model komutlarında değişkenler** — `katman_ekle(yogun(2, gizli, "relu"))`,
+  `derle(adam(oran))`, `kayip = egit(epoch * 2, 4)`
+- **`degerlendir()` ve `dogruluk()`** — doğrulama (yoksa eğitim) kümesinde kayıp ve doğruluk döndürür
+- **"… mi demek istediniz?" önerileri** — bilinmeyen komut, işlev ve değişken adları için
+- **`turk repl`** — çok satırlı bloklar ve oturum boyunca kalan değişkenler/işlevler
+- `examples/hiperparametre_taramasi.turk`
+- **VS Code eklentisi** (`editors/vscode-turk/`) — `.turk` sözdizimi renklendirme, parantez
+  eşleştirme ve blok girintisi
+
+### Changed
+
+- `turk run` / `turk check`, Model Zoo ve WASM playground aynı betik yorumlayıcısını kullanır;
+  sözdizimi hataları (kapanmayan blok dahil) çalıştırmadan önce bulunur
+
 ## [0.4.0] — 2026-12-14
 
 ### Added

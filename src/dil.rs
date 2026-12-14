@@ -211,18 +211,20 @@ impl TurkDil {
                 TurkError::IOError(format!("'{}' okunamadı: {e}", script.display()))
             })?;
 
-            let mut satir_no = 0usize;
-            for satir in icerik.lines() {
-                satir_no += 1;
-                let satir = satir.trim();
-                if satir.is_empty() || satir.starts_with('#') || satir.starts_with("//") {
-                    continue;
-                }
-                if csv_yolu.is_some() && satir.starts_with("veri_yukle(") {
-                    continue;
-                }
-                self.calistir_satir(satir, satir_no)?;
-            }
+            // GUI kendi CSV'sini verdiyse betikteki veri_yukle satırları atlanır
+            // (satır numaraları korunur)
+            let kaynak: String = icerik
+                .lines()
+                .map(|satir| {
+                    if csv_yolu.is_some() && satir.trim_start().starts_with("veri_yukle(") {
+                        ""
+                    } else {
+                        satir
+                    }
+                })
+                .collect::<Vec<_>>()
+                .join("\n");
+            crate::betik::calistir(self, &kaynak, false, &mut |_| {})?;
             Ok(())
         })();
 
@@ -250,6 +252,12 @@ impl TurkDil {
     /// Satır numarası ile komut çalıştırır (hata konumlandırma için).
     pub fn calistir_satir(&mut self, komut: &str, satir_no: usize) -> Result<Value> {
         self.komut_isle(komut, satir_no, false)
+    }
+
+    /// Tek bir DSL komutunu çalıştırır ya da (kontrol modunda) doğrular ve
+    /// sonucunu döndürür. Betik yorumlayıcısı (`crate::betik`) bunu kullanır.
+    pub fn komut_calistir(&mut self, komut: &str, satir_no: usize, kontrol: bool) -> Result<Value> {
+        self.komut_isle(komut, satir_no, kontrol)
     }
 
     /// Statik analiz modu — eğitim başlatmadan script'i doğrular.
@@ -301,6 +309,8 @@ impl TurkDil {
                     self.egit_icerik(icerik.as_str())
                 }
             }
+            crate::dsl_parser::DslKomut::Degerlendir => self.degerlendir_komutu(kontrol_modu),
+            crate::dsl_parser::DslKomut::Dogruluk => self.dogruluk_komutu(kontrol_modu),
             crate::dsl_parser::DslKomut::Tahmin { icerik } => {
                 self.tahmin_icerik(icerik.as_str(), kontrol_modu)
             }
@@ -474,6 +484,80 @@ impl TurkDil {
         }
 
         Ok(Value::None)
+    }
+
+    /// `degerlendir()` / `dogruluk()` için kullanılan küme: doğrulama verisi varsa o,
+    /// yoksa bellekteki eğitim verisi.
+    fn degerlendirme_kumesi(&self) -> Result<(ndarray::Array2<Float>, ndarray::Array2<Float>)> {
+        let isim = self.aktif_veri.as_ref().ok_or_else(|| {
+            TurkError::DataError(
+                "Değerlendirme için veri yok. Önce veri_yukle() komutunu kullanın.".into(),
+            )
+        })?;
+        let veri = self
+            .veri_setleri
+            .get(isim)
+            .ok_or_else(|| TurkError::DataError(format!("Veri seti bulunamadı: {isim}")))?;
+        if let Some((x, y)) = veri.val_veri() {
+            return Ok((x.clone(), y.clone()));
+        }
+        veri.egitim_matrisleri().ok_or_else(|| {
+            TurkError::DataError(
+                "Büyük CSV verisi bellekte tutulmuyor; değerlendirme için \
+                 veri_yukle(\"dosya.csv\", bolme=0.2) ile doğrulama kümesi ayırın."
+                    .into(),
+            )
+        })
+    }
+
+    fn degerlendirme_on_kontrol(&self) -> Result<()> {
+        let model = self
+            .model
+            .as_ref()
+            .ok_or_else(|| TurkError::RuntimeError("Önce model oluşturup eğitmelisiniz".into()))?;
+        if model.optimizer.is_none() {
+            return Err(TurkError::RuntimeError(
+                "Model derlenmemiş. Önce derle(adam) kullanın.".into(),
+            ));
+        }
+        if self.aktif_veri.is_none() && !self.harici_veri_bekleniyor {
+            return Err(TurkError::DataError(
+                "Değerlendirme için veri yok. Önce veri_yukle() komutunu kullanın.".into(),
+            ));
+        }
+        Ok(())
+    }
+
+    /// `degerlendir()` — kaybı (MSE) sayı olarak döndürür.
+    fn degerlendir_komutu(&mut self, kontrol_modu: bool) -> Result<Value> {
+        if kontrol_modu {
+            self.degerlendirme_on_kontrol()?;
+            return Ok(Value::Number(0.0));
+        }
+        let (x, y) = self.degerlendirme_kumesi()?;
+        let model = self
+            .model
+            .as_mut()
+            .ok_or_else(|| TurkError::RuntimeError("Önce model oluşturup eğitmelisiniz".into()))?;
+        let kayip = model.evaluate(&x.view(), &y.view())?;
+        Ok(Value::Number(dtype::to_f64(kayip)))
+    }
+
+    /// `dogruluk()` — 0 ile 1 arasında doğruluk oranı döndürür.
+    fn dogruluk_komutu(&mut self, kontrol_modu: bool) -> Result<Value> {
+        use crate::metrics::{Accuracy, Metric};
+        if kontrol_modu {
+            self.degerlendirme_on_kontrol()?;
+            return Ok(Value::Number(0.0));
+        }
+        let (x, y) = self.degerlendirme_kumesi()?;
+        let model = self
+            .model
+            .as_mut()
+            .ok_or_else(|| TurkError::RuntimeError("Önce model oluşturup eğitmelisiniz".into()))?;
+        let tahmin = model.predict(&x.view())?;
+        let oran = Accuracy::new().compute(&y.view(), &tahmin.view());
+        Ok(Value::Number(dtype::to_f64(oran)))
     }
 
     /// `tahmin([[x1, x2], ...])` — her satır bir örnek. Statik analizde yalnızca
@@ -911,18 +995,7 @@ impl TurkDil {
             .map_err(|e| TurkError::IOError(format!("'{}' okunamadı: {e}", script.display())))?;
 
         info!("Model Zoo çalıştırılıyor: {} ({})", id, script.display());
-        let mut satir_no = 0usize;
-        let sonuc = (|| {
-            for satir in icerik.lines() {
-                satir_no += 1;
-                let satir = satir.trim();
-                if satir.is_empty() || satir.starts_with('#') || satir.starts_with("//") {
-                    continue;
-                }
-                self.calistir_satir(satir, satir_no)?;
-            }
-            Ok(Value::None)
-        })();
+        let sonuc = crate::betik::calistir(self, &icerik, false, &mut |_| {}).map(|_| Value::None);
 
         if let Some(cwd) = onceki_cwd {
             let _ = std::env::set_current_dir(cwd);
@@ -1669,6 +1742,14 @@ mod tests {
         dil.calistir("derle(adam(0.01), ikili_capraz_entropi())")
             .unwrap();
         dil.calistir("veri_yukle(\"xor\")").unwrap();
+        // Paralel testler aynı `model_en_iyi.json`'a yazmasın
+        let dizin = tempfile::tempdir().unwrap();
+        let yol = dizin.path().join("xor.json");
+        dil.calistir(&format!(
+            "kaydet(\"{}\")",
+            yol.display().to_string().replace('\\', "/")
+        ))
+        .unwrap();
         dil.calistir("egit(5, 4)").unwrap();
         assert!(dil.calistir("tahmin([[0.0, 0.0], [1.0, 1.0]])").is_ok());
     }

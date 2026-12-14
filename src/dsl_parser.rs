@@ -52,6 +52,10 @@ pub enum DslKomut {
     Tahmin {
         icerik: String,
     },
+    /// `degerlendir()` — doğrulama (yoksa eğitim) kümesinde MSE kaybı
+    Degerlendir,
+    /// `dogruluk()` — doğrulama (yoksa eğitim) kümesinde doğruluk oranı
+    Dogruluk,
 }
 
 /// Tek satırlık komutu ayrıştırır.
@@ -76,6 +80,12 @@ pub fn komut_ayristir(komut: &str, satir_no: usize) -> Result<DslKomut> {
     }
     if ham == "model_zoo()" {
         return Ok(DslKomut::ModelZoo);
+    }
+    if ham == "degerlendir()" {
+        return Ok(DslKomut::Degerlendir);
+    }
+    if ham == "dogruluk()" {
+        return Ok(DslKomut::Dogruluk);
     }
 
     if let Some(icerik) = fonksiyon_ici(ham, "katman_ekle", satir_no)? {

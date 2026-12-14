@@ -241,7 +241,7 @@ Yerleşik veri setleri (aynı adlı bir dosya yoksa bellekten üretilir):
 | `rnn` (`basit_rnn`) | `giris`, `gizli`, `sekans` [, `dizi_dondur`] | `rnn(giris=16, gizli=32, sekans=20)` |
 | `lstm` | `giris`, `gizli`, `sekans` [, `dizi_dondur`] | `lstm(giris=16, gizli=32, sekans=20)` |
 | `gru` | `giris`, `gizli`, `sekans` [, `dizi_dondur`] | `gru(giris=16, gizli=32, sekans=20, dizi_dondur=evet)` |
-| `dikkat` (`oz_dikkat`, `attention`) | `giris`, `sekans` [, `boyut`, `dizi_dondur`] | `dikkat(giris=16, sekans=20, boyut=16)` |
+| `dikkat` (`oz_dikkat`, `attention`) | `giris`, `sekans` [, `boyut`, `dizi_dondur`, `konum`] | `dikkat(giris=16, sekans=20, boyut=16)` |
 
 Dizi katmanları (`gommeli`, `evrisim1d`, `rnn`, `lstm`, `gru`, `dikkat`) girdiyi
 `(örnek, sekans × özellik)` biçiminde düz bir satır olarak alır: `t` adımının
@@ -253,7 +253,8 @@ Dizi katmanları (`gommeli`, `evrisim1d`, `rnn`, `lstm`, `gru`, `dikkat`) girdiy
   alttaki katmanda `evet` kullanın. LSTM'in unutma kapısı bias'ı 1 ile başlar.
 - `dikkat`: tek başlıklı ölçekli nokta çarpımı öz-dikkat. Varsayılan çıktı zaman
   ortalamasıdır `(örnek, boyut)`; `dizi_dondur=evet` ile `(örnek, sekans × boyut)`.
-  Dolgu maskesi yoktur.
+  Girdiye sinüs/kosinüs konum kodlaması eklenir, böylece sözcük sırası sonucu etkiler
+  (`konum=hayır` ile kapatılır). Dolgu maskesi yoktur.
 
 ## Türkçe metin ve dizi modelleri
 
@@ -348,4 +349,4 @@ yapılarla yazılmıştır ve yol haritasının hedefidir.
 | Blok model tanımı | `Model Ad { Katman(...) }` | Faz 2 sonrası |
 | Ayrı veri değişkenleri | `Veri x = Veri_Yukle(...)`, `egitim.x` | Faz 2 sonrası |
 | Dosya içe aktarma | `kullan "katmanlar.turk"` | Faz 2 sonrası |
-| Çok başlıklı dikkat, dolgu maskesi | `dikkat(..., baslik=4)` | Sonraki sürüm |
+| Çok başlıklı dikkat, dolgu maskesi, öğrenilen konum gömmeleri | `dikkat(..., baslik=4)` | Sonraki sürüm |

@@ -679,7 +679,7 @@ fn evet_hayir(ad: &str, anahtar: &str, deger: Option<&String>) -> Result<bool> {
     }
 }
 
-/// `dikkat(giris=16, sekans=20 [, boyut=16, dizi_dondur=evet])`
+/// `dikkat(giris=16, sekans=20 [, boyut=16, dizi_dondur=evet, konum=hayir])`
 fn uret_dikkat(params: &str) -> Result<Box<dyn Layer>> {
     let (named, pos) = named_or_pos_usize(params)?;
     let strs = named_str_map(params);
@@ -706,7 +706,11 @@ fn uret_dikkat(params: &str) -> Result<Box<dyn Layer>> {
         .or_else(|| pos.get(2).copied())
         .unwrap_or(giris);
     let dizi_dondur = evet_hayir("dikkat", "dizi_dondur", strs.get("dizi_dondur"))?;
-    Ok(Box::new(OzDikkat::new(giris, boyut, sekans, dizi_dondur)?))
+    let mut katman = OzDikkat::new(giris, boyut, sekans, dizi_dondur)?;
+    if strs.contains_key("konum") {
+        katman.konum = evet_hayir("dikkat", "konum", strs.get("konum"))?;
+    }
+    Ok(Box::new(katman))
 }
 
 fn yukle_dikkat(veri: &KatmanYukleVerisi) -> Result<Box<dyn Layer>> {
@@ -719,6 +723,7 @@ fn yukle_dikkat(veri: &KatmanYukleVerisi) -> Result<Box<dyn Layer>> {
         ));
     }
     let mut layer = OzDikkat::new(giris, boyut, sekans, veri.ek("dizi_dondur") > 0.5)?;
+    layer.konum = !matches!(veri.ek_veriler.get("konum"), Some(&k) if k <= 0.5);
     let wd = layer.weights.dim();
     let bd = layer.biases.dim();
     if !veri.agirliklar.is_empty() {

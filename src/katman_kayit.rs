@@ -417,6 +417,15 @@ fn yukle_batch_norm(veri: &KatmanYukleVerisi) -> Result<Box<dyn Layer>> {
             let _ = bn.set_biases(&b.view());
         }
     }
+    // Hareketli istatistikler (eski kayıtlarda yoktur → 0 / 1 kalır)
+    for i in 0..nf {
+        if let Some(&v) = veri.ek_veriler.get(&format!("bn_ort_{i}")) {
+            bn.running_mean[[0, i]] = v;
+        }
+        if let Some(&v) = veri.ek_veriler.get(&format!("bn_var_{i}")) {
+            bn.running_var[[0, i]] = v;
+        }
+    }
     Ok(Box::new(bn))
 }
 

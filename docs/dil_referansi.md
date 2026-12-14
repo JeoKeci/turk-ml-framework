@@ -186,7 +186,7 @@ Bilinmeyen bir ad yazıldığında yorumlayıcı en yakın adı önerir:
 | `model_bilgisi()` | Katman zinciri, parametre sayısı, optimizer ve kaybı yazdırır | `model_bilgisi()` |
 | `kaydet("dosya.json")` / `yukle("dosya.json")` | Modeli JSON olarak kaydeder / yükler | `kaydet("xor_model.json")` |
 | `ikili_kaydet("dosya.bin")` / `ikili_yukle("dosya.bin")` | Bincode ikili checkpoint (`modeli_ikili_kaydet/yukle` de olur) | `ikili_kaydet("model.bin")` |
-| `onnx_disa_aktar("dosya.onnx.json")` | ONNX uyumlu JSON tanımı yazar | `onnx_disa_aktar("model.onnx.json")` |
+| `onnx_disa_aktar("dosya.onnx.json")` | ONNX uyumlu JSON tanımı yazar (tüm katmanlar, ağırlıklarıyla) | `onnx_disa_aktar("model.onnx.json")` |
 | `cihaz_bilgisi()` | Kullanılabilir hesaplama cihazlarını listeler (`cihazlar()` de olur) | `cihaz_bilgisi()` |
 | `model_zoo()` | Model Zoo listesini gösterir | `model_zoo()` |
 | `model_indir("id" [, "hedef"])` | Model Zoo'dan model betiğini indirir | `model_indir("xor")` |

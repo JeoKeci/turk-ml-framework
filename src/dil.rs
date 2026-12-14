@@ -220,7 +220,7 @@ impl TurkDil {
                 self.calistir_satir(&veri_komut, 1)?;
             }
 
-            self.egitim_durum_gonder("Model mimarisi ve egitim baslatiliyor...");
+            self.egitim_durum_gonder("Model mimarisi ve eğitim başlatılıyor...");
 
             let icerik = fs::read_to_string(&script).map_err(|e| {
                 TurkError::IOError(format!("'{}' okunamadı: {e}", script.display()))
@@ -1668,7 +1668,7 @@ impl TurkDil {
         if let Some(tx) = &self.egitim_tx {
             let _ = tx.send(EgitimIlerleme::Durum {
                 mesaj: format!(
-                    "CSV hazir: {} egitim + {} val satir ({} ozellik)",
+                    "CSV hazır: {} eğitim + {} doğrulama satırı ({} özellik)",
                     veri.egitim_satir_sayisi(),
                     veri.val_satir_sayisi(),
                     veri.ozellik_sayisi()

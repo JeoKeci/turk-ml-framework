@@ -331,3 +331,14 @@ fn gradyan_kirpma_global_normu_sinirlar() {
     assert!(m.set_gradyan_kirpma(Some(0.0)).is_err());
     assert!(m.set_gradyan_kirpma(Some(Float::NAN)).is_err());
 }
+
+/// Ağırlık sayısı tutmayan dosya rastgele ağırlıkla sessizce açılmaz.
+#[test]
+fn bozuk_agirlik_dosyasi_hata_verir() {
+    let m = model(Box::new(SGD::new(0.05, None, false)));
+    let mut json: serde_json::Value = serde_json::from_str(&m.to_json_string().unwrap()).unwrap();
+    json["layers"][0]["weights"].as_array_mut().unwrap().pop();
+    let mut y = Sequential::new();
+    let hata = y.load_from_json_str(&json.to_string()).unwrap_err();
+    assert!(hata.to_string().contains("bozuk"), "{hata}");
+}

@@ -363,19 +363,31 @@ fn yukle_dense(veri: &KatmanYukleVerisi) -> Result<Box<dyn Layer>> {
         Box::new(Zeros::new()),
         true,
     )?;
+    // Boyutu tutmayan ağırlık sessizce atlanırsa model rastgele ağırlıkla
+    // açılırdı; bozuk dosya açık hata verir.
+    let bozuk = |ne: &str, beklenen: usize, gelen: usize| {
+        TurkError::deserialization_error(&format!(
+            "Dense {ne}: {beklenen} değer bekleniyordu, dosyada {gelen} var (dosya bozuk olabilir)"
+        ))
+    };
     if !veri.agirliklar.is_empty() {
-        if let Ok(w) = ndarray::Array2::from_shape_vec(
+        let w = ndarray::Array2::from_shape_vec(
             (veri.girdi_boyutu, veri.cikti_boyutu),
             veri.agirliklar.clone(),
-        ) {
-            layer.set_weights(&w.view())?;
-        }
+        )
+        .map_err(|_| {
+            bozuk(
+                "ağırlıkları",
+                veri.girdi_boyutu * veri.cikti_boyutu,
+                veri.agirliklar.len(),
+            )
+        })?;
+        layer.set_weights(&w.view())?;
     }
     if !veri.biaslar.is_empty() {
-        if let Ok(b) = ndarray::Array2::from_shape_vec((1, veri.cikti_boyutu), veri.biaslar.clone())
-        {
-            layer.set_biases(&b.view())?;
-        }
+        let b = ndarray::Array2::from_shape_vec((1, veri.cikti_boyutu), veri.biaslar.clone())
+            .map_err(|_| bozuk("bias'ları", veri.cikti_boyutu, veri.biaslar.len()))?;
+        layer.set_biases(&b.view())?;
     }
     Ok(Box::new(layer))
 }
@@ -401,6 +413,17 @@ fn yukle_dropout(veri: &KatmanYukleVerisi) -> Result<Box<dyn Layer>> {
         TurkError::deserialization_error("Dropout katmanı için oran belirtilmemiş")
     })?;
     Ok(Box::new(Dropout::new(oran)))
+}
+
+/// Kayıtlı ağırlık sayısı katman şekline uymuyor: dosya bozuk. (Önceden bu
+/// durumda ağırlıklar sessizce atlanıyor, katman rastgele ağırlıkla açılıyordu.)
+fn sekil_hatasi(sekil: (usize, usize), gelen: usize) -> TurkError {
+    TurkError::deserialization_error(&format!(
+        "Kayıtlı ağırlık {}×{} = {} değer olmalıydı, dosyada {gelen} var (dosya bozuk olabilir)",
+        sekil.0,
+        sekil.1,
+        sekil.0 * sekil.1
+    ))
 }
 
 // ─── PReLU üreteci / yükleyicisi ────────────────────────────────────────────
@@ -482,12 +505,16 @@ fn yukle_batch_norm(veri: &KatmanYukleVerisi) -> Result<Box<dyn Layer>> {
 
     let mut bn = BatchNormalization::with_params(nf, eps, mom);
     if !veri.agirliklar.is_empty() {
-        if let Ok(g) = ndarray::Array2::from_shape_vec((1, nf), veri.agirliklar.clone()) {
+        let g = ndarray::Array2::from_shape_vec((1, nf), veri.agirliklar.clone())
+            .map_err(|_| sekil_hatasi((1, nf), veri.agirliklar.len()))?;
+        {
             let _ = bn.set_weights(&g.view());
         }
     }
     if !veri.biaslar.is_empty() {
-        if let Ok(b) = ndarray::Array2::from_shape_vec((1, nf), veri.biaslar.clone()) {
+        let b = ndarray::Array2::from_shape_vec((1, nf), veri.biaslar.clone())
+            .map_err(|_| sekil_hatasi((1, nf), veri.biaslar.len()))?;
+        {
             let _ = bn.set_biases(&b.view());
         }
     }
@@ -553,12 +580,16 @@ fn yukle_conv2d(veri: &KatmanYukleVerisi) -> Result<Box<dyn Layer>> {
     let mut layer = Conv2D::new(in_h, in_w, in_c, out_c, kernel, veri.aktivasyon)?;
     if !veri.agirliklar.is_empty() {
         let k = kernel * kernel * in_c;
-        if let Ok(w) = ndarray::Array2::from_shape_vec((k, out_c), veri.agirliklar.clone()) {
+        let w = ndarray::Array2::from_shape_vec((k, out_c), veri.agirliklar.clone())
+            .map_err(|_| sekil_hatasi((k, out_c), veri.agirliklar.len()))?;
+        {
             layer.set_weights(&w.view())?;
         }
     }
     if !veri.biaslar.is_empty() {
-        if let Ok(b) = ndarray::Array2::from_shape_vec((1, out_c), veri.biaslar.clone()) {
+        let b = ndarray::Array2::from_shape_vec((1, out_c), veri.biaslar.clone())
+            .map_err(|_| sekil_hatasi((1, out_c), veri.biaslar.len()))?;
+        {
             layer.set_biases(&b.view())?;
         }
     }
@@ -684,7 +715,9 @@ fn yukle_gommeli(veri: &KatmanYukleVerisi) -> Result<Box<dyn Layer>> {
     }
     let mut layer = Embedding::new(kelime, boyut, sekans)?;
     if !veri.agirliklar.is_empty() {
-        if let Ok(w) = ndarray::Array2::from_shape_vec((kelime, boyut), veri.agirliklar.clone()) {
+        let w = ndarray::Array2::from_shape_vec((kelime, boyut), veri.agirliklar.clone())
+            .map_err(|_| sekil_hatasi((kelime, boyut), veri.agirliklar.len()))?;
+        {
             layer.set_weights(&w.view())?;
         }
     }
@@ -983,12 +1016,16 @@ fn yukle_evrisim1d(veri: &KatmanYukleVerisi) -> Result<Box<dyn Layer>> {
     let mut layer = Conv1D::new(giris, cikis, cekirdek, adim, uzunluk, veri.aktivasyon)?;
     if !veri.agirliklar.is_empty() {
         let k = cekirdek * giris;
-        if let Ok(w) = ndarray::Array2::from_shape_vec((k, cikis), veri.agirliklar.clone()) {
+        let w = ndarray::Array2::from_shape_vec((k, cikis), veri.agirliklar.clone())
+            .map_err(|_| sekil_hatasi((k, cikis), veri.agirliklar.len()))?;
+        {
             layer.set_weights(&w.view())?;
         }
     }
     if !veri.biaslar.is_empty() {
-        if let Ok(b) = ndarray::Array2::from_shape_vec((1, cikis), veri.biaslar.clone()) {
+        let b = ndarray::Array2::from_shape_vec((1, cikis), veri.biaslar.clone())
+            .map_err(|_| sekil_hatasi((1, cikis), veri.biaslar.len()))?;
+        {
             layer.set_biases(&b.view())?;
         }
     }

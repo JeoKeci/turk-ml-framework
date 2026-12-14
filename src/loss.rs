@@ -51,6 +51,7 @@ impl Default for CrossEntropy {
 
 impl Loss for CrossEntropy {
     fn loss(&self, y_true: &ArrayView2<Float>, y_pred: &ArrayView2<Float>) -> Result<Float> {
+        ayni_boyut("Çapraz entropi", y_true, y_pred)?;
         if y_true.shape() != y_pred.shape() {
             return Err(TurkError::DimensionMismatch(format!(
                 "Gerçek ve tahmin değerlerin şekilleri uyuşmuyor: {:?} vs {:?}",
@@ -111,6 +112,7 @@ impl Loss for CrossEntropy {
         y_true: &ArrayView2<Float>,
         y_pred: &ArrayView2<Float>,
     ) -> Result<Array2<Float>> {
+        ayni_boyut("Çapraz entropi", y_true, y_pred)?;
         if y_true.shape() != y_pred.shape() {
             return Err(TurkError::DimensionMismatch(format!(
                 "Gerçek ve tahmin değerlerin şekilleri uyuşmuyor: {:?} vs {:?}",
@@ -187,6 +189,7 @@ impl Default for MSE {
 
 impl Loss for MSE {
     fn loss(&self, y_true: &ArrayView2<Float>, y_pred: &ArrayView2<Float>) -> Result<Float> {
+        ayni_boyut("MSE", y_true, y_pred)?;
         if y_true.shape() != y_pred.shape() {
             return Err(TurkError::DimensionMismatch(format!(
                 "Gerçek ve tahmin değerlerin şekilleri uyuşmuyor: {:?} vs {:?}",
@@ -195,9 +198,9 @@ impl Loss for MSE {
             )));
         }
 
+        ayni_boyut("MSE", y_true, y_pred)?;
         let diff = y_pred - y_true;
-        let mse = (diff.clone() * diff).mean().unwrap();
-        Ok(mse)
+        Ok((&diff * &diff).sum() / diff.len() as Float)
     }
 
     fn gradient(
@@ -205,6 +208,7 @@ impl Loss for MSE {
         y_true: &ArrayView2<Float>,
         y_pred: &ArrayView2<Float>,
     ) -> Result<Array2<Float>> {
+        ayni_boyut("MSE", y_true, y_pred)?;
         if y_true.shape() != y_pred.shape() {
             return Err(TurkError::DimensionMismatch(format!(
                 "Gerçek ve tahmin değerlerin şekilleri uyuşmuyor: {:?} vs {:?}",
@@ -238,6 +242,7 @@ impl Default for MAE {
 
 impl Loss for MAE {
     fn loss(&self, y_true: &ArrayView2<Float>, y_pred: &ArrayView2<Float>) -> Result<Float> {
+        ayni_boyut("MAE", y_true, y_pred)?;
         if y_true.shape() != y_pred.shape() {
             return Err(TurkError::DimensionMismatch(format!(
                 "Gerçek ve tahmin değerlerin şekilleri uyuşmuyor: {:?} vs {:?}",
@@ -256,6 +261,7 @@ impl Loss for MAE {
         y_true: &ArrayView2<Float>,
         y_pred: &ArrayView2<Float>,
     ) -> Result<Array2<Float>> {
+        ayni_boyut("MAE", y_true, y_pred)?;
         if y_true.shape() != y_pred.shape() {
             return Err(TurkError::DimensionMismatch(format!(
                 "Gerçek ve tahmin değerlerin şekilleri uyuşmuyor: {:?} vs {:?}",
@@ -306,6 +312,7 @@ impl Default for Huber {
 
 impl Loss for Huber {
     fn loss(&self, y_true: &ArrayView2<Float>, y_pred: &ArrayView2<Float>) -> Result<Float> {
+        ayni_boyut("Huber", y_true, y_pred)?;
         let mut loss_sum = 0.0;
 
         for (t, p) in y_true.iter().zip(y_pred.iter()) {
@@ -328,6 +335,7 @@ impl Loss for Huber {
         y_true: &ArrayView2<Float>,
         y_pred: &ArrayView2<Float>,
     ) -> Result<Array2<Float>> {
+        ayni_boyut("Huber", y_true, y_pred)?;
         if y_true.shape() != y_pred.shape() {
             return Err(TurkError::DimensionMismatch(format!(
                 "Huber: şekiller uyuşmuyor: {:?} vs {:?}",
@@ -369,6 +377,7 @@ pub struct CategoricalCrossEntropy;
 
 impl Loss for CategoricalCrossEntropy {
     fn loss(&self, y_true: &ArrayView2<Float>, y_pred: &ArrayView2<Float>) -> Result<Float> {
+        ayni_boyut("Kategorik çapraz entropi", y_true, y_pred)?;
         let epsilon = 1e-7;
         let y_pred = y_pred.mapv(|v| v.clamp(epsilon, 1.0 - epsilon));
         Ok(-(y_true * y_pred.mapv(|v| v.ln())).sum() / y_true.len() as Float)
@@ -379,6 +388,7 @@ impl Loss for CategoricalCrossEntropy {
         y_true: &ArrayView2<Float>,
         y_pred: &ArrayView2<Float>,
     ) -> Result<Array2<Float>> {
+        ayni_boyut("Kategorik çapraz entropi", y_true, y_pred)?;
         // Olasılıklara göre gerçek türev (-y / p); softmax'ın Jacobian'ı Dense
         // katmanında uygulanır. Önceden burada (p - y) döndürülüp softmax türevi
         // 1 sayılıyordu: softmax dışında bir çıkışla birlikte yanlış gradyan verirdi.
@@ -404,13 +414,13 @@ pub struct BinaryCrossentropy;
 
 impl Loss for BinaryCrossentropy {
     fn loss(&self, y_true: &ArrayView2<Float>, y_pred: &ArrayView2<Float>) -> Result<Float> {
+        ayni_boyut("İkili çapraz entropi", y_true, y_pred)?;
         let epsilon = 1e-7;
         let y_pred = y_pred.mapv(|v| v.clamp(epsilon, 1.0 - epsilon));
-        Ok(
-            -(y_true * y_pred.mapv(|v| v.ln()) + (1.0 - y_true) * y_pred.mapv(|v| (1.0 - v).ln()))
-                .mean()
-                .unwrap(),
-        )
+        let toplam = -(y_true * y_pred.mapv(|v| v.ln())
+            + (1.0 - y_true) * y_pred.mapv(|v| (1.0 - v).ln()))
+        .sum();
+        Ok(toplam / y_true.len() as Float)
     }
 
     fn gradient(
@@ -418,6 +428,7 @@ impl Loss for BinaryCrossentropy {
         y_true: &ArrayView2<Float>,
         y_pred: &ArrayView2<Float>,
     ) -> Result<Array2<Float>> {
+        ayni_boyut("İkili çapraz entropi", y_true, y_pred)?;
         let epsilon = 1e-7;
         let y_pred = y_pred.mapv(|v| v.clamp(epsilon, 1.0 - epsilon));
         let y_pred_clone = y_pred.mapv(|v| v.clamp(epsilon, 1.0 - epsilon));
@@ -448,12 +459,30 @@ fn seyrek_sinif(etiket: Float, sinif_sayisi: usize) -> Result<usize> {
     }
 }
 
+fn seyrek_boyut(y_true: &ArrayView2<Float>, y_pred: &ArrayView2<Float>) -> Result<()> {
+    if y_true.ncols() != 1 || y_true.nrows() != y_pred.nrows() {
+        return Err(TurkError::DimensionMismatch(format!(
+            "Seyrek çapraz entropi: hedef (n, 1) sınıf indeksi olmalı ve tahminle aynı \
+             satır sayısında; hedef {:?}, tahmin {:?}",
+            y_true.dim(),
+            y_pred.dim()
+        )));
+    }
+    if y_true.is_empty() || y_pred.ncols() == 0 {
+        return Err(TurkError::DataError(
+            "Seyrek çapraz entropi: boş batch".into(),
+        ));
+    }
+    Ok(())
+}
+
 /// Sparse Categorical Crossentropy
 #[derive(Debug, Serialize, Deserialize)]
 pub struct SparseCategoricalCrossentropy;
 
 impl Loss for SparseCategoricalCrossentropy {
     fn loss(&self, y_true: &ArrayView2<Float>, y_pred: &ArrayView2<Float>) -> Result<Float> {
+        seyrek_boyut(y_true, y_pred)?;
         let epsilon = 1e-7;
         let y_pred = y_pred.mapv(|v| v.clamp(epsilon, 1.0 - epsilon));
         let mut loss = 0.0;
@@ -469,6 +498,7 @@ impl Loss for SparseCategoricalCrossentropy {
         y_true: &ArrayView2<Float>,
         y_pred: &ArrayView2<Float>,
     ) -> Result<Array2<Float>> {
+        seyrek_boyut(y_true, y_pred)?;
         // Gerçek türev: yalnızca doğru sınıfta -1 / p_c. Softmax Jacobian'ı
         // (Dense) bunu tüm sınıflar için (p - onehot) / N'ye çevirir; önceden
         // burada yalnızca doğru sınıfa (p_c - 1) yazılıyor, diğer sınıflar hiç
@@ -828,6 +858,39 @@ mod tests {
             assert!(k.loss(&a.view(), &b.view()).is_err());
             assert!(k.gradient(&a.view(), &b.view()).is_err());
             assert!(k.loss(&bos.view(), &bos.view()).is_err());
+        }
+    }
+
+    /// Hiçbir kayıp yanlış boyutta ya da boş batch'te panik vermez; açık
+    /// hata döndürür.
+    #[test]
+    fn butun_kayiplar_hatali_girdide_panik_vermez() {
+        let adlar = [
+            "mse",
+            "mae",
+            "huber",
+            "ikili_capraz_entropi",
+            "capraz_entropi",
+            "seyrek_capraz_entropi",
+            "kl",
+            "hinge",
+            "odak",
+        ];
+        let a = ndarray::Array2::<Float>::from_elem((2, 3), 0.5);
+        let b = ndarray::Array2::<Float>::from_elem((3, 2), 0.5);
+        let bos = ndarray::Array2::<Float>::zeros((0, 3));
+        for ad in adlar {
+            let k = create_loss(ad).unwrap();
+            assert!(k.loss(&a.view(), &b.view()).is_err(), "{ad}: boyut");
+            assert!(
+                k.gradient(&a.view(), &b.view()).is_err(),
+                "{ad}: boyut (gradyan)"
+            );
+            assert!(k.loss(&bos.view(), &bos.view()).is_err(), "{ad}: boş batch");
+            assert!(
+                k.gradient(&bos.view(), &bos.view()).is_err(),
+                "{ad}: boş batch (gradyan)"
+            );
         }
     }
 }

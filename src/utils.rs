@@ -141,7 +141,9 @@ pub mod tensor_ops {
                     )));
                 }
 
-                let mean = x.mean_axis(Axis(ax)).expect("Mean hesaplaması başarısız");
+                let mean = x.mean_axis(Axis(ax)).ok_or_else(|| {
+                    TurkError::InvalidValue(format!("Boş eksen üzerinde ortalama alınamaz: {ax}"))
+                })?;
                 Ok(mean.sum() / mean.len() as Float)
             }
             None => Ok(x.mean().unwrap_or(0.0)),
@@ -471,7 +473,8 @@ pub fn argmax(array: &ArrayView2<Float>, axis: usize) -> Vec<usize> {
         .map_axis(Axis(axis), |row| {
             row.iter()
                 .enumerate()
-                .max_by(|(_, a), (_, b)| a.partial_cmp(b).unwrap())
+                // NaN'da panik vermez: total_cmp NaN'ı en büyük sayar
+                .max_by(|(_, a), (_, b)| a.total_cmp(b))
                 .map(|(i, _)| i)
                 .unwrap_or(0)
         })

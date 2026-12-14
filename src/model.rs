@@ -820,7 +820,7 @@ impl Sequential {
                     egitilebilir += param;
                 }
                 satirlar.push(Some(format!(
-                    "{:>2}. {:<18} girdi={:<5} cikti={:<5} param={}",
+                    "{:>2}. {:<18} girdi={:<5} çıktı={:<5} param={}",
                     i + 1,
                     katman.layer_type(),
                     katman.input_size(),

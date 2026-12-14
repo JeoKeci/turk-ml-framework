@@ -792,6 +792,25 @@ pub fn stack_selected_rows(
     Ok(result)
 }
 
+/// Sürecin şu anki yerleşik bellek kullanımı (RSS, bayt).
+///
+/// Linux'ta `/proc/self/statm` okunur; diğer sistemlerde `None` döner.
+/// Bellek sızıntısı testleri ve eğitim sırasında ölçüm için kullanılır.
+pub fn bellek_kullanimi() -> Option<usize> {
+    #[cfg(target_os = "linux")]
+    {
+        let statm = std::fs::read_to_string("/proc/self/statm").ok()?;
+        let sayfa: usize = statm.split_whitespace().nth(1)?.parse().ok()?;
+        // Linux'ta sayfa boyutu neredeyse her zaman 4 KiB'dir; libc'siz okumak
+        // için sabit kullanılır.
+        Some(sayfa * 4096)
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        None
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

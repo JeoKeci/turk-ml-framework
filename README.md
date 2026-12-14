@@ -119,6 +119,7 @@ Detaylı kurulum için [INSTALL.md](INSTALL.md).
 | Feature | Açıklama |
 |---------|----------|
 | *(varsayılan)* | `f64` hassasiyet + CSV veri akışı + `parallel` (Rayon ile `cihaz=paralel`) |
+| `indir` | *(varsayılan)* `turk veri mnist` için HTTP + gzip (MNIST'i indirip CSV'ye çevirir) |
 | `f32` | Tek hassasiyet (`Float = f32`) — daha az bellek, daha hızlı SIMD |
 | `blas` | **Şu an etkisiz** iskelet bayrak. Gerçek BLAS için kendi `Cargo.toml`'unuzda `ndarray/blas` + `blas-src` bağlayın (bkz. `Cargo.toml` notu). |
 | `wasm` | Tarayıcı playground köprüsü (`wasm-bindgen`) |

@@ -37,6 +37,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Gradyan hataları** (sayısal türevle karşılaştıran kalıcı testler eklendi:
+  `tests/gradyan_kontrolu.rs`):
+  - Huber kaybının gradyanı ters işaretliydi (model hedeften uzaklaşıyordu) ve çok çıkışlı
+    modelde panik veriyordu
+  - softmax + `seyrek_capraz_entropi`: yalnızca doğru sınıfa gradyan gidiyordu; artık tüm
+    sınıflar güncellenir
+  - softmax'ın türevi 1 sayılıyordu; artık tam Jacobian uygulanır (`Activation::geri_yay`),
+    kayıplar olasılıklara göre gerçek türevi döndürür. softmax + MSE/Huber gibi birleşimler
+    doğru eğitilir; softmax + çapraz entropi aynı sonucu verir
+  - `swish` ileri hesaplamada kendi türevini döndürüyordu
+- Precision / Recall / F1 gerçek tanımlarıyla hesaplanır (ikilide pozitif sınıf, çok
+  sınıflıda makro ortalama); önceden üçü de doğruluğu veriyordu
+- 2^28'den büyük ağırlık matrisi (ör. `yogun(100000, 100000)`) programı çökertmek yerine
+  hata verir
+- Gömme katmanı sözlük dışı ya da tam sayı olmayan kimlikleri sessizce kırpmak yerine hata verir
+- `StandardScaler` / `MinMaxScaler` / `Normalizer` derlemenin `Float` türünü kullanır
+  (önceden yalnızca f32)
+- Betikte kesirli liste indeksi "tam sayı olmalı" hatası verir
+- Derlenmeyen `src/python.rs`, `src/parser/` ve kullanılmayan 1 MB'lık iki
+  `mnist_model.json` kaldırıldı (crates.io paketine giriyordu)
+- CI artık `turk-cli` ve kokpit (`turk-sistem`) testlerini de çalıştırır
 - **Kayıp fonksiyonu modelle birlikte kaydedilir.** JSON ve ikili kayıtlar kaybın adını
   taşır; önceden `yukle`, `devam_et` ve doğrulamalı `egit` sonunda en iyi modelin geri
   yüklenmesi kaybı sessizce MSE'ye çeviriyordu (aynı betikteki ikinci `egit` MSE ile

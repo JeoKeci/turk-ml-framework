@@ -6,6 +6,22 @@ use rand_distr::{Normal, Uniform};
 use serde::{Deserialize, Serialize};
 use std::fmt;
 
+/// Tek bir ağırlık matrisinde izin verilen en fazla öğe (2^28 ≈ 268 milyon;
+/// f64'te ~2 GB). Daha büyük istekler bellek ayırırken programı çökertmek
+/// yerine açıklayıcı bir hatayla reddedilir.
+pub const AZAMI_PARAMETRE: usize = 1 << 28;
+
+/// Ağırlık matrisi boyutunu doğrular (taşma ve [`AZAMI_PARAMETRE`] sınırı).
+pub fn boyut_dogrula(shape: (usize, usize)) -> Result<()> {
+    match shape.0.checked_mul(shape.1) {
+        Some(n) if n <= AZAMI_PARAMETRE => Ok(()),
+        _ => Err(TurkError::InvalidValue(format!(
+            "Katman çok büyük: {}×{} ağırlık matrisi en fazla {} parametreye izin verilir",
+            shape.0, shape.1, AZAMI_PARAMETRE
+        ))),
+    }
+}
+
 /// Ağırlık başlangıç değerleri için trait
 use crate::dtype::Float;
 pub trait Initializer: fmt::Debug + Send + Sync {
@@ -30,6 +46,7 @@ impl Default for Xavier {
 
 impl Initializer for Xavier {
     fn initialize(&self, shape: (usize, usize)) -> Result<Array2<Float>> {
+        boyut_dogrula(shape)?;
         let fan_in = shape.0 as Float;
         let fan_out = shape.1 as Float;
         let std = self.gain * (2.0 / (fan_in + fan_out)).sqrt();
@@ -66,6 +83,7 @@ impl GlorotUniform {
 
 impl Initializer for GlorotUniform {
     fn initialize(&self, shape: (usize, usize)) -> Result<Array2<Float>> {
+        boyut_dogrula(shape)?;
         let fan_in = shape.0 as Float;
         let fan_out = shape.1 as Float;
         let limit = (6.0 / (fan_in + fan_out)).sqrt();
@@ -103,6 +121,7 @@ impl GlorotNormal {
 
 impl Initializer for GlorotNormal {
     fn initialize(&self, shape: (usize, usize)) -> Result<Array2<Float>> {
+        boyut_dogrula(shape)?;
         let fan_in = shape.0 as Float;
         let fan_out = shape.1 as Float;
         let std = (2.0 / (fan_in + fan_out)).sqrt();
@@ -150,6 +169,7 @@ impl HeNormal {
 
 impl Initializer for HeNormal {
     fn initialize(&self, shape: (usize, usize)) -> Result<Array2<Float>> {
+        boyut_dogrula(shape)?;
         let fan_in = shape.0 as Float;
         let std = self.gain * (2.0 / fan_in).sqrt();
 
@@ -185,6 +205,7 @@ impl HeUniform {
 
 impl Initializer for HeUniform {
     fn initialize(&self, shape: (usize, usize)) -> Result<Array2<Float>> {
+        boyut_dogrula(shape)?;
         let fan_in = shape.0 as Float;
         let limit = (6.0 / fan_in).sqrt();
 
@@ -218,6 +239,7 @@ impl Zeros {
 
 impl Initializer for Zeros {
     fn initialize(&self, shape: (usize, usize)) -> Result<Array2<Float>> {
+        boyut_dogrula(shape)?;
         Ok(Array2::zeros(shape))
     }
 
@@ -239,6 +261,7 @@ impl Ones {
 
 impl Initializer for Ones {
     fn initialize(&self, shape: (usize, usize)) -> Result<Array2<Float>> {
+        boyut_dogrula(shape)?;
         Ok(Array2::ones(shape))
     }
 
@@ -277,6 +300,7 @@ impl RandomNormal {
 
 impl Initializer for RandomNormal {
     fn initialize(&self, shape: (usize, usize)) -> Result<Array2<Float>> {
+        boyut_dogrula(shape)?;
         let normal = Normal::new(self.mean, self.stddev).map_err(|e| {
             TurkError::InvalidValue(format!("Normal dağılım oluşturulurken hata: {}", e))
         })?;

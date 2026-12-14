@@ -50,6 +50,9 @@ jobs:
         run: cargo build --verbose
       - name: Test
         run: cargo test --verbose
+      # Kök paket dışındaki komut satırı crate'inin testleri (default-members yalnızca kök)
+      - name: Test (turk-cli)
+        run: cargo test -p turk-cli
       # Tek duyarlıklı (f32) derleme de test edilir; yalnızca Linux'ta yeterli
       - name: Test (f32)
         if: runner.os == 'Linux'
@@ -116,3 +119,4 @@ jobs:
           components: clippy
       - uses: Swatinem/rust-cache@v2
       - run: cargo clippy -p turk-sistem --all-targets -- -D warnings
+      - run: cargo test -p turk-sistem

@@ -150,15 +150,20 @@ impl Loss for CrossEntropy {
             y_pred.to_owned()
         };
 
-        // Softmax CE için gradient hesapla
         let batch_size = y_true.nrows() as Float;
-        let mut grad = predictions.clone();
-
-        // Gradient: (y_pred - y_true) / batch_size
-        grad -= y_true;
-        grad /= batch_size;
-
-        Ok(grad)
+        if self.from_logits {
+            // Logit'lere göre birleşik gradyan: (softmax(z) - y) / N
+            let mut grad = predictions;
+            grad -= y_true;
+            grad /= batch_size;
+            return Ok(grad);
+        }
+        // Olasılıklara göre gerçek türev: -y / p / N. Son katman softmax ise
+        // Dense'in softmax geri yayılımı bunu (p - y) / N'ye çevirir.
+        let p = predictions.mapv(|v| v.clamp(self.epsilon, 1.0 - self.epsilon));
+        Ok(ndarray::Zip::from(y_true)
+            .and(&p)
+            .map_collect(|&y, &p| -y / p / batch_size))
     }
 
     fn name(&self) -> &'static str {
@@ -323,21 +328,29 @@ impl Loss for Huber {
         y_true: &ArrayView2<Float>,
         y_pred: &ArrayView2<Float>,
     ) -> Result<Array2<Float>> {
-        let mut gradient = Array2::zeros(y_true.raw_dim());
-
-        for (i, (t, p)) in y_true.iter().zip(y_pred.iter()).enumerate() {
-            let error = t - p;
-
-            if error.abs() <= self.delta {
-                // MSE bölgesi
-                gradient[[i, 0]] = error;
-            } else {
-                // MAE bölgesi
-                gradient[[i, 0]] = self.delta * error.signum();
-            }
+        if y_true.shape() != y_pred.shape() {
+            return Err(TurkError::DimensionMismatch(format!(
+                "Huber: şekiller uyuşmuyor: {:?} vs {:?}",
+                y_true.shape(),
+                y_pred.shape()
+            )));
         }
-
-        Ok(gradient / y_true.len() as Float)
+        // dL/dp: hata e = p - t için |e| ≤ δ ise e, değilse δ·sign(e).
+        // (Önceden t - p kullanılıyordu: işaret tersti, model hedeften uzaklaşıyordu;
+        // ayrıca yalnızca ilk sütuna yazıp çok çıkışlı modelde panik veriyordu.)
+        let delta = self.delta;
+        let n = y_true.len() as Float;
+        Ok(ndarray::Zip::from(y_true)
+            .and(y_pred)
+            .map_collect(|&t, &p| {
+                let e = p - t;
+                let g = if e.abs() <= delta {
+                    e
+                } else {
+                    delta * e.signum()
+                };
+                g / n
+            }))
     }
 
     fn name(&self) -> &'static str {
@@ -366,9 +379,14 @@ impl Loss for CategoricalCrossEntropy {
         y_true: &ArrayView2<Float>,
         y_pred: &ArrayView2<Float>,
     ) -> Result<Array2<Float>> {
+        // Olasılıklara göre gerçek türev (-y / p); softmax'ın Jacobian'ı Dense
+        // katmanında uygulanır. Önceden burada (p - y) döndürülüp softmax türevi
+        // 1 sayılıyordu: softmax dışında bir çıkışla birlikte yanlış gradyan verirdi.
         let epsilon = 1e-7;
-        let y_pred = y_pred.mapv(|v| v.clamp(epsilon, 1.0 - epsilon));
-        Ok((y_pred - y_true) / y_true.len() as Float)
+        let n = y_true.len() as Float;
+        Ok(ndarray::Zip::from(y_true)
+            .and(y_pred)
+            .map_collect(|&y, &p| -y / p.clamp(epsilon, 1.0 - epsilon) / n))
     }
 
     fn name(&self) -> &'static str {
@@ -451,12 +469,16 @@ impl Loss for SparseCategoricalCrossentropy {
         y_true: &ArrayView2<Float>,
         y_pred: &ArrayView2<Float>,
     ) -> Result<Array2<Float>> {
+        // Gerçek türev: yalnızca doğru sınıfta -1 / p_c. Softmax Jacobian'ı
+        // (Dense) bunu tüm sınıflar için (p - onehot) / N'ye çevirir; önceden
+        // burada yalnızca doğru sınıfa (p_c - 1) yazılıyor, diğer sınıflar hiç
+        // gradyan almıyordu.
         let epsilon = 1e-7;
         let y_pred = y_pred.mapv(|v| v.clamp(epsilon, 1.0 - epsilon));
         let mut grad = Array2::zeros(y_pred.raw_dim());
         for i in 0..y_true.nrows() {
             let class = seyrek_sinif(y_true[[i, 0]], y_pred.ncols())?;
-            grad[[i, class]] = y_pred[[i, class]] - 1.0;
+            grad[[i, class]] = -1.0 / y_pred[[i, class]];
         }
         Ok(grad / y_true.len() as Float)
     }

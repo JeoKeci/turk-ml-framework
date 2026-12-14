@@ -2664,6 +2664,37 @@ mod tests {
     }
 
     #[test]
+    fn cok_buyuk_katman_hata_verir() {
+        let mut dil = TurkDil::new();
+        dil.calistir("model_olustur()").unwrap();
+        let hata = dil
+            .calistir("katman_ekle(yogun(100000, 100000, \"relu\"))")
+            .unwrap_err()
+            .to_string();
+        assert!(hata.contains("çok büyük"), "{hata}");
+    }
+
+    #[test]
+    fn gomme_sozluk_disi_kimlik_hata_verir() {
+        let mut dil = TurkDil::new();
+        for k in [
+            "model_olustur()",
+            "katman_ekle(gommeli(kelime=10, boyut=2, sekans=2))",
+            "derle(adam)",
+        ] {
+            dil.calistir(k).unwrap();
+        }
+        assert!(dil.calistir("tahmin([[1, 9]])").is_ok());
+        for kotu in [
+            "tahmin([[1, 10]])",
+            "tahmin([[-1, 2]])",
+            "tahmin([[1.5, 2]])",
+        ] {
+            assert!(dil.calistir(kotu).is_err(), "{kotu}");
+        }
+    }
+
+    #[test]
     fn tohum_ayni_sonucu_verir() {
         let _kilit = crate::rastgele::TEST_KILIDI
             .lock()

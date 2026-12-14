@@ -212,14 +212,9 @@ impl Layer for Dense {
                 dz.assign(grad_output);
             }
             // Diğer aktivasyonlar için normal hesaplayıp sonra çarpalım
+            // Diğerleri (softmax'ın tam Jacobian'ı dahil)
             _ => {
-                let activation_grad = self.activation.backward(&z);
-                Zip::from(&mut dz)
-                    .and(&activation_grad)
-                    .and(grad_output)
-                    .for_each(|dz_val, &act_grad, &grad_val| {
-                        *dz_val = act_grad * grad_val;
-                    });
+                dz = self.activation.geri_yay(&z, grad_output);
             }
         }
 
@@ -901,15 +896,17 @@ impl Embedding {
         Self::new(kelime_sayisi, boyut, 1)
     }
 
-    fn indeks_clamp(&self, raw: Float) -> usize {
-        let i = raw.round() as isize;
-        if i < 0 {
-            0
-        } else if (i as usize) >= self.kelime_sayisi {
-            self.kelime_sayisi - 1
-        } else {
-            i as usize
+    /// Girdi değerini sözlük kimliğine çevirir. Tam sayı olmayan ya da
+    /// `0..kelime_sayisi` dışındaki değerler hata verir (önceden sessizce en
+    /// yakın geçerli kimliğe kırpılıyordu ve yanlış girdi fark edilmiyordu).
+    fn kimlik(&self, raw: Float) -> Result<usize> {
+        if raw.fract() != 0.0 || raw < 0.0 || raw >= self.kelime_sayisi as Float {
+            return Err(TurkError::ValueError(format!(
+                "Gömme katmanı: geçersiz sözcük kimliği {raw} (0..{} arası tam sayı bekleniyor)",
+                self.kelime_sayisi - 1
+            )));
         }
+        Ok(raw as usize)
     }
 }
 
@@ -927,7 +924,7 @@ impl Layer for Embedding {
         let mut indices = Array2::zeros((batch, self.sekans));
         for n in 0..batch {
             for t in 0..self.sekans {
-                let idx = self.indeks_clamp(input[[n, t]]);
+                let idx = self.kimlik(input[[n, t]])?;
                 indices[[n, t]] = idx;
                 for d in 0..self.boyut {
                     out[[n, t * self.boyut + d]] = self.weights[[idx, d]];

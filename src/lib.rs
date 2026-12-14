@@ -111,7 +111,9 @@ pub use model_zoo::{
 };
 #[cfg(not(target_arch = "wasm32"))]
 pub use onnx::{export_onnx, import_onnx};
-pub use optimizer::{Adam, AdamW, Optimizer, RMSProp, SGD};
+pub use optimizer::{
+    optimizer_kayittan, Adam, AdamW, KatmanDurumu, Optimizer, OptimizerKaydi, RMSProp, SGD,
+};
 pub use preprocessing::{MinMaxScaler, StandardScaler};
 pub use source_position::SourcePosition;
 pub use veri::{CsvEpochOkuyucu, CsvVeriAkisi};

@@ -37,6 +37,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Checkpoint optimizer durumunu saklar, devam ettirme doğrulandı** — model dosyası
+  (JSON ve bincode, şema 1.1) artık `optimizer_durumu` alanında optimizer'ın bütün ayarlarını
+  ve birikmiş durumunu taşır (Adam/AdamW momentleri ve adım sayacı, SGD hızı, RMSProp kare
+  ortalaması). Önceden yalnızca öğrenme oranı yazılıyordu: `devam_et=true` Adam'ı sıfır
+  momentle yeniden başlatıyor, momentum/beta/weight decay ayarları varsayılana dönüyordu.
+  `tests/egitime_devam.rs`, "N epoch → kaydet → yükle → N epoch" sonucunun kesintisiz 2N epoch ile
+  bit bit aynı olduğunu altı optimizer ayarı ve iki dosya biçimi için doğrular. Eski dosyalar
+  okunmaya devam eder (durum sıfırdan başlar)
+- Momentumlu SGD kaydedilip yüklenince Nesterov'a dönüşmüyor
+- En iyi checkpoint'e geri dönüş, eğitimde kullanılan optimizer ayarlarını varsayılana
+  sıfırlamıyor
+- JSON model dosyasındaki ağırlıklar bit bit aynı geri okunuyor (`serde_json`
+  `float_roundtrip`; önceden bazı değerler son basamakta kayıyordu)
 - **Hedef sütun bulunamazsa hata**: `veri_yukle(..., hedef_kolon="x")` artık sütunları listeleyen
   açık bir hata verir (önceden uyarıyla son sütunu hedef alıp yanlış eğitiyordu); başlıksız
   dosyada `hedef_kolon` verilirse de hata verir

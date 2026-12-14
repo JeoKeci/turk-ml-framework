@@ -7,7 +7,7 @@ use crate::katman_kayit::{KatmanKayit, KatmanYukleVerisi};
 use crate::layer::{BatchNormalization, Dense, Dropout, Layer};
 use crate::loss::{Loss, MSE};
 use crate::metrics::Metric;
-use crate::optimizer::{Adam, AdamW, Optimizer, RMSProp, SGD};
+use crate::optimizer::{Adam, AdamW, Optimizer, OptimizerKaydi, RMSProp, SGD};
 use crate::rastgele::uretec;
 use crate::utils::stack_selected_rows;
 use crate::utils::tensor_ops;
@@ -450,6 +450,36 @@ struct ModelData {
     /// Kayıp fonksiyonunun adı (`Loss::name`). Eski dosyalarda yoktur → MSE.
     #[serde(default)]
     kayip: Option<String>,
+    /// Optimizer'ın tam kaydı (ayarlar + momentler + adım sayaçları). Eğitime
+    /// checkpoint'ten devam ederken optimizer kaldığı yerden sürer. Eski
+    /// dosyalarda yoktur → `optimizer_params` ile sıfır durumlu optimizer.
+    #[serde(default)]
+    optimizer_durumu: Option<OptimizerKaydi>,
+}
+
+/// `optimizer_durumu` alanı eklenmeden önce yazılmış bincode dosyaları için.
+#[derive(Debug, Serialize, Deserialize)]
+struct ModelDataV2 {
+    layers: Vec<LayerData>,
+    optimizer_type: String,
+    optimizer_params: OptimizerParams,
+    schema_version: String,
+    cihaz: String,
+    kayip: Option<String>,
+}
+
+impl From<ModelDataV2> for ModelData {
+    fn from(e: ModelDataV2) -> Self {
+        ModelData {
+            layers: e.layers,
+            optimizer_type: e.optimizer_type,
+            optimizer_params: e.optimizer_params,
+            schema_version: e.schema_version,
+            cihaz: e.cihaz,
+            kayip: e.kayip,
+            optimizer_durumu: None,
+        }
+    }
 }
 
 /// `kayip` alanı eklenmeden önce yazılmış bincode dosyaları için (bincode
@@ -472,6 +502,7 @@ impl From<ModelDataEski> for ModelData {
             schema_version: e.schema_version,
             cihaz: e.cihaz,
             kayip: None,
+            optimizer_durumu: None,
         }
     }
 }
@@ -911,14 +942,19 @@ impl Sequential {
             "sgd".to_string()
         };
 
+        let optimizer_durumu = self.optimizer.as_ref().and_then(|o| o.kayit());
         let optimizer_params = if let Some(optimizer) = &self.optimizer {
+            // Ayarlar okunabilir alanlarda da tutulur (eski okuyucular için);
+            // RMSProp'un rho değeri `create_optimizer_from_params` gereği beta1'de.
+            let k = optimizer_durumu.as_ref();
+            let rmsprop = optimizer.optimizer_type() == "rmsprop";
             OptimizerParams {
                 learning_rate: optimizer.learning_rate(),
-                momentum: None,
-                beta1: None,
-                beta2: None,
-                epsilon: None,
-                weight_decay: None,
+                momentum: k.and_then(|k| k.momentum),
+                beta1: k.and_then(|k| if rmsprop { k.decay } else { k.beta1 }),
+                beta2: k.and_then(|k| k.beta2),
+                epsilon: k.and_then(|k| k.epsilon),
+                weight_decay: k.and_then(|k| k.weight_decay),
             }
         } else {
             OptimizerParams {
@@ -935,9 +971,10 @@ impl Sequential {
             layers: layer_data,
             optimizer_type,
             optimizer_params,
-            schema_version: "1.0".to_string(),
+            schema_version: "1.1".to_string(),
             cihaz: self.cihaz.kisa().to_string(),
             kayip: self.loss.as_ref().map(|l| l.name().to_string()),
+            optimizer_durumu,
         })
     }
 
@@ -982,15 +1019,18 @@ impl Sequential {
             self.add_boxed(katman);
         }
 
-        let optimizer = crate::optimizer::create_optimizer_from_params(
-            &model_data.optimizer_type,
-            model_data.optimizer_params.learning_rate,
-            model_data.optimizer_params.momentum,
-            model_data.optimizer_params.beta1,
-            model_data.optimizer_params.beta2,
-            model_data.optimizer_params.epsilon,
-            model_data.optimizer_params.weight_decay,
-        )?;
+        let optimizer = match &model_data.optimizer_durumu {
+            Some(kayit) => crate::optimizer::optimizer_kayittan(kayit)?,
+            None => crate::optimizer::create_optimizer_from_params(
+                &model_data.optimizer_type,
+                model_data.optimizer_params.learning_rate,
+                model_data.optimizer_params.momentum,
+                model_data.optimizer_params.beta1,
+                model_data.optimizer_params.beta2,
+                model_data.optimizer_params.epsilon,
+                model_data.optimizer_params.weight_decay,
+            )?,
+        };
 
         // Kayıp fonksiyonu derlemeden önce kurulur; yoksa compile MSE'ye düşer
         // ve yüklenen (ya da en iyi checkpoint'ten geri dönen) model sessizce
@@ -1045,10 +1085,13 @@ impl Sequential {
 
     /// Bincode baytlarından model yükler.
     pub fn load_from_bincode_bytes(&mut self, bytes: &[u8]) -> Result<()> {
+        // Yeniden eskiye: bincode eksik alanı varsayılanla dolduramaz, bu
+        // yüzden her şema sürümü ayrı denenir.
         let model_data: ModelData = match bincode::deserialize(bytes) {
             Ok(m) => m,
-            Err(e) => bincode::deserialize::<ModelDataEski>(bytes)
+            Err(e) => bincode::deserialize::<ModelDataV2>(bytes)
                 .map(ModelData::from)
+                .or_else(|_| bincode::deserialize::<ModelDataEski>(bytes).map(ModelData::from))
                 .map_err(|_| {
                     TurkError::deserialization_error(&format!("bincode yükleme hatası: {e}"))
                 })?,

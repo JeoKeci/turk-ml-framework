@@ -108,3 +108,4 @@ local_bench_out.txt
 # Model Zoo'nun küçük örnek verisi repoda tutulur
 !model_zoo/xor/xor_data.csv
 !examples/veri/*.csv
+egitim_*.json

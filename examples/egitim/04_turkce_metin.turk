@@ -1,0 +1,25 @@
+# Ders 4 — Türkçe metin sınıflandırma: tokenizer, gömme, GRU
+# Çalıştır: turk run examples/egitim/04_turkce_metin.turk
+
+uzunluk = 16
+sozluk = 300
+
+# 1) Metinden alt-sözcük sözlüğü öğren, yorumları kimlik dizilerine çevir
+metin_veri_yukle("examples/veri/duygu.csv", metin="metin", etiket="etiket", sozluk=sozluk, uzunluk=uzunluk, bolme=0.2)
+
+# 2) Gömme → GRU → sınıflandırıcı
+model_olustur()
+katman_ekle(gommeli(kelime=sozluk, boyut=16, sekans=uzunluk))
+katman_ekle(gru(giris=16, gizli=16, sekans=uzunluk))
+katman_ekle(yogun(16, 1, "sigmoid"))
+derle(adam(0.01), ikili_capraz_entropi)
+
+egit(12, 16)
+yazdir("Doğrulama doğruluğu:", yuvarla(dogruluk() * 100, 1), "%")
+
+# 3) Yeni cümleler
+tahmin_metin("Otel gerçekten keyifliydi", "Servis hiç başarılı değildi", "Uygulama hiç de kötü değildi")
+
+# 4) Sözlüğü sakla: aynı kodlamayla tahmin için modelle birlikte gerekir
+sozluk_kaydet("egitim_duygu_sozluk.json")
+kaydet("egitim_duygu_model.json")

@@ -1,0 +1,25 @@
+# Ders 3 — Veri, doğrulama, erken durdurma, kaydetme
+# Çalıştır: turk run examples/egitim/03_veri.turk
+
+# Yerleşik "kume" veri seti: 240 örnek, 2 özellik, iki sınıf.
+# bolme=0.25 → örneklerin %25'i doğrulamaya ayrılır.
+veri_yukle("kume", bolme=0.25)
+
+model_olustur()
+katman_ekle(yogun(2, 16, "relu"))
+katman_ekle(dropout(0.1))
+katman_ekle(yogun(16, 1, "sigmoid"))
+derle(adam(0.01), ikili_capraz_entropi())
+
+# En iyi model bu dosyaya yazılır (adı "_en_iyi" ekiyle)
+kaydet("egitim_kume_model.json")
+
+# sabir=10: doğrulama kaybı 10 epoch iyileşmezse durur, en iyi ağırlıklar geri yüklenir
+egit(200, 16, sabir=10)
+
+yazdir("Doğrulama kaybı:", yuvarla(degerlendir(), 4))
+yazdir("Doğrulama doğruluğu:", yuvarla(dogruluk() * 100, 1), "%")
+
+kaydet("egitim_kume_model.json")
+yukle("egitim_kume_model.json")
+tahmin([[-1.5, -1.5], [1.5, 1.5]])

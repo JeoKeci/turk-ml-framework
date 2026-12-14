@@ -261,7 +261,7 @@ Dizi katmanları (`gommeli`, `evrisim1d`, `rnn`, `lstm`, `gru`, `dikkat`) girdiy
 `metin_veri_yukle` bir CSV'deki metin sütunundan **alt-sözcük (BPE) sözlüğü** öğrenir.
 Türkçe eklemeli olduğu için sözcük düzeyinde sözlük her çekimi ayrı kelime sayar;
 BPE ise sık geçen harf dizilerini birleştirerek kökleri ve ekleri ayrı birimler olarak
-öğrenir (`▁ev ler imiz den`). Küçük harfe çevirme Türkçe kurallarıyla yapılır (`I → ı`, `İ → i`).
+öğrenir; sık geçen sözcükler tek birim olur, görülmemiş çekimler parçalarına ayrılır (ekleri çok tekrarlanan bir metinde: `▁ev ler imiz den`). Küçük harfe çevirme Türkçe kurallarıyla yapılır (`I → ı`, `İ → i`).
 
 | Anahtar | Anlamı | Varsayılan |
 |---------|--------|------------|

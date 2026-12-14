@@ -20,3 +20,7 @@ log = "0.4.17"
 
 [dev-dependencies]
 tempfile = "3.5.0"
+
+[features]
+# Gerçek NVIDIA GPU (cuBLAS): cargo install --path crates/turk-cli --features cuda
+cuda = ["turk/cuda"]

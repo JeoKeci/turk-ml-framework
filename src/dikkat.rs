@@ -148,7 +148,7 @@ impl Layer for OzDikkat {
                 blok += &pe;
             }
         }
-        let qkv = x.dot(&self.weights) + &self.biases;
+        let qkv = crate::hesap::carp(&x.view(), &self.weights.view())? + &self.biases;
         let olcek = self.olcek();
 
         let mut cikti = Array2::zeros((batch, self.cikti_boyutu()));
@@ -229,10 +229,9 @@ impl Layer for OzDikkat {
             hedef.slice_mut(s![.., 2 * h..]).assign(&dv);
         }
 
-        let dw = ob.x.t().dot(&d_qkv);
+        let dw = crate::hesap::carp(&ob.x.t(), &d_qkv.view())?;
         let db = d_qkv.sum_axis(Axis(0)).insert_axis(Axis(0));
-        let dx = d_qkv
-            .dot(&self.weights.t())
+        let dx = crate::hesap::carp(&d_qkv.view(), &self.weights.t())?
             .into_shape((batch, t * self.giris))
             .map_err(|e| TurkError::ShapeMismatch(format!("Dikkat: {e}")))?;
         Ok((dx, dw, db))

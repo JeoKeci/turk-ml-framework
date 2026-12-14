@@ -29,6 +29,107 @@ fn havuz_cikis_boyutu(girdi: usize, havuz: usize) -> usize {
     girdi / havuz
 }
 
+/// Bir parçada (im2col) en çok bu kadar eleman tutulur; büyük batch'ler
+/// örnek gruplarına bölünür.
+const PARCA_ESIGI: usize = 1 << 22;
+
+/// im2col evrişimi. `kaynak[p*k + j]`, çıkış konumu `p`'nin `j`. yama
+/// elemanının girdi satırındaki indeksidir (her örnek için aynı). Yamalar
+/// `(örnek·p, k)` matrisine toplanır ve ağırlıkla tek matris çarpımı yapılır
+/// (etkin cihazda, bkz. [`crate::hesap`]).
+fn evrisim_ileri(
+    x: &ArrayView2<Float>,
+    kaynak: &[usize],
+    p: usize,
+    w: &Array2<Float>,
+    b: &Array2<Float>,
+) -> Result<Array2<Float>> {
+    let k = w.nrows();
+    let oc = w.ncols();
+    let batch = x.nrows();
+    let mut cikti = Array2::<Float>::zeros((batch, p * oc));
+    let grup = (PARCA_ESIGI / (p * k).max(1)).clamp(1, batch.max(1));
+    let mut n0 = 0;
+    while n0 < batch {
+        let n1 = (n0 + grup).min(batch);
+        let yamalar = im2col(x, n0, n1, kaynak, p, k);
+        let z = crate::hesap::carp(&yamalar.view(), &w.view())? + b;
+        // (örnek·p, oc) satır öncelikli = (örnek, p·oc)
+        let z = z
+            .into_shape(((n1 - n0), p * oc))
+            .map_err(|e| TurkError::ShapeMismatch(e.to_string()))?;
+        cikti.slice_mut(ndarray::s![n0..n1, ..]).assign(&z);
+        n0 = n1;
+    }
+    Ok(cikti)
+}
+
+/// [`evrisim_ileri`]'nin geri yayılımı: `(girdi gradyanı, ağırlık gradyanı,
+/// bias gradyanı)`.
+fn evrisim_geri(
+    x: &Array2<Float>,
+    dz: &Array2<Float>,
+    kaynak: &[usize],
+    p: usize,
+    w: &Array2<Float>,
+) -> Result<(Array2<Float>, Array2<Float>, Array2<Float>)> {
+    let k = w.nrows();
+    let oc = w.ncols();
+    let batch = x.nrows();
+    let mut gx = Array2::<Float>::zeros(x.dim());
+    let mut gw = Array2::<Float>::zeros(w.dim());
+    let mut gb = Array2::<Float>::zeros((1, oc));
+    let grup = (PARCA_ESIGI / (p * k).max(1)).clamp(1, batch.max(1));
+    let mut n0 = 0;
+    while n0 < batch {
+        let n1 = (n0 + grup).min(batch);
+        let yamalar = im2col(&x.view(), n0, n1, kaynak, p, k);
+        let d = dz
+            .slice(ndarray::s![n0..n1, ..])
+            .to_owned()
+            .into_shape(((n1 - n0) * p, oc))
+            .map_err(|e| TurkError::ShapeMismatch(e.to_string()))?;
+        gw += &crate::hesap::carp(&yamalar.t(), &d.view())?;
+        gb += &d.sum_axis(ndarray::Axis(0)).insert_axis(ndarray::Axis(0));
+        let dyama = crate::hesap::carp(&d.view(), &w.t())?;
+        // col2im: her yama elemanının gradyanı kaynağına eklenir
+        for (i, n) in (n0..n1).enumerate() {
+            let mut satir = gx.row_mut(n);
+            for pi in 0..p {
+                let ds = dyama.row(i * p + pi);
+                let ks = &kaynak[pi * k..(pi + 1) * k];
+                for (j, &src) in ks.iter().enumerate() {
+                    satir[src] += ds[j];
+                }
+            }
+        }
+        n0 = n1;
+    }
+    Ok((gx, gw, gb))
+}
+
+fn im2col(
+    x: &ArrayView2<Float>,
+    n0: usize,
+    n1: usize,
+    kaynak: &[usize],
+    p: usize,
+    k: usize,
+) -> Array2<Float> {
+    let mut yamalar = Array2::<Float>::zeros(((n1 - n0) * p, k));
+    for (i, n) in (n0..n1).enumerate() {
+        let xs = x.row(n);
+        for pi in 0..p {
+            let mut hedef = yamalar.row_mut(i * p + pi);
+            let ks = &kaynak[pi * k..(pi + 1) * k];
+            for (j, &src) in ks.iter().enumerate() {
+                hedef[j] = xs[src];
+            }
+        }
+    }
+    yamalar
+}
+
 /// 2B evrişim katmanı (valid padding, stride=1).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Conv2D {
@@ -106,6 +207,25 @@ impl Conv2D {
     fn cikti_boyutu_flat(&self) -> usize {
         self.out_h * self.out_w * self.out_channels
     }
+
+    /// im2col indeks tablosu; yama sütun sırası ağırlık satır sırasıyla
+    /// (`kh`, `kw`, `ic`) aynıdır.
+    fn kaynak_tablosu(&self) -> Vec<usize> {
+        let k = self.kernel_size;
+        let ic_n = self.in_channels;
+        let mut t = Vec::with_capacity(self.out_h * self.out_w * k * k * ic_n);
+        for oh in 0..self.out_h {
+            for ow in 0..self.out_w {
+                for kh in 0..k {
+                    for kw in 0..k {
+                        let bas = hwc_idx(oh + kh, ow + kw, 0, self.in_w, ic_n);
+                        t.extend(bas..bas + ic_n);
+                    }
+                }
+            }
+        }
+        t
+    }
 }
 
 impl Layer for Conv2D {
@@ -117,38 +237,13 @@ impl Layer for Conv2D {
                 input.ncols()
             )));
         }
-        let pre = {
-            let (batch, _) = input.dim();
-            let mut raw = Array2::zeros((batch, self.cikti_boyutu_flat()));
-            for n in 0..batch {
-                for oh in 0..self.out_h {
-                    for ow in 0..self.out_w {
-                        for oc in 0..self.out_channels {
-                            let mut sum = self.biases[[0, oc]];
-                            for kh in 0..self.kernel_size {
-                                for kw in 0..self.kernel_size {
-                                    for ic in 0..self.in_channels {
-                                        let in_idx = hwc_idx(
-                                            oh + kh,
-                                            ow + kw,
-                                            ic,
-                                            self.in_w,
-                                            self.in_channels,
-                                        );
-                                        let w_idx =
-                                            hwc_idx(kh, kw, ic, self.kernel_size, self.in_channels);
-                                        sum += input[[n, in_idx]] * self.weights[[w_idx, oc]];
-                                    }
-                                }
-                            }
-                            let out_idx = hwc_idx(oh, ow, oc, self.out_w, self.out_channels);
-                            raw[[n, out_idx]] = sum;
-                        }
-                    }
-                }
-            }
-            raw
-        };
+        let pre = evrisim_ileri(
+            input,
+            &self.kaynak_tablosu(),
+            self.out_h * self.out_w,
+            &self.weights,
+            &self.biases,
+        )?;
         self.last_input = Some(input.to_owned());
         self.last_pre_activation = Some(pre.clone());
         Ok(self.activation.forward(&pre))
@@ -169,37 +264,13 @@ impl Layer for Conv2D {
 
         let dz = self.activation.geri_yay(pre, grad_output);
 
-        let (batch, _) = dz.dim();
-        let mut grad_input = Array2::zeros(input.dim());
-        let mut grad_weights = Array2::zeros(self.weights.dim());
-        let mut grad_biases = Array2::zeros(self.biases.dim());
-
-        for n in 0..batch {
-            for oh in 0..self.out_h {
-                for ow in 0..self.out_w {
-                    for oc in 0..self.out_channels {
-                        let out_idx = hwc_idx(oh, ow, oc, self.out_w, self.out_channels);
-                        let delta = dz[[n, out_idx]];
-                        grad_biases[[0, oc]] += delta;
-
-                        for kh in 0..self.kernel_size {
-                            for kw in 0..self.kernel_size {
-                                for ic in 0..self.in_channels {
-                                    let in_idx =
-                                        hwc_idx(oh + kh, ow + kw, ic, self.in_w, self.in_channels);
-                                    let w_idx =
-                                        hwc_idx(kh, kw, ic, self.kernel_size, self.in_channels);
-                                    grad_weights[[w_idx, oc]] += delta * input[[n, in_idx]];
-                                    grad_input[[n, in_idx]] += delta * self.weights[[w_idx, oc]];
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        Ok((grad_input, grad_weights, grad_biases))
+        evrisim_geri(
+            input,
+            &dz,
+            &self.kaynak_tablosu(),
+            self.out_h * self.out_w,
+            &self.weights,
+        )
     }
 
     fn update(
@@ -642,62 +713,15 @@ impl Conv1D {
         self.out_len * self.cikis_kanal
     }
 
-    fn forward_batch(&self, input: &ArrayView2<Float>) -> Array2<Float> {
-        let batch = input.nrows();
-        let mut raw = Array2::zeros((batch, self.cikti_flat()));
-
-        #[cfg(not(target_arch = "wasm32"))]
-        {
-            use rayon::prelude::*;
-            let rows: Vec<Vec<Float>> = (0..batch)
-                .into_par_iter()
-                .map(|n| {
-                    let mut row = vec![0.0; self.cikti_flat()];
-                    for ot in 0..self.out_len {
-                        let t0 = ot * self.adim;
-                        for oc in 0..self.cikis_kanal {
-                            let mut sum = self.biases[[0, oc]];
-                            for k in 0..self.cekirdek {
-                                for ic in 0..self.giris_kanal {
-                                    let in_idx = (t0 + k) * self.giris_kanal + ic;
-                                    let w_idx = k * self.giris_kanal + ic;
-                                    sum += input[[n, in_idx]] * self.weights[[w_idx, oc]];
-                                }
-                            }
-                            row[ot * self.cikis_kanal + oc] = sum;
-                        }
-                    }
-                    row
-                })
-                .collect();
-            for (n, row) in rows.into_iter().enumerate() {
-                for (j, v) in row.into_iter().enumerate() {
-                    raw[[n, j]] = v;
-                }
-            }
+    /// im2col indeks tablosu; yama sütun sırası ağırlık satır sırasıyla
+    /// (`k`, `ic`) aynıdır.
+    fn kaynak_tablosu(&self) -> Vec<usize> {
+        let mut t = Vec::with_capacity(self.out_len * self.cekirdek * self.giris_kanal);
+        for ot in 0..self.out_len {
+            let bas = ot * self.adim * self.giris_kanal;
+            t.extend(bas..bas + self.cekirdek * self.giris_kanal);
         }
-
-        #[cfg(target_arch = "wasm32")]
-        {
-            for n in 0..batch {
-                for ot in 0..self.out_len {
-                    let t0 = ot * self.adim;
-                    for oc in 0..self.cikis_kanal {
-                        let mut sum = self.biases[[0, oc]];
-                        for k in 0..self.cekirdek {
-                            for ic in 0..self.giris_kanal {
-                                let in_idx = (t0 + k) * self.giris_kanal + ic;
-                                let w_idx = k * self.giris_kanal + ic;
-                                sum += input[[n, in_idx]] * self.weights[[w_idx, oc]];
-                            }
-                        }
-                        raw[[n, ot * self.cikis_kanal + oc]] = sum;
-                    }
-                }
-            }
-        }
-
-        raw
+        t
     }
 }
 
@@ -710,7 +734,13 @@ impl Layer for Conv1D {
                 input.ncols()
             )));
         }
-        let pre = self.forward_batch(input);
+        let pre = evrisim_ileri(
+            input,
+            &self.kaynak_tablosu(),
+            self.out_len,
+            &self.weights,
+            &self.biases,
+        )?;
         self.last_input = Some(input.to_owned());
         self.last_pre_activation = Some(pre.clone());
         Ok(self.activation.forward(&pre))
@@ -729,29 +759,13 @@ impl Layer for Conv1D {
             .as_ref()
             .ok_or_else(|| TurkError::LayerError("Conv1D: pre_activation kaydedilmemiş".into()))?;
         let dz = self.activation.geri_yay(pre, grad_output);
-        let batch = dz.nrows();
-        let mut grad_input = Array2::zeros(input.dim());
-        let mut grad_weights = Array2::zeros(self.weights.dim());
-        let mut grad_biases = Array2::zeros(self.biases.dim());
-
-        for n in 0..batch {
-            for ot in 0..self.out_len {
-                let t0 = ot * self.adim;
-                for oc in 0..self.cikis_kanal {
-                    let delta = dz[[n, ot * self.cikis_kanal + oc]];
-                    grad_biases[[0, oc]] += delta;
-                    for k in 0..self.cekirdek {
-                        for ic in 0..self.giris_kanal {
-                            let in_idx = (t0 + k) * self.giris_kanal + ic;
-                            let w_idx = k * self.giris_kanal + ic;
-                            grad_weights[[w_idx, oc]] += delta * input[[n, in_idx]];
-                            grad_input[[n, in_idx]] += delta * self.weights[[w_idx, oc]];
-                        }
-                    }
-                }
-            }
-        }
-        Ok((grad_input, grad_weights, grad_biases))
+        evrisim_geri(
+            input,
+            &dz,
+            &self.kaynak_tablosu(),
+            self.out_len,
+            &self.weights,
+        )
     }
 
     fn update(
@@ -836,6 +850,125 @@ impl Layer for Conv1D {
 
 #[cfg(test)]
 mod tests {
+    use rand::{Rng, SeedableRng};
+
+    fn rastgele(r: usize, c: usize, tohum: u64) -> Array2<Float> {
+        let mut g = rand::rngs::StdRng::seed_from_u64(tohum);
+        Array2::from_shape_fn((r, c), |_| g.gen_range(-1.0..1.0))
+    }
+
+    /// Eski döngü uygulaması: (girdi, kaynak tablosu) üzerinden doğrudan toplam.
+    fn dongu_ileri_geri(
+        x: &Array2<Float>,
+        dz: &Array2<Float>,
+        kaynak: &[usize],
+        p: usize,
+        w: &Array2<Float>,
+        b: &Array2<Float>,
+    ) -> [Array2<Float>; 4] {
+        let (k, oc) = w.dim();
+        let batch = x.nrows();
+        let mut z = Array2::zeros((batch, p * oc));
+        let mut gx = Array2::zeros(x.dim());
+        let mut gw = Array2::zeros(w.dim());
+        let mut gb = Array2::zeros((1, oc));
+        for n in 0..batch {
+            for pi in 0..p {
+                for c in 0..oc {
+                    let mut t = b[[0, c]];
+                    let d = dz[[n, pi * oc + c]];
+                    gb[[0, c]] += d;
+                    for j in 0..k {
+                        let src = kaynak[pi * k + j];
+                        t += x[[n, src]] * w[[j, c]];
+                        gw[[j, c]] += d * x[[n, src]];
+                        gx[[n, src]] += d * w[[j, c]];
+                    }
+                    z[[n, pi * oc + c]] = t;
+                }
+            }
+        }
+        [z, gx, gw, gb]
+    }
+
+    fn yakin(a: &Array2<Float>, b: &Array2<Float>, ad: &str) {
+        assert_eq!(a.dim(), b.dim(), "{ad}");
+        let tol: Float = if std::mem::size_of::<Float>() == 4 {
+            1e-4
+        } else {
+            1e-11
+        };
+        for (x, y) in a.iter().zip(b.iter()) {
+            assert!((x - y).abs() <= tol * (1.0 + y.abs()), "{ad}: {x} != {y}");
+        }
+    }
+
+    #[test]
+    fn im2col_evrisimi_dongu_ile_ayni() {
+        let conv2 = Conv2D::new(7, 6, 3, 4, 3, Activation::Linear).unwrap();
+        let conv1 = Conv1D::new(3, 5, 4, 2, 11, Activation::Linear).unwrap();
+        let durumlar: Vec<(Vec<usize>, usize, &Array2<Float>, &Array2<Float>, usize)> = vec![
+            (
+                conv2.kaynak_tablosu(),
+                conv2.out_h * conv2.out_w,
+                &conv2.weights,
+                &conv2.biases,
+                7 * 6 * 3,
+            ),
+            (
+                conv1.kaynak_tablosu(),
+                conv1.out_len,
+                &conv1.weights,
+                &conv1.biases,
+                11 * 3,
+            ),
+        ];
+        for (kaynak, p, w, b, girdi) in durumlar {
+            let oc = w.ncols();
+            let mut b = b.clone();
+            b.mapv_inplace(|_| 0.3);
+            let x = rastgele(5, girdi, 1);
+            let dz = rastgele(5, p * oc, 2);
+            let [z, gx, gw, gb] = dongu_ileri_geri(&x, &dz, &kaynak, p, w, &b);
+            yakin(
+                &evrisim_ileri(&x.view(), &kaynak, p, w, &b).unwrap(),
+                &z,
+                "ileri",
+            );
+            let (gx2, gw2, gb2) = evrisim_geri(&x, &dz, &kaynak, p, w).unwrap();
+            yakin(&gx2, &gx, "girdi gradyanı");
+            yakin(&gw2, &gw, "ağırlık gradyanı");
+            yakin(&gb2, &gb, "bias gradyanı");
+            // Paralel cihazda da aynı
+            let _k = crate::hesap::kapsam(crate::cihaz::Cihaz::Paralel);
+            yakin(
+                &evrisim_ileri(&x.view(), &kaynak, p, w, &b).unwrap(),
+                &z,
+                "paralel ileri",
+            );
+        }
+    }
+
+    #[test]
+    fn buyuk_batch_parcalara_bolunur() {
+        // PARCA_ESIGI'ni aşan batch: parçalı sonuç tek seferlik ile aynı olmalı
+        let conv = Conv2D::new(28, 28, 1, 2, 3, Activation::Linear).unwrap();
+        let kaynak = conv.kaynak_tablosu();
+        let p = conv.out_h * conv.out_w;
+        let batch = PARCA_ESIGI / (p * 9) + 3;
+        let x = rastgele(batch, 28 * 28, 3);
+        let tam = evrisim_ileri(&x.view(), &kaynak, p, &conv.weights, &conv.biases).unwrap();
+        let son = evrisim_ileri(
+            &x.slice(ndarray::s![batch - 2.., ..]),
+            &kaynak,
+            p,
+            &conv.weights,
+            &conv.biases,
+        )
+        .unwrap();
+        assert_eq!(tam.slice(ndarray::s![batch - 2.., ..]), son);
+    }
+
     use super::*;
     use approx::assert_abs_diff_eq;
     use ndarray::arr2;

@@ -52,6 +52,7 @@ pub mod veri;
 
 // Evrişimli katmanlar
 pub mod cnn;
+pub mod hesap;
 
 // Tekrarlayan katmanlar (RNN / LSTM / GRU)
 pub mod rnn;
@@ -70,7 +71,7 @@ pub mod source_position;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod onnx;
 
-// Hesaplama cihazı (CPU / paralel CPU; GPU yok)
+// Hesaplama cihazı (CPU / paralel CPU / gerçek GPU: --features cuda)
 pub mod cihaz;
 
 // Model Zoo (disk — WASM'da yok)

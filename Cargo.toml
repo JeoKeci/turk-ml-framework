@@ -1,5 +1,5 @@
 [workspace]
-members = [".", "crates/turk-sistem"]
+members = [".", "crates/turk-sistem", "crates/turk-cli"]
 # Kök paket varsayılan üye: `cargo build/test` yalnızca turk-ml için çalışır;
 # kokpit için: cargo run -p turk-sistem
 default-members = ["."]

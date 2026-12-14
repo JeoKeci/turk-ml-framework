@@ -1,0 +1,22 @@
+# PyPI wheel'i için yalnızca `turk` komutunu derleyen ince paket.
+# maturin "bin" bağlaması bir paketteki bütün ikilileri derlemeye çalışır; kök paketteki
+# `turk_gui` (gui özelliği ister) wheel'e girmesin diye CLI burada tek başına tanımlı.
+# Kaynak kod kök paketle ortaktır (src/main.rs).
+[package]
+name = "turk-cli"
+version = "0.5.0"
+edition = "2021"
+license = "MIT"
+publish = false
+
+[[bin]]
+name = "turk"
+path = "../../src/main.rs"
+
+[dependencies]
+turk = { package = "turk-ml", path = "../.." }
+env_logger = "0.10.0"
+log = "0.4.17"
+
+[dev-dependencies]
+tempfile = "3.5.0"

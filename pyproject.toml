@@ -27,4 +27,6 @@ Documentation = "https://github.com/SphereXLabs/turk-ml-framework/blob/main/docs
 
 [tool.maturin]
 bindings = "bin"
+# Yalnızca `turk` CLI (kök paketteki turk_gui wheel'e girmez)
+manifest-path = "crates/turk-cli/Cargo.toml"
 strip = true

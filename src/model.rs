@@ -947,7 +947,7 @@ impl Sequential {
             // Ayarlar okunabilir alanlarda da tutulur (eski okuyucular için);
             // RMSProp'un rho değeri `create_optimizer_from_params` gereği beta1'de.
             let k = optimizer_durumu.as_ref();
-            let rmsprop = optimizer.optimizer_type() == "rmsprop";
+            let rmsprop = optimizer.optimizer_type().eq_ignore_ascii_case("rmsprop");
             OptimizerParams {
                 learning_rate: optimizer.learning_rate(),
                 momentum: k.and_then(|k| k.momentum),

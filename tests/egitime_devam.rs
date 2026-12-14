@@ -186,6 +186,16 @@ fn eski_dosya_ayarlari_korur() {
         (k.beta1, k.beta2, k.epsilon, k.weight_decay),
         (Some(0.8), Some(0.95), Some(1e-6), Some(0.3))
     );
+
+    // RMSProp'un rho değeri eski alanda (beta1) da yazılır
+    let mut m = model(Box::new(RMSProp::new(0.01, 0.7, 1e-6)));
+    epoch(&mut m, 1);
+    let mut json: serde_json::Value = serde_json::from_str(&m.to_json_string().unwrap()).unwrap();
+    json.as_object_mut().unwrap().remove("optimizer_durumu");
+    let mut y = Sequential::new();
+    y.load_from_json_str(&json.to_string()).unwrap();
+    let k = y.optimizer.as_ref().unwrap().kayit().unwrap();
+    assert_eq!((k.decay, k.epsilon), (Some(0.7), Some(1e-6)));
 }
 
 /// Bozuk optimizer durumu sessizce kabul edilmez, panik de olmaz.

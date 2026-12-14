@@ -340,10 +340,6 @@ pub struct SGD {
     momentum: Option<Float>,
     /// Nesterov momentum'u kullan
     nesterov: bool,
-    /// Hızlar (momentum için)
-    velocity_weights: Option<Array2<Float>>,
-    /// Hızlar (bias için)
-    velocity_biases: Option<Array2<Float>>,
     /// İterasyon sayısı
     iterations: usize,
     /// Öğrenme oranının azalma oranı
@@ -360,8 +356,6 @@ impl SGD {
             learning_rate,
             momentum,
             nesterov,
-            velocity_weights: None,
-            velocity_biases: None,
             iterations: 0,
             decay: 0.0,
             durum: HashMap::new(),
@@ -371,6 +365,14 @@ impl SGD {
     /// Varsayılan parametrelerle yeni bir SGD optimizer oluşturur
     pub fn default() -> Self {
         Self::new(0.01, None, false)
+    }
+
+    /// Ayarları ve adım sayacı aynı, birikmiş durumu boş kopya.
+    fn bos_kopya(&self) -> Self {
+        let mut k = Self::new(self.learning_rate, self.momentum, self.nesterov);
+        k.decay = self.decay;
+        k.iterations = self.iterations;
+        k
     }
 }
 
@@ -415,6 +417,9 @@ impl Optimizer for SGD {
         Ok(())
     }
 
+    /// Durumsuz tek adım: her çağrı sıfır durumdan atılan ilk adımdır
+    /// (momentum/moment birikmez). Eğitimde durumlu [`Optimizer::update_katman`]
+    /// kullanılır; bu yöntem aynı formülü boş durumlu bir kopya ile çalıştırır.
     fn update(
         &self,
         weights: &mut Array2<Float>,
@@ -422,71 +427,8 @@ impl Optimizer for SGD {
         grad_weights: &ArrayView2<Float>,
         grad_biases: &ArrayView2<Float>,
     ) -> Result<()> {
-        // Boyut kontrolü
-        if weights.shape() != grad_weights.shape() {
-            return Err(TurkError::shape_mismatch(&format!(
-                "Ağırlık ve gradyan boyutları uyuşmuyor: {:?} vs {:?}",
-                weights.shape(),
-                grad_weights.shape()
-            )));
-        }
-
-        if biases.shape() != grad_biases.shape() {
-            return Err(TurkError::shape_mismatch(&format!(
-                "Bias ve gradyan boyutları uyuşmuyor: {:?} vs {:?}",
-                biases.shape(),
-                grad_biases.shape()
-            )));
-        }
-
-        // Öğrenme oranını hesapla (decay ile)
-        let actual_lr = self.learning_rate / (1.0 + self.decay * self.iterations as Float);
-
-        // Gradyanları öğrenme oranıyla çarp
-        let weight_updates = grad_weights * actual_lr;
-        let bias_updates = grad_biases * actual_lr;
-
-        // Momentum kullanılıyorsa
-        if let Some(momentum) = self.momentum {
-            let mut self_mut = self.clone();
-
-            // Velocity'i ilk kez oluştur (lazy initialization)
-            if self_mut.velocity_weights.is_none() {
-                self_mut.velocity_weights = Some(Array2::zeros(weights.dim()));
-            }
-
-            if self_mut.velocity_biases.is_none() {
-                self_mut.velocity_biases = Some(Array2::zeros(biases.dim()));
-            }
-
-            let v_w = self_mut.velocity_weights.as_mut().unwrap();
-            let v_b = self_mut.velocity_biases.as_mut().unwrap();
-
-            // Nesterov momentum kullanılıyorsa
-            if self.nesterov {
-                // v = momentum * v - lr * grad
-                *v_w = &(v_w.clone() * momentum) - &weight_updates;
-                *v_b = &(v_b.clone() * momentum) - &bias_updates;
-
-                // params = params + momentum * v - lr * grad
-                *weights = &*weights + &(&*v_w * momentum) - &weight_updates;
-                *biases = &*biases + &(&*v_b * momentum) - &bias_updates;
-            } else {
-                // v = momentum * v - lr * grad
-                *v_w = &(v_w.clone() * momentum) - &weight_updates;
-                *v_b = &(v_b.clone() * momentum) - &bias_updates;
-
-                // params = params + v
-                *weights = &*weights + &*v_w;
-                *biases = &*biases + &*v_b;
-            }
-        } else {
-            // Normal SGD: params = params - lr * grad
-            *weights = &*weights - &weight_updates;
-            *biases = &*biases - &bias_updates;
-        }
-
-        Ok(())
+        self.bos_kopya()
+            .update_katman(0, weights, biases, grad_weights, grad_biases)
     }
 
     fn optimizer_type(&self) -> &'static str {
@@ -517,8 +459,6 @@ impl Optimizer for SGD {
 
     fn reset(&mut self) {
         self.durum.clear();
-        self.velocity_weights = None;
-        self.velocity_biases = None;
     }
 }
 
@@ -533,16 +473,6 @@ pub struct Adam {
     beta2: Float,
     /// Epsilon (sayısal stabilite için)
     epsilon: Float,
-    /// İlk moment (weights)
-    m_weights: Option<Array2<Float>>,
-    /// İlk moment (biases)
-    m_biases: Option<Array2<Float>>,
-    /// İkinci moment (weights)
-    v_weights: Option<Array2<Float>>,
-    /// İkinci moment (biases)
-    v_biases: Option<Array2<Float>>,
-    /// Adım sayacı
-    t: usize,
     /// Katman başına durum (eğitim sırasında tutulur, kaydedilmez)
     #[serde(skip)]
     durum: HashMap<usize, Momentler>,
@@ -556,11 +486,6 @@ impl Adam {
             beta1,
             beta2,
             epsilon,
-            m_weights: None,
-            m_biases: None,
-            v_weights: None,
-            v_biases: None,
-            t: 0,
             durum: HashMap::new(),
         }
     }
@@ -568,6 +493,11 @@ impl Adam {
     /// Varsayılan parametrelerle yeni bir Adam optimizer oluşturur
     pub fn default() -> Self {
         Self::new(0.001, 0.9, 0.999, 1e-8)
+    }
+
+    /// Ayarları aynı, birikmiş durumu boş kopya.
+    fn bos_kopya(&self) -> Self {
+        Self::new(self.learning_rate, self.beta1, self.beta2, self.epsilon)
     }
 }
 
@@ -597,6 +527,9 @@ impl Optimizer for Adam {
         Ok(())
     }
 
+    /// Durumsuz tek adım: her çağrı sıfır durumdan atılan ilk adımdır
+    /// (momentum/moment birikmez). Eğitimde durumlu [`Optimizer::update_katman`]
+    /// kullanılır; bu yöntem aynı formülü boş durumlu bir kopya ile çalıştırır.
     fn update(
         &self,
         weights: &mut Array2<Float>,
@@ -604,70 +537,8 @@ impl Optimizer for Adam {
         grad_weights: &ArrayView2<Float>,
         grad_biases: &ArrayView2<Float>,
     ) -> Result<()> {
-        // Boyut kontrolü
-        if weights.shape() != grad_weights.shape() {
-            return Err(TurkError::shape_mismatch(&format!(
-                "Ağırlık ve gradyan boyutları uyuşmuyor: {:?} vs {:?}",
-                weights.shape(),
-                grad_weights.shape()
-            )));
-        }
-
-        if biases.shape() != grad_biases.shape() {
-            return Err(TurkError::shape_mismatch(&format!(
-                "Bias ve gradyan boyutları uyuşmuyor: {:?} vs {:?}",
-                biases.shape(),
-                grad_biases.shape()
-            )));
-        }
-
-        let mut self_mut = self.clone();
-        self_mut.t += 1;
-
-        // İlk momenti ilk kez oluştur
-        if self_mut.m_weights.is_none() {
-            self_mut.m_weights = Some(Array2::zeros(weights.dim()));
-        }
-
-        if self_mut.m_biases.is_none() {
-            self_mut.m_biases = Some(Array2::zeros(biases.dim()));
-        }
-
-        // İkinci momenti ilk kez oluştur
-        if self_mut.v_weights.is_none() {
-            self_mut.v_weights = Some(Array2::zeros(weights.dim()));
-        }
-
-        if self_mut.v_biases.is_none() {
-            self_mut.v_biases = Some(Array2::zeros(biases.dim()));
-        }
-
-        let m_w = self_mut.m_weights.as_mut().unwrap();
-        let m_b = self_mut.m_biases.as_mut().unwrap();
-        let v_w = self_mut.v_weights.as_mut().unwrap();
-        let v_b = self_mut.v_biases.as_mut().unwrap();
-
-        // İlk moment güncellemesi (momentumlu gradyan)
-        *m_w = &(m_w.clone() * self.beta1) + &(grad_weights * (1.0 - self.beta1));
-        *m_b = &(m_b.clone() * self.beta1) + &(grad_biases * (1.0 - self.beta1));
-
-        // İkinci moment güncellemesi (gradyanın karesi)
-        *v_w = &(v_w.clone() * self.beta2) + &(grad_weights.mapv(|g| g * g) * (1.0 - self.beta2));
-        *v_b = &(v_b.clone() * self.beta2) + &(grad_biases.mapv(|g| g * g) * (1.0 - self.beta2));
-
-        // Bias düzeltmesi
-        let m_w_hat = &*m_w / (1.0 - self.beta1.powi(self_mut.t as i32));
-        let m_b_hat = &*m_b / (1.0 - self.beta1.powi(self_mut.t as i32));
-        let v_w_hat = &*v_w / (1.0 - self.beta2.powi(self_mut.t as i32));
-        let v_b_hat = &*v_b / (1.0 - self.beta2.powi(self_mut.t as i32));
-
-        // Parametre güncellemesi
-        *weights = &*weights
-            - (self.learning_rate * &m_w_hat / &(v_w_hat.mapv(|v| v.sqrt()) + self.epsilon));
-        *biases = &*biases
-            - (self.learning_rate * &m_b_hat / &(v_b_hat.mapv(|v| v.sqrt()) + self.epsilon));
-
-        Ok(())
+        self.bos_kopya()
+            .update_katman(0, weights, biases, grad_weights, grad_biases)
     }
 
     fn learning_rate(&self) -> Float {
@@ -689,11 +560,6 @@ impl Optimizer for Adam {
 
     fn reset(&mut self) {
         self.durum.clear();
-        self.m_weights = None;
-        self.m_biases = None;
-        self.v_weights = None;
-        self.v_biases = None;
-        self.t = 0;
     }
 
     fn clone_box(&self) -> Box<dyn Optimizer> {
@@ -718,16 +584,6 @@ pub struct AdamW {
     epsilon: Float,
     /// Ağırlık bozunumu
     weight_decay: Float,
-    /// İlk moment (weights)
-    m_weights: Option<Array2<Float>>,
-    /// İlk moment (biases)
-    m_biases: Option<Array2<Float>>,
-    /// İkinci moment (weights)
-    v_weights: Option<Array2<Float>>,
-    /// İkinci moment (biases)
-    v_biases: Option<Array2<Float>>,
-    /// Adım sayacı
-    t: usize,
     /// Katman başına durum (eğitim sırasında tutulur, kaydedilmez)
     #[serde(skip)]
     durum: HashMap<usize, Momentler>,
@@ -748,11 +604,6 @@ impl AdamW {
             beta2,
             epsilon,
             weight_decay,
-            m_weights: None,
-            m_biases: None,
-            v_weights: None,
-            v_biases: None,
-            t: 0,
             durum: HashMap::new(),
         }
     }
@@ -760,6 +611,17 @@ impl AdamW {
     /// Varsayılan parametrelerle yeni bir AdamW optimizer oluşturur
     pub fn default() -> Self {
         Self::new(0.001, 0.9, 0.999, 1e-8, 0.01)
+    }
+
+    /// Ayarları aynı, birikmiş durumu boş kopya.
+    fn bos_kopya(&self) -> Self {
+        Self::new(
+            self.learning_rate,
+            self.beta1,
+            self.beta2,
+            self.epsilon,
+            self.weight_decay,
+        )
     }
 }
 
@@ -789,6 +651,9 @@ impl Optimizer for AdamW {
         Ok(())
     }
 
+    /// Durumsuz tek adım: her çağrı sıfır durumdan atılan ilk adımdır
+    /// (momentum/moment birikmez). Eğitimde durumlu [`Optimizer::update_katman`]
+    /// kullanılır; bu yöntem aynı formülü boş durumlu bir kopya ile çalıştırır.
     fn update(
         &self,
         weights: &mut Array2<Float>,
@@ -796,74 +661,8 @@ impl Optimizer for AdamW {
         grad_weights: &ArrayView2<Float>,
         grad_biases: &ArrayView2<Float>,
     ) -> Result<()> {
-        // Boyut kontrolü
-        if weights.shape() != grad_weights.shape() {
-            return Err(TurkError::shape_mismatch(&format!(
-                "Ağırlık ve gradyan boyutları uyuşmuyor: {:?} vs {:?}",
-                weights.shape(),
-                grad_weights.shape()
-            )));
-        }
-
-        if biases.shape() != grad_biases.shape() {
-            return Err(TurkError::shape_mismatch(&format!(
-                "Bias ve gradyan boyutları uyuşmuyor: {:?} vs {:?}",
-                biases.shape(),
-                grad_biases.shape()
-            )));
-        }
-
-        let mut self_mut = self.clone();
-        self_mut.t += 1;
-
-        // İlk momenti ilk kez oluştur
-        if self_mut.m_weights.is_none() {
-            self_mut.m_weights = Some(Array2::zeros(weights.dim()));
-        }
-
-        if self_mut.m_biases.is_none() {
-            self_mut.m_biases = Some(Array2::zeros(biases.dim()));
-        }
-
-        // İkinci momenti ilk kez oluştur
-        if self_mut.v_weights.is_none() {
-            self_mut.v_weights = Some(Array2::zeros(weights.dim()));
-        }
-
-        if self_mut.v_biases.is_none() {
-            self_mut.v_biases = Some(Array2::zeros(biases.dim()));
-        }
-
-        let m_w = self_mut.m_weights.as_mut().unwrap();
-        let m_b = self_mut.m_biases.as_mut().unwrap();
-        let v_w = self_mut.v_weights.as_mut().unwrap();
-        let v_b = self_mut.v_biases.as_mut().unwrap();
-
-        // Ağırlık bozunumu (weight decay) uygulaması - AdamW'nin özelliği
-        let weight_decay_term = &*weights * self.weight_decay;
-
-        // İlk moment güncellemesi (momentumlu gradyan)
-        *m_w = &(m_w.clone() * self.beta1) + &(grad_weights * (1.0 - self.beta1));
-        *m_b = &(m_b.clone() * self.beta1) + &(grad_biases * (1.0 - self.beta1));
-
-        // İkinci moment güncellemesi (gradyanın karesi)
-        *v_w = &(v_w.clone() * self.beta2) + &(grad_weights.mapv(|g| g * g) * (1.0 - self.beta2));
-        *v_b = &(v_b.clone() * self.beta2) + &(grad_biases.mapv(|g| g * g) * (1.0 - self.beta2));
-
-        // Bias düzeltmesi
-        let m_w_hat = &*m_w / (1.0 - self.beta1.powi(self_mut.t as i32));
-        let m_b_hat = &*m_b / (1.0 - self.beta1.powi(self_mut.t as i32));
-        let v_w_hat = &*v_w / (1.0 - self.beta2.powi(self_mut.t as i32));
-        let v_b_hat = &*v_b / (1.0 - self.beta2.powi(self_mut.t as i32));
-
-        // Parametre güncellemesi (AdamW'ye özel olarak weight decay terimi eklenmiş)
-        *weights = &*weights
-            - (self.learning_rate
-                * (&m_w_hat / &(v_w_hat.mapv(|v| v.sqrt()) + self.epsilon) + &weight_decay_term));
-        *biases = &*biases
-            - (self.learning_rate * &m_b_hat / &(v_b_hat.mapv(|v| v.sqrt()) + self.epsilon));
-
-        Ok(())
+        self.bos_kopya()
+            .update_katman(0, weights, biases, grad_weights, grad_biases)
     }
 
     fn learning_rate(&self) -> Float {
@@ -886,11 +685,6 @@ impl Optimizer for AdamW {
 
     fn reset(&mut self) {
         self.durum.clear();
-        self.m_weights = None;
-        self.m_biases = None;
-        self.v_weights = None;
-        self.v_biases = None;
-        self.t = 0;
     }
 
     fn clone_box(&self) -> Box<dyn Optimizer> {
@@ -911,10 +705,6 @@ pub struct RMSProp {
     decay: Float,
     /// Epsilon (sayısal stabilite için)
     epsilon: Float,
-    /// Kare gradyan ortalaması (weights)
-    cache_weights: Option<Array2<Float>>,
-    /// Kare gradyan ortalaması (biases)
-    cache_biases: Option<Array2<Float>>,
     /// Katman başına durum (eğitim sırasında tutulur, kaydedilmez)
     #[serde(skip)]
     durum: HashMap<usize, Momentler>,
@@ -927,8 +717,6 @@ impl RMSProp {
             learning_rate,
             decay,
             epsilon,
-            cache_weights: None,
-            cache_biases: None,
             durum: HashMap::new(),
         }
     }
@@ -936,6 +724,11 @@ impl RMSProp {
     /// Varsayılan parametrelerle yeni bir RMSProp optimizer oluşturur
     pub fn default() -> Self {
         Self::new(0.001, 0.9, 1e-8)
+    }
+
+    /// Ayarları aynı, birikmiş durumu boş kopya.
+    fn bos_kopya(&self) -> Self {
+        Self::new(self.learning_rate, self.decay, self.epsilon)
     }
 }
 
@@ -967,6 +760,9 @@ impl Optimizer for RMSProp {
         Ok(())
     }
 
+    /// Durumsuz tek adım: her çağrı sıfır durumdan atılan ilk adımdır
+    /// (momentum/moment birikmez). Eğitimde durumlu [`Optimizer::update_katman`]
+    /// kullanılır; bu yöntem aynı formülü boş durumlu bir kopya ile çalıştırır.
     fn update(
         &self,
         weights: &mut Array2<Float>,
@@ -974,50 +770,8 @@ impl Optimizer for RMSProp {
         grad_weights: &ArrayView2<Float>,
         grad_biases: &ArrayView2<Float>,
     ) -> Result<()> {
-        // Boyut kontrolü
-        if weights.shape() != grad_weights.shape() {
-            return Err(TurkError::shape_mismatch(&format!(
-                "Ağırlık ve gradyan boyutları uyuşmuyor: {:?} vs {:?}",
-                weights.shape(),
-                grad_weights.shape()
-            )));
-        }
-
-        if biases.shape() != grad_biases.shape() {
-            return Err(TurkError::shape_mismatch(&format!(
-                "Bias ve gradyan boyutları uyuşmuyor: {:?} vs {:?}",
-                biases.shape(),
-                grad_biases.shape()
-            )));
-        }
-
-        // Cache'i ilk kez oluştur (lazy initialization)
-        let mut self_mut = self.clone();
-
-        if self_mut.cache_weights.is_none() {
-            self_mut.cache_weights = Some(Array2::zeros(weights.dim()));
-        }
-
-        if self_mut.cache_biases.is_none() {
-            self_mut.cache_biases = Some(Array2::zeros(biases.dim()));
-        }
-
-        let cache_w = self_mut.cache_weights.as_mut().unwrap();
-        let cache_b = self_mut.cache_biases.as_mut().unwrap();
-
-        // Cache güncellemesi (gradyanın karesi)
-        *cache_w =
-            &(cache_w.clone() * self.decay) + &(grad_weights.mapv(|g| g * g) * (1.0 - self.decay));
-        *cache_b =
-            &(cache_b.clone() * self.decay) + &(grad_biases.mapv(|g| g * g) * (1.0 - self.decay));
-
-        // Parametre güncellemesi
-        *weights = &*weights
-            - &(self.learning_rate * grad_weights / &(cache_w.mapv(|c| (c + self.epsilon).sqrt())));
-        *biases = &*biases
-            - &(self.learning_rate * grad_biases / &(cache_b.mapv(|c| (c + self.epsilon).sqrt())));
-
-        Ok(())
+        self.bos_kopya()
+            .update_katman(0, weights, biases, grad_weights, grad_biases)
     }
 
     fn learning_rate(&self) -> Float {
@@ -1038,8 +792,6 @@ impl Optimizer for RMSProp {
 
     fn reset(&mut self) {
         self.durum.clear();
-        self.cache_weights = None;
-        self.cache_biases = None;
     }
 
     fn clone_box(&self) -> Box<dyn Optimizer> {
@@ -1187,6 +939,44 @@ mod tests {
         tur.tur = "bilinmeyen".into();
         for bozuk in [boyut, nan, cift, tur] {
             assert!(optimizer_kayittan(&bozuk).is_err(), "{:?}", bozuk.tur);
+        }
+    }
+
+    /// `update` durumlu yolla aynı formülü kullanır ve durum biriktirmez:
+    /// her çağrı sıfır durumdan ilk adımdır.
+    #[test]
+    fn durumsuz_update_ilk_durumlu_adima_esit() {
+        let optlar: Vec<Box<dyn Optimizer>> = vec![
+            Box::new(SGD::new(0.1, None, false)),
+            Box::new(SGD::new(0.1, Some(0.9), false)),
+            Box::new(SGD::new(0.1, Some(0.9), true)),
+            Box::new(Adam::new(0.1, 0.8, 0.99, 1e-7)),
+            Box::new(AdamW::new(0.1, 0.9, 0.999, 1e-8, 0.2)),
+            Box::new(RMSProp::new(0.1, 0.8, 1e-8)),
+        ];
+        let gw = arr2(&[[0.3, -0.7], [1.2, 0.05]]);
+        let gb = arr2(&[[0.4, -0.1]]);
+        for opt in optlar {
+            let ad = opt.optimizer_type();
+            let (w0, b0) = (arr2(&[[1.0, -2.0], [0.5, 3.0]]), arr2(&[[0.1, 0.2]]));
+
+            let mut durumlu = opt.clone_box();
+            let (mut wd, mut bd) = (w0.clone(), b0.clone());
+            durumlu
+                .update_katman(0, &mut wd, &mut bd, &gw.view(), &gb.view())
+                .unwrap();
+
+            let (mut wu, mut bu) = (w0.clone(), b0.clone());
+            opt.update(&mut wu, &mut bu, &gw.view(), &gb.view())
+                .unwrap();
+            assert_eq!((&wu, &bu), (&wd, &bd), "{ad}: update ≠ ilk durumlu adım");
+
+            // İkinci çağrı da ilk adım gibi davranır (durum birikmez)
+            let (mut w2, mut b2) = (w0.clone(), b0.clone());
+            opt.update(&mut w2, &mut b2, &gw.view(), &gb.view())
+                .unwrap();
+            assert_eq!((&w2, &b2), (&wd, &bd), "{ad}: update durum biriktirdi");
+            assert!(opt.kayit().unwrap().katmanlar.is_empty());
         }
     }
 

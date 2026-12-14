@@ -59,3 +59,5 @@ jobs:
           publish_dir: ./target/doc
           force_orphan: true
           enable_jekyll: false
+          user_name: SphereXLabs
+          user_email: turkdilmodeli@gmail.com

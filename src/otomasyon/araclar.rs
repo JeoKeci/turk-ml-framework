@@ -213,8 +213,9 @@ pub fn arac_calistir(arac: &AracKomut) -> Result<String> {
             yol,
             uyarilari_temizle,
         } => otonom_derle_rapor(yol, *uyarilari_temizle),
-        AracKomut::ProjeRefaktor { yol, istek } => proje_refaktor_yurut(yol, istek)
-            .map_err(crate::error::TurkError::RuntimeError)?,
+        AracKomut::ProjeRefaktor { yol, istek } => {
+            proje_refaktor_yurut(yol, istek).map_err(crate::error::TurkError::RuntimeError)?
+        }
     })
 }
 

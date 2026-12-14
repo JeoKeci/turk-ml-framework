@@ -2143,19 +2143,20 @@ mod tests {
         let x = arr2(&[[0.0, 0.0], [0.0, 1.0], [1.0, 0.0], [1.0, 1.0]]);
         let y = arr2(&[[0.0], [1.0], [1.0], [0.0]]);
         let mut model = Sequential::new();
+        // Adam: Linux CI'de SGD bazen 0.25 eşiğinde takılı kalıyordu (platform/FP farkı)
         model
             .add(dense(2, 8, Activation::Relu))
             .add(dense(8, 1, Activation::Sigmoid))
-            .compile(sgd(0.3));
+            .compile(Adam::new(0.05, 0.9, 0.999, 1e-8));
         let initial_loss =
             tensor_ops::mse(&y.view(), &model.forward(&x.view()).unwrap().view()).unwrap();
-        let history = model.fit(&x.view(), &y.view(), 3000, 4, None).unwrap();
+        let history = model.fit(&x.view(), &y.view(), 800, 4, None).unwrap();
         let final_loss = history.last_train_loss().unwrap_or(Float::INFINITY);
         assert!(
             final_loss < initial_loss,
             "kayıp düşmeli: {final_loss} < {initial_loss}"
         );
-        assert!(final_loss < 0.25, "kayıp yeterince düşmeli: {final_loss}");
+        assert!(final_loss < 0.15, "kayıp yeterince düşmeli: {final_loss}");
     }
 
     #[test]

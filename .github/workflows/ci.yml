@@ -13,6 +13,7 @@ jobs:
   fmt:
     name: Format
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -23,6 +24,7 @@ jobs:
   clippy:
     name: Clippy
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -35,19 +37,35 @@ jobs:
   test:
     name: Test (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
-        # macos-13: arm64 macos-latest kuyruk/iptal sorunlarını azaltır
-        os: [ubuntu-latest, windows-latest, macos-13]
+        # macOS kuyrukta 24s iptal → workflow cancelled/failing rozeti üretiyordu
+        os: [ubuntu-latest, windows-latest]
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
-        with:
-          components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
       # --all-features YOK: Windows-only turk_sistem ve ses bağımlılıkları CI dışı
       - name: Build
         run: cargo build --verbose
       - name: Test
         run: cargo test --verbose
+
+  wasm:
+    name: WASM check
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+      - name: Check wasm target
+        run: >
+          cargo check
+          --target wasm32-unknown-unknown
+          --no-default-features
+          --features wasm

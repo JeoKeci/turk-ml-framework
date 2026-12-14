@@ -236,12 +236,9 @@ impl Turk {
     /// Modeli dosyadan yükle
     #[cfg(not(target_arch = "wasm32"))]
     pub fn model_yukle(&mut self, path: &Path) -> Result<()> {
-        let yol = path.to_str().ok_or_else(|| {
-            TurkError::IOError(format!(
-                "Geçersiz UTF-8 yol: {}",
-                path.display()
-            ))
-        })?;
+        let yol = path
+            .to_str()
+            .ok_or_else(|| TurkError::IOError(format!("Geçersiz UTF-8 yol: {}", path.display())))?;
         let mut model = model::Sequential::new();
         model.load(yol)?;
         self.model = Some(Box::new(model));
@@ -251,12 +248,9 @@ impl Turk {
     /// Modeli dosyaya kaydet
     #[cfg(not(target_arch = "wasm32"))]
     pub fn model_kaydet(&self, path: &Path) -> Result<()> {
-        let yol = path.to_str().ok_or_else(|| {
-            TurkError::IOError(format!(
-                "Geçersiz UTF-8 yol: {}",
-                path.display()
-            ))
-        })?;
+        let yol = path
+            .to_str()
+            .ok_or_else(|| TurkError::IOError(format!("Geçersiz UTF-8 yol: {}", path.display())))?;
         if let Some(model) = &self.model {
             model.save(yol)?;
             Ok(())

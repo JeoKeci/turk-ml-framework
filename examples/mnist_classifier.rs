@@ -15,8 +15,8 @@ use std::time::Instant;
 use turk::aktivasyon::Activation;
 use turk::initializers::Zeros;
 use turk::{
-    Accuracy, Adam, CrossEntropy, Dense, Dropout, F1, Float, GlorotUniform, HeNormal, Metric,
-    Precision, Recall, Result, Sequential,
+    Accuracy, Adam, CrossEntropy, Dense, Dropout, Float, GlorotUniform, HeNormal, Metric,
+    Precision, Recall, Result, Sequential, F1,
 };
 
 fn main() -> Result<()> {
@@ -94,7 +94,11 @@ fn main() -> Result<()> {
         "Duyarlılık:".yellow(),
         format!("{:.2}%", rec * 100.0).green()
     );
-    println!("{} {}", "F1:".yellow(), format!("{:.2}%", f1 * 100.0).green());
+    println!(
+        "{} {}",
+        "F1:".yellow(),
+        format!("{:.2}%", f1 * 100.0).green()
+    );
 
     Ok(())
 }

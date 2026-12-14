@@ -8,7 +8,7 @@ use turk::aktivasyon::Activation;
 use turk::initializers::{GlorotUniform, Zeros};
 use turk::layer::{Dense, Layer};
 use turk::optimizer::{Adam, Optimizer, SGD};
-use turk::{Sequential, Float};
+use turk::{Float, Sequential};
 
 fn dense(i: usize, o: usize, act: Activation) -> Dense {
     Dense::new(
@@ -47,16 +47,14 @@ fn main() {
     let mut b2 = b.clone();
     let t2 = Instant::now();
     for _ in 0..500 {
-        adam.update(&mut w2, &mut b2, &gw.view(), &gb.view()).unwrap();
+        adam.update(&mut w2, &mut b2, &gw.view(), &gb.view())
+            .unwrap();
     }
     let adam_us = t2.elapsed().as_secs_f64() * 1e6 / 500.0;
 
-    let x = Array2::from_shape_vec(
-        (4, 2),
-        vec![0.0, 0.0, 0.0, 1.0, 1.0, 0.0, 1.0, 1.0],
-    )
-    .unwrap()
-    .mapv(|v| v as Float);
+    let x = Array2::from_shape_vec((4, 2), vec![0.0, 0.0, 0.0, 1.0, 1.0, 0.0, 1.0, 1.0])
+        .unwrap()
+        .mapv(|v| v as Float);
     let y = Array2::from_shape_vec((4, 1), vec![0.0, 1.0, 1.0, 0.0])
         .unwrap()
         .mapv(|v| v as Float);

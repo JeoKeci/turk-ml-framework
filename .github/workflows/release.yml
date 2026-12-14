@@ -25,7 +25,7 @@ jobs:
             asset_name: turk-windows-amd64
             gui: true
           # macOS binary: GitHub macOS runner kuyruğu sık sık Release'i blokluyor.
-          # CI hâlâ macos-13'te test eder; macOS artifact isteğe bağlı sonraki sürümde eklenebilir.
+          # CI macOS kuyruk iptallerinden kaçınmak için Ubuntu/Windows; macOS artifact sonraki sürümde.
 
     steps:
       - uses: actions/checkout@v4

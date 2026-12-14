@@ -1,6 +1,6 @@
 use criterion::{black_box, criterion_group, criterion_main, Criterion};
 use ndarray::Array2;
-use turk::{Float, Adam, AdamW, Optimizer, RMSProp, SGD};
+use turk::{Adam, AdamW, Float, Optimizer, RMSProp, SGD};
 
 fn random_matrix(rows: usize, cols: usize) -> Array2<Float> {
     Array2::from_shape_fn((rows, cols), |(i, j)| ((i + j) % 7) as Float * 0.01 - 0.03)

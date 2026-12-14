@@ -317,11 +317,9 @@ impl Beyin for KuralTabanliBeyin {
         let k = kullanici.to_lowercase();
 
         if k.contains("merhaba") || k.contains("selam") || k == "hey" {
-            return Ok(
-                "Merhaba! Ben TÜRK — yerel kişisel yapay zeka sistemin. \
+            return Ok("Merhaba! Ben TÜRK — yerel kişisel yapay zeka sistemin. \
                  Sistem durumu, dosya listeleme, not alma, proje kontrol veya terminal için yaz."
-                    .into(),
-            );
+                .into());
         }
 
         if k.contains("kim") && (k.contains("sen") || k.contains("türk") || k.contains("turk")) {

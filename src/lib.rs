@@ -30,6 +30,7 @@ pub mod preprocessing;
 pub mod rastgele;
 pub mod token;
 pub mod utils;
+pub mod zamanlayici;
 
 // Lexer modülü
 pub mod lexer;
@@ -119,6 +120,7 @@ pub use source_position::SourcePosition;
 pub use veri::{CsvEpochOkuyucu, CsvVeriAkisi};
 #[cfg(feature = "wasm")]
 pub use wasm::TurkWasmRunner;
+pub use zamanlayici::{Azalma, EgitimDurumu, OgrenmePlani};
 
 // Kütüphane sürümü
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");

@@ -12,6 +12,7 @@ use crate::rastgele::uretec;
 use crate::utils::stack_selected_rows;
 use crate::utils::tensor_ops;
 use crate::utils::validate_tensor_shapes;
+use crate::zamanlayici::{EgitimDurumu, OgrenmePlani};
 use log::{debug, info, warn};
 use ndarray::{Array2, ArrayView2};
 use rand::seq::SliceRandom;
@@ -394,6 +395,13 @@ pub struct Sequential {
     /// kullanır, böylece ileri geçiş tekrarlanmaz (Dropout maskesi ve
     /// BatchNorm istatistikleri kaybın hesaplandığı geçişle aynı kalır).
     ara_girdiler: Vec<Array2<Float>>,
+    /// Gradyan kırpma: bütün katmanların gradyanlarının birlikte L2 normu bu
+    /// değeri aşarsa hepsi aynı oranla küçültülür (`None`: kırpma yok).
+    pub gradyan_kirpma: Option<Float>,
+    /// Son geri yayılımda kırpmadan önceki global gradyan normu.
+    pub son_gradyan_normu: Option<Float>,
+    /// Eğitim ilerlemesi ve öğrenme oranı planı (model dosyasına yazılır).
+    pub egitim: EgitimDurumu,
 }
 
 /// Sequential için manuel Clone uygulaması
@@ -411,6 +419,9 @@ impl Clone for Sequential {
             inputs: self.inputs.clone(),
             cihaz: self.cihaz,
             ara_girdiler: self.ara_girdiler.clone(),
+            gradyan_kirpma: self.gradyan_kirpma,
+            son_gradyan_normu: self.son_gradyan_normu,
+            egitim: self.egitim.clone(),
         }
     }
 }
@@ -455,6 +466,36 @@ struct ModelData {
     /// dosyalarda yoktur → `optimizer_params` ile sıfır durumlu optimizer.
     #[serde(default)]
     optimizer_durumu: Option<OptimizerKaydi>,
+    /// Tamamlanan epoch, temel öğrenme oranı ve plan (şema 1.2).
+    #[serde(default)]
+    egitim: Option<EgitimDurumu>,
+}
+
+/// Şema 1.1 bincode dosyaları (`egitim` alanı yok).
+#[derive(Debug, Serialize, Deserialize)]
+struct ModelDataV3 {
+    layers: Vec<LayerData>,
+    optimizer_type: String,
+    optimizer_params: OptimizerParams,
+    schema_version: String,
+    cihaz: String,
+    kayip: Option<String>,
+    optimizer_durumu: Option<OptimizerKaydi>,
+}
+
+impl From<ModelDataV3> for ModelData {
+    fn from(e: ModelDataV3) -> Self {
+        ModelData {
+            layers: e.layers,
+            optimizer_type: e.optimizer_type,
+            optimizer_params: e.optimizer_params,
+            schema_version: e.schema_version,
+            cihaz: e.cihaz,
+            kayip: e.kayip,
+            optimizer_durumu: e.optimizer_durumu,
+            egitim: None,
+        }
+    }
 }
 
 /// `optimizer_durumu` alanı eklenmeden önce yazılmış bincode dosyaları için.
@@ -478,6 +519,7 @@ impl From<ModelDataV2> for ModelData {
             cihaz: e.cihaz,
             kayip: e.kayip,
             optimizer_durumu: None,
+            egitim: None,
         }
     }
 }
@@ -503,6 +545,7 @@ impl From<ModelDataEski> for ModelData {
             cihaz: e.cihaz,
             kayip: None,
             optimizer_durumu: None,
+            egitim: None,
         }
     }
 }
@@ -561,6 +604,9 @@ impl Sequential {
             inputs: None,
             cihaz: Cihaz::default(),
             ara_girdiler: Vec::new(),
+            gradyan_kirpma: None,
+            son_gradyan_normu: None,
+            egitim: EgitimDurumu::default(),
         }
     }
 
@@ -571,6 +617,68 @@ impl Sequential {
     }
 
     /// Aktif cihazı döndürür
+    /// Öğrenme oranı planını ayarlar (`None`: plan yok, oran sabit).
+    ///
+    /// Temel oran, plan ilk uygulandığında optimizer'ın o anki oranından
+    /// alınır. Yeni plan verilince temel oran ve toplam yeniden belirlenir.
+    pub fn set_ogrenme_plani(&mut self, plan: Option<OgrenmePlani>) -> &mut Self {
+        if let (Some(temel), None) = (self.egitim.temel_oo, plan) {
+            if let Some(opt) = &mut self.optimizer {
+                opt.set_learning_rate(temel);
+            }
+        }
+        if plan.is_none() {
+            self.egitim.temel_oo = None;
+        }
+        self.egitim.plan = plan;
+        self
+    }
+
+    /// Eğitim çağrısının başında planın toplamını ve temel oranını sabitler.
+    fn plan_hazirla(&mut self, epochs: usize) {
+        let tamamlanan = self.egitim.tamamlanan_epoch;
+        if let Some(plan) = &mut self.egitim.plan {
+            if plan.toplam.is_none() {
+                plan.toplam = Some(epochs);
+                plan.baslangic = tamamlanan;
+            }
+            if self.egitim.temel_oo.is_none() {
+                self.egitim.temel_oo = self.optimizer.as_ref().map(|o| o.learning_rate());
+            }
+        }
+    }
+
+    /// Epoch başında plana göre öğrenme oranını ayarlar.
+    fn plan_uygula(&mut self) {
+        if let (Some(plan), Some(temel), Some(opt)) =
+            (&self.egitim.plan, self.egitim.temel_oo, &mut self.optimizer)
+        {
+            let oo = temel * plan.carpan(self.egitim.tamamlanan_epoch);
+            opt.set_learning_rate(oo);
+            debug!(
+                "Epoch {}: öğrenme oranı {oo:.6}",
+                self.egitim.tamamlanan_epoch + 1
+            );
+        }
+    }
+
+    /// Global L2 norm gradyan kırpmasını ayarlar (`None`: kapalı).
+    ///
+    /// Bütün eğitilebilir katmanların gradyanları tek bir vektör gibi
+    /// düşünülür; normu `esik`'i aşarsa hepsi `esik / norm` ile çarpılır
+    /// (PyTorch `clip_grad_norm_` ile aynı tanım).
+    pub fn set_gradyan_kirpma(&mut self, esik: Option<Float>) -> Result<&mut Self> {
+        if let Some(e) = esik {
+            if !(e.is_finite() && e > 0.0) {
+                return Err(TurkError::ValueError(format!(
+                    "Gradyan kırpma eşiği pozitif bir sayı olmalı: {e}"
+                )));
+            }
+        }
+        self.gradyan_kirpma = esik;
+        Ok(self)
+    }
+
     pub fn cihaz(&self) -> Cihaz {
         self.cihaz
     }
@@ -858,41 +966,56 @@ impl Sequential {
             ));
         }
 
+        // Önce bütün gradyanlar hesaplanır, sonra (gerekirse kırpılıp)
+        // uygulanır. Katman i'nin geri yayılımı yalnızca kendi ağırlıklarını
+        // kullandığı için bu, katman katman güncellemeyle matematiksel olarak
+        // aynıdır; global norm kırpması ise bütün gradyanları gerektirir.
         let mut grad_output = grad.to_owned();
+        let mut gradyanlar: Vec<(usize, Array2<Float>, Array2<Float>)> = Vec::new();
 
         for i in (0..n_layers).rev() {
-            let layer = &mut self.layers[i];
-            let layer_input = &self.ara_girdiler[i];
-
-            // Gradyanları hesapla
+            let layer = &self.layers[i];
             let (grad_input, grad_weights, grad_biases) =
-                layer.backward(&layer_input.view(), &grad_output.view())?;
-
+                layer.backward(&self.ara_girdiler[i].view(), &grad_output.view())?;
             // Dondurulmuş (trainable=false) katmanlar güncellenmez
-            if !layer.is_trainable() {
-                grad_output = grad_input;
-                continue;
+            if layer.is_trainable() {
+                gradyanlar.push((i, grad_weights, grad_biases));
             }
-
-            // Ağırlık ve bias'ları al
-            let mut _weights = layer.get_weights()?.to_owned();
-            let mut _biases = layer.get_biases()?.to_owned();
-
-            if let Some(optimizer) = &mut self.optimizer {
-                optimizer.update_katman(
-                    i,
-                    &mut _weights,
-                    &mut _biases,
-                    &grad_weights.view(),
-                    &grad_biases.view(),
-                )?;
-
-                // Güncellenmiş ağırlık ve bias'ları katmana geri aktar
-                layer.set_weights(&_weights.view())?;
-                layer.set_biases(&_biases.view())?;
-            }
-
             grad_output = grad_input;
+        }
+
+        let norm = gradyanlar
+            .iter()
+            .flat_map(|(_, gw, gb)| gw.iter().chain(gb.iter()))
+            .map(|g| g * g)
+            .sum::<Float>()
+            .sqrt();
+        self.son_gradyan_normu = Some(norm);
+        if !norm.is_finite() {
+            return Err(TurkError::RuntimeError(format!(
+                "Gradyan normu {norm} oldu (NaN/sonsuz). Öğrenme oranını düşürün, \
+                 girdileri ölçekleyin ya da gradyan kırpma kullanın (egit(..., kirp=1.0))."
+            )));
+        }
+        if let Some(esik) = self.gradyan_kirpma {
+            if norm > esik {
+                let olcek = esik / norm;
+                for (_, gw, gb) in &mut gradyanlar {
+                    gw.mapv_inplace(|g| g * olcek);
+                    gb.mapv_inplace(|g| g * olcek);
+                }
+            }
+        }
+
+        if let Some(optimizer) = &mut self.optimizer {
+            for (i, gw, gb) in gradyanlar {
+                let layer = &mut self.layers[i];
+                let mut weights = layer.get_weights()?.to_owned();
+                let mut biases = layer.get_biases()?.to_owned();
+                optimizer.update_katman(i, &mut weights, &mut biases, &gw.view(), &gb.view())?;
+                layer.set_weights(&weights.view())?;
+                layer.set_biases(&biases.view())?;
+            }
         }
 
         Ok(grad_output)
@@ -971,10 +1094,11 @@ impl Sequential {
             layers: layer_data,
             optimizer_type,
             optimizer_params,
-            schema_version: "1.1".to_string(),
+            schema_version: "1.2".to_string(),
             cihaz: self.cihaz.kisa().to_string(),
             kayip: self.loss.as_ref().map(|l| l.name().to_string()),
             optimizer_durumu,
+            egitim: Some(self.egitim.clone()),
         })
     }
 
@@ -1042,6 +1166,7 @@ impl Sequential {
             }
         }
         self.compile_boxed(optimizer);
+        self.egitim = model_data.egitim.unwrap_or_default();
         Ok(())
     }
 
@@ -1089,8 +1214,9 @@ impl Sequential {
         // yüzden her şema sürümü ayrı denenir.
         let model_data: ModelData = match bincode::deserialize(bytes) {
             Ok(m) => m,
-            Err(e) => bincode::deserialize::<ModelDataV2>(bytes)
+            Err(e) => bincode::deserialize::<ModelDataV3>(bytes)
                 .map(ModelData::from)
+                .or_else(|_| bincode::deserialize::<ModelDataV2>(bytes).map(ModelData::from))
                 .or_else(|_| bincode::deserialize::<ModelDataEski>(bytes).map(ModelData::from))
                 .map_err(|_| {
                     TurkError::deserialization_error(&format!("bincode yükleme hatası: {e}"))
@@ -1298,9 +1424,12 @@ impl Sequential {
         let mut en_iyi_metrik = Float::MAX;
         let val_kullaniliyor = validation_data.is_some();
 
+        self.plan_hazirla(epochs);
         for epoch in 0..epochs {
+            self.plan_uygula();
             let (epoch_loss, val_loss) =
                 self.train_epoch(x_train, y_train, batch_size, &[], validation_data)?;
+            self.egitim.tamamlanan_epoch += 1;
 
             history.train_losses.push(epoch_loss);
             history.train_metrics.push(epoch_loss);
@@ -1484,9 +1613,12 @@ impl Sequential {
         let mut en_iyi_metrik = Float::MAX;
         let val_kullaniliyor = validation_data.is_some();
 
+        self.plan_hazirla(epochs);
         for epoch in 0..epochs {
+            self.plan_uygula();
             let batches = batch_kaynak()?;
             let (epoch_loss, val_loss) = self.train_epoch_from_batches(batches, val_ref)?;
+            self.egitim.tamamlanan_epoch += 1;
 
             history.train_losses.push(epoch_loss);
             history.train_metrics.push(epoch_loss);

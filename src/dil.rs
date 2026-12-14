@@ -1075,6 +1075,23 @@ impl TurkDil {
             TurkError::RuntimeError("Önce model oluşturmalı ve derlemelisiniz".into())
         })?;
         egitim_on_kosullari(model)?;
+        if let Some(k) = p.kirp {
+            model.set_gradyan_kirpma(Some(dtype::from_f64(k)))?;
+        }
+        if let Some(plan) = p.plan {
+            // Devam ederken aynı plan yeniden verildiyse kaldığı yerden sürer;
+            // farklı bir plan yeni bir plan başlatır.
+            let ayni = model.egitim.plan.map(|mut eski| {
+                if plan.toplam.is_none() {
+                    eski.toplam = None;
+                }
+                eski.baslangic = 0;
+                eski == plan
+            });
+            if ayni != Some(true) {
+                model.set_ogrenme_plani(Some(plan));
+            }
+        }
 
         let veri_ozellik = veri.ozellik_sayisi();
         if let Some(ilk_katman) = model.layers.first() {
@@ -1846,6 +1863,11 @@ struct EgitParametreleri {
     min_delta: Option<f64>,
     /// `gecmis="yol.json"` — eğitim geçmişinin yazılacağı dosya.
     gecmis: Option<String>,
+    /// `kirp=1.0` — global L2 norm gradyan kırpma eşiği.
+    kirp: Option<f64>,
+    /// `plan="kosinus"|"adim"|"sabit"` ve ayarları; verilmezse model
+    /// dosyasındaki (ya da önceki) plan korunur.
+    plan: Option<crate::zamanlayici::OgrenmePlani>,
 }
 
 /// Virgülleri yalnızca en üst düzeyde böler: parantez ve tırnak içindeki
@@ -2207,6 +2229,13 @@ fn egit_parametreleri_parse(icerik: &str) -> Result<EgitParametreleri> {
             "min_delta",
             "esik",
             "gecmis",
+            "kirp",
+            "plan",
+            "isinma",
+            "adim_her",
+            "adim_carpan",
+            "min_oran",
+            "plan_suresi",
         ],
         3,
     )?;
@@ -2272,7 +2301,64 @@ fn egit_parametreleri_parse(icerik: &str) -> Result<EgitParametreleri> {
         })
         .transpose()?;
 
+    let sayi = |ad: &str| -> Result<Option<f64>> {
+        map.get(ad)
+            .map(|s| {
+                s.parse::<f64>()
+                    .map_err(|_| TurkError::SyntaxError(format!("{ad} sayısal olmalı: '{s}'")))
+            })
+            .transpose()
+    };
+    let tamsayi = |ad: &str| -> Result<Option<usize>> {
+        map.get(ad)
+            .map(|s| {
+                s.parse::<usize>()
+                    .map_err(|_| TurkError::SyntaxError(format!("{ad} tamsayı olmalı: '{s}'")))
+            })
+            .transpose()
+    };
+    let kirp = sayi("kirp")?;
+    if let Some(k) = kirp {
+        if !(k.is_finite() && k > 0.0) {
+            return Err(TurkError::ValueError(format!(
+                "kirp pozitif bir sayı olmalı: {k}"
+            )));
+        }
+    }
+    let isinma = tamsayi("isinma")?;
+    let plan_adi = map.get("plan").map(|p| p.trim_matches('"').to_lowercase());
+    let plan_ayari_var = isinma.is_some()
+        || ["adim_her", "adim_carpan", "min_oran"]
+            .iter()
+            .chain(std::iter::once(&"plan_suresi"))
+            .any(|k| map.contains_key(*k));
+    let plan = if plan_adi.is_some() || plan_ayari_var {
+        use crate::zamanlayici::{Azalma, OgrenmePlani};
+        let azalma = match plan_adi.as_deref().unwrap_or("sabit") {
+            "sabit" => Azalma::Sabit,
+            "adim" | "adım" | "step" => Azalma::Adim {
+                her: tamsayi("adim_her")?.unwrap_or(10),
+                carpan: dtype::from_f64(sayi("adim_carpan")?.unwrap_or(0.5)),
+            },
+            "kosinus" | "kosinüs" | "cosine" => Azalma::Kosinus {
+                min_carpan: dtype::from_f64(sayi("min_oran")?.unwrap_or(0.0)),
+            },
+            diger => {
+                return Err(TurkError::SyntaxError(format!(
+                    "Bilinmeyen öğrenme oranı planı: '{diger}'. Geçerli: sabit, adim, kosinus"
+                )))
+            }
+        };
+        let mut plan = OgrenmePlani::yeni(isinma.unwrap_or(0), azalma)?;
+        plan.toplam = tamsayi("plan_suresi")?;
+        Some(plan)
+    } else {
+        None
+    };
+
     Ok(EgitParametreleri {
+        kirp,
+        plan,
         epochs,
         batch_size,
         devam_et,
@@ -2518,6 +2604,35 @@ mod tests {
         .unwrap();
         dil.calistir("egit(5, 4)").unwrap();
         assert!(dil.calistir("tahmin([[0.0, 0.0], [1.0, 1.0]])").is_ok());
+    }
+
+    #[test]
+    fn egit_kirpma_ve_ogrenme_plani() {
+        let mut dil = TurkDil::new();
+        dil.calistir("model_olustur()").unwrap();
+        dil.calistir("katman_ekle(yogun(2, 4, \"tanh\"))").unwrap();
+        dil.calistir("katman_ekle(yogun(4, 1, \"sigmoid\"))")
+            .unwrap();
+        dil.calistir("derle(adam(0.02), ikili_capraz_entropi())")
+            .unwrap();
+        dil.calistir("veri_yukle(\"xor\")").unwrap();
+        dil.calistir("egit(4, 4, kirp=0.5, plan=\"kosinus\", isinma=1, min_oran=0.1)")
+            .unwrap();
+        let m = dil.model.as_ref().unwrap();
+        assert_eq!(m.gradyan_kirpma, Some(0.5));
+        let plan = m.egitim.plan.unwrap();
+        assert_eq!((plan.isinma, plan.toplam), (1, Some(4)));
+        assert_eq!(m.egitim.tamamlanan_epoch, 4);
+        let oo = m.optimizer.as_ref().unwrap().learning_rate();
+        assert!((oo - 0.02 * plan.carpan(3)).abs() < 1e-9, "{oo}");
+
+        for hatali in [
+            "egit(1, 4, kirp=0)",
+            "egit(1, 4, plan=\"ucgen\")",
+            "egit(1, 4, plan=\"adim\", adim_her=0)",
+        ] {
+            assert!(dil.calistir(hatali).is_err(), "{hatali}");
+        }
     }
 
     #[test]

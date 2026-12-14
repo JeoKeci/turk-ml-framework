@@ -347,6 +347,9 @@ pub struct SGD {
     /// Katman başına durum (eğitim sırasında tutulur, kaydedilmez)
     #[serde(skip)]
     durum: HashMap<usize, Momentler>,
+    /// Son güncellenen katman (yeni adımı tanımak için)
+    #[serde(skip)]
+    son_katman: Option<usize>,
 }
 
 impl SGD {
@@ -359,12 +362,20 @@ impl SGD {
             iterations: 0,
             decay: 0.0,
             durum: HashMap::new(),
+            son_katman: None,
         }
     }
 
     /// Varsayılan parametrelerle yeni bir SGD optimizer oluşturur
     pub fn default() -> Self {
         Self::new(0.01, None, false)
+    }
+
+    /// Adım başına ters zamanlı azalma: `lr_t = lr / (1 + decay · t)`,
+    /// `t` = atılan adım sayısı (Keras `decay` ile aynı tanım).
+    pub fn with_decay(mut self, decay: Float) -> Self {
+        self.decay = decay;
+        self
     }
 
     /// Ayarları ve adım sayacı aynı, birikmiş durumu boş kopya.
@@ -386,10 +397,16 @@ impl Optimizer for SGD {
         grad_biases: &ArrayView2<Float>,
     ) -> Result<()> {
         boyut_kontrol(weights, biases, grad_weights, grad_biases)?;
-        let lr = self.learning_rate / (1.0 + self.decay * self.iterations as Float);
-        if katman == 0 {
+        // Geri yayılım katmanları azalan indeksle günceller; indeks
+        // küçülmüyorsa yeni bir adım başlamıştır. (Önceden sayaç yalnızca
+        // katman 0 güncellenince artıyordu: ilk katman dondurulunca hiç
+        // artmıyor, decay hiç işlemiyordu.)
+        if self.son_katman.is_none_or(|son| katman >= son) {
             self.iterations += 1;
         }
+        self.son_katman = Some(katman);
+        let lr =
+            self.learning_rate / (1.0 + self.decay * self.iterations.saturating_sub(1) as Float);
         let Some(momentum) = self.momentum else {
             weights.scaled_add(-lr, grad_weights);
             biases.scaled_add(-lr, grad_biases);
@@ -458,6 +475,7 @@ impl Optimizer for SGD {
     }
 
     fn reset(&mut self) {
+        self.son_katman = None;
         self.durum.clear();
     }
 }
@@ -978,6 +996,26 @@ mod tests {
             assert_eq!((&w2, &b2), (&wd, &bd), "{ad}: update durum biriktirdi");
             assert!(opt.kayit().unwrap().katmanlar.is_empty());
         }
+    }
+
+    /// Decay sayacı ilk katman dondurulmuş olsa da adım başına bir artar.
+    #[test]
+    fn sgd_decay_sayaci_katmandan_bagimsiz() {
+        let mut sgd = SGD::new(1.0, None, false).with_decay(1.0);
+        // Her adımda yalnızca katman 2 ve 1 güncellenir (katman 0 donuk)
+        let mut w = arr2(&[[0.0]]);
+        let mut adimlar = Vec::new();
+        for _ in 0..3 {
+            let once = w[[0, 0]];
+            adim(&mut sgd, 2, &mut arr2(&[[0.0]]), 1.0);
+            adim(&mut sgd, 1, &mut w, 1.0);
+            adimlar.push(once - w[[0, 0]]);
+        }
+        // lr / (1 + t): 1, 1/2, 1/3
+        for (a, b) in adimlar.iter().zip([1.0, 0.5, 1.0 / 3.0]) {
+            assert!((a - b).abs() < 1e-6, "{adimlar:?}");
+        }
+        assert_eq!(sgd.kayit().unwrap().iterations, 3);
     }
 
     #[test]

@@ -134,7 +134,8 @@ impl TurkWasmRunner {
             output_dim,
         };
 
-        serde_wasm_bindgen::to_value(&sonuc)
+        sonuc
+            .serialize(&serde_wasm_bindgen::Serializer::json_compatible())
             .map_err(|e| JsValue::from_str(&format!("JSON serileştirme hatası: {e}")))
     }
 
@@ -453,7 +454,9 @@ impl AlperBeyin {
             sample_count: n,
             final_accuracy,
         };
-        serde_wasm_bindgen::to_value(&sonuc).map_err(|e| JsValue::from_str(&format!("JSON: {e}")))
+        sonuc
+            .serialize(&serde_wasm_bindgen::Serializer::json_compatible())
+            .map_err(|e| JsValue::from_str(&format!("JSON: {e}")))
     }
 
     /// Eğitilmiş ALPER ağırlıklarını kompakt JSON olarak döndürür (localStorage önbellek).

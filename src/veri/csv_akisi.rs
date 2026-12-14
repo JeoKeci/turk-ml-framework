@@ -723,13 +723,13 @@ fn satirlari_oku(
 
 /// Dosyadan tek satır okur (newline hariç).
 /// İlk satırdan sütun ayırıcıyı seçer: virgül (varsayılan), noktalı virgül
-/// ya da sekme. Ondalık virgüllü satırlarda (`1,5;2,5;0`) her sayıda en fazla
-/// bir virgül bulunur; bu yüzden virgül sayısı noktalı virgül sayısını en çok
-/// bir geçiyorsa noktalı virgül seçilir.
+/// ya da sekme. Ondalık virgüllü satırlarda (`1,5;2,5;0`, `1,5\t2,5`) her
+/// sayıda en fazla bir virgül bulunur; bu yüzden virgül sayısı sekme / noktalı
+/// virgül sayısını en çok bir geçiyorsa o ayırıcı seçilir.
 fn ayirici_bul(satir: &str) -> char {
     let say = |c: char| satir.matches(c).count();
     let (virgul, noktali, sekme) = (say(','), say(';'), say('\t'));
-    if sekme > 0 && sekme >= virgul && sekme >= noktali {
+    if sekme > 0 && virgul <= sekme + 1 && sekme >= noktali {
         '\t'
     } else if noktali > 0 && virgul <= noktali + 1 {
         ';'
@@ -853,6 +853,13 @@ mod tests {
 
         let (_d2, sekmeli) = gecici_csv("a\tb\ty\n1\t2\t0\n");
         assert_eq!(csv_semasi_oku(&sekmeli, None).unwrap().ayirici, '\t');
+
+        // Başlıksız, her hücresi ondalık virgüllü sekmeli dosya
+        let (_d3, tsv) = gecici_csv("1,5\t2,5\n3,5\t4,5\n");
+        let sema = csv_semasi_oku(&tsv, None).unwrap();
+        assert_eq!(sema.ayirici, '\t');
+        let (x, y) = satirlari_oku(&sema, &[0]).unwrap();
+        assert_eq!((x[[0, 0]], y[[0, 0]]), (1.5, 2.5));
     }
 
     #[test]

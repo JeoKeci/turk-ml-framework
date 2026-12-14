@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Aktivasyon testleri: dokuz aktivasyonun ileri değerleri Python `math` referanslarıyla,
+  `geri_yay` sayısal türevle karşılaştırılır; ±1000 girdide NaN/sonsuz üretilmediği doğrulanır
+- Embedding için sayısal gradyan kontrolü; token indeksinin gradyanı açıkça sıfırdır
+
 - `tohum(42)` — ağırlık başlatma, veri karıştırma ve dropout'u tekrarlanabilir yapar
   (`turk::rastgele::tohum_ayarla`); `examples/xor.turk` artık her çalıştırmada aynı sonucu verir
 - `onnx_ice_aktar("model.onnx.json")` — ONNX JSON dosyasından modeli DSL içinde geri yükler

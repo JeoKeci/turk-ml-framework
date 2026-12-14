@@ -181,4 +181,124 @@ mod tests {
         assert!(tanh_output[[0, 0]] > 0.0);
         assert!(tanh_output[[0, 1]] < 0.0);
     }
+
+    fn yakin(ad: &str, a: Float, b: Float) {
+        // f32 derlemesinde de geçecek göreli tolerans
+        let tol = if std::mem::size_of::<Float>() == 4 {
+            1e-5
+        } else {
+            1e-12
+        };
+        assert!(
+            (a - b).abs() <= tol * b.abs().max(1.0),
+            "{ad}: {a} ≠ referans {b}"
+        );
+    }
+
+    /// İleri değerler, Python `math` ile hesaplanmış referanslarla karşılaştırılır.
+    #[test]
+    fn referans_degerler() {
+        let tek = |a: Activation, x: f64| a.forward(&arr2(&[[x as Float]]))[[0, 0]];
+        let r = |v: f64| v as Float;
+        yakin("relu(-2)", tek(Activation::Relu, -2.0), 0.0);
+        yakin("relu(3)", tek(Activation::Relu, 3.0), 3.0);
+        yakin("leaky(-2)", tek(Activation::LeakyRelu(0.1), -2.0), r(-0.2));
+        yakin(
+            "sigmoid(1)",
+            tek(Activation::Sigmoid, 1.0),
+            r(0.7310585786300049),
+        );
+        yakin(
+            "tanh(0.5)",
+            tek(Activation::Tanh, 0.5),
+            r(0.46211715726000974),
+        );
+        yakin(
+            "swish(1)",
+            tek(Activation::Swish, 1.0),
+            r(0.7310585786300049),
+        );
+        yakin(
+            "swish(-2)",
+            tek(Activation::Swish, -2.0),
+            r(-0.2384058440442351),
+        );
+        yakin(
+            "elu(-1)",
+            tek(Activation::Elu(1.0), -1.0),
+            r(-0.6321205588285577),
+        );
+        yakin(
+            "selu(-1)",
+            tek(Activation::Selu, -1.0),
+            r(-1.1113307378125625),
+        );
+        yakin("selu(1)", tek(Activation::Selu, 1.0), r(1.0507009873554805));
+        yakin("linear(-7)", tek(Activation::Linear, -7.0), -7.0);
+        let s = Activation::Softmax.forward(&arr2(&[[1.0, 2.0, 3.0]]));
+        for (j, beklenen) in [0.09003057317038045, 0.24472847105479764, 0.6652409557748219]
+            .into_iter()
+            .enumerate()
+        {
+            yakin(&format!("softmax[{j}]"), s[[0, j]], r(beklenen));
+        }
+    }
+
+    fn hepsi() -> Vec<Activation> {
+        vec![
+            Activation::Relu,
+            Activation::LeakyRelu(0.1),
+            Activation::Sigmoid,
+            Activation::Tanh,
+            Activation::Softmax,
+            Activation::Linear,
+            Activation::Elu(1.0),
+            Activation::Selu,
+            Activation::Swish,
+        ]
+    }
+
+    /// Çok büyük/küçük girdilerde taşma NaN ya da sonsuz üretmez; softmax
+    /// satırları 1'e toplanır.
+    #[test]
+    fn asiri_girdilerde_sonlu() {
+        let x = arr2(&[[-1000.0, -50.0, 0.0, 50.0, 700.0]]);
+        let g = Array2::ones(x.dim());
+        for a in hepsi() {
+            let y = a.forward(&x);
+            let d = a.geri_yay(&x, &g.view());
+            assert!(
+                y.iter().chain(d.iter()).all(|v| v.is_finite()),
+                "{a}: ileri {y:?}, geri {d:?}"
+            );
+        }
+        let s = Activation::Softmax.forward(&x);
+        yakin("softmax toplamı", s.sum(), 1.0);
+    }
+
+    /// `geri_yay`, merkezi farkla hesaplanan türevle karşılaştırılır
+    /// (kırılma noktası 0 dışındaki noktalarda).
+    #[cfg(not(feature = "f32"))]
+    #[test]
+    fn turevler_sayisal_turevle_uyusur() {
+        let x = arr2(&[[-2.3, -0.7, 0.4, 1.9]]);
+        let r = arr2(&[[0.3, -1.1, 0.8, 0.5]]);
+        let eps = 1e-6;
+        for a in hepsi() {
+            let analitik = a.geri_yay(&x, &r.view());
+            for j in 0..x.ncols() {
+                let mut xp = x.clone();
+                xp[[0, j]] += eps;
+                let ust = (a.forward(&xp) * &r).sum();
+                xp[[0, j]] -= 2.0 * eps;
+                let alt = (a.forward(&xp) * &r).sum();
+                let sayisal = (ust - alt) / (2.0 * eps);
+                assert!(
+                    (analitik[[0, j]] - sayisal).abs() < 1e-6,
+                    "{a}[{j}]: analitik {} ≠ sayısal {sayisal}",
+                    analitik[[0, j]]
+                );
+            }
+        }
+    }
 }

@@ -224,3 +224,37 @@ fn kayip_gradyanlari() {
         tek,
     );
 }
+
+/// Embedding: token indeksleri türevlenemez, girdi gradyanı açıkça sıfırdır;
+/// tablo gradyanı sayısal türevle karşılaştırılır (tekrarlanan token dahil).
+#[test]
+fn embedding_gradyani() {
+    let mut k = Embedding::new(6, 3, 4).unwrap();
+    let x = arr2(&[[0.0, 2.0, 2.0, 5.0], [1.0, 0.0, 4.0, 2.0]]);
+    let cikti = k.forward(&x.view()).unwrap();
+    let r = rastgele(cikti.nrows(), cikti.ncols(), 21);
+    let (gx, gw, _) = k.backward(&x.view(), &r.view()).unwrap();
+    assert!(gx.iter().all(|&v| v == 0.0), "indeks gradyanı sıfır olmalı");
+
+    let f = |kk: &mut Embedding| (kk.forward(&x.view()).unwrap() * &r).sum();
+    for satir in 0..6 {
+        for sutun in 0..3 {
+            let oynat = |d: Float| {
+                let mut kk = k.clone();
+                let mut dw = Array2::zeros((6, 3));
+                dw[[satir, sutun]] = d;
+                kk.update(&dw.view(), &Array2::zeros((0, 0)).view(), 1.0)
+                    .unwrap();
+                f(&mut kk)
+            };
+            let sayisal = (oynat(-EPS) - oynat(EPS)) / (2.0 * EPS);
+            yakin(
+                &format!("Embedding dW[{satir},{sutun}]"),
+                gw[[satir, sutun]],
+                sayisal,
+            );
+        }
+    }
+    // Hiç görülmeyen token (3) gradyan almaz
+    assert!(gw.row(3).iter().all(|&v| v == 0.0));
+}

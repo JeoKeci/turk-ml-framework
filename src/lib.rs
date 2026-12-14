@@ -101,7 +101,7 @@ pub use dtype::Float;
 pub use error::{Result, TurkError};
 pub use initializers::{GlorotNormal, GlorotUniform, HeNormal, HeUniform, Initializer};
 pub use katman_kayit::{Katman, KatmanKayit, KatmanYukleVerisi};
-pub use layer::{BatchNormalization, Dense, Dropout, Embedding, Layer};
+pub use layer::{BatchNormalization, Dense, Dropout, Embedding, Layer, PReLU};
 pub use loss::{CrossEntropy, Loss, MAE, MSE};
 pub use metrics::{Accuracy, Metric, Precision, Recall, F1};
 pub use model::{EarlyStopping, EpochCallback, History, Sequential};

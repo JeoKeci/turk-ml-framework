@@ -258,6 +258,7 @@ hem çalıştırma sırasında açıklayıcı bir hatayla durur.
 |-----------------------|--------------|-------|
 | `yogun` (`dense`) | girdi, çıktı, aktivasyon | `yogun(784, 128, "relu")` |
 | `dropout` | oran | `dropout(0.3)` |
+| `prelu` | özellik sayısı, [başlangıç α = 0.25] | `prelu(8)` — negatif eğimi özellik başına öğrenilen ReLU |
 | `batch_norm` (`batchnorm`) | özellik sayısı [, epsilon, momentum] | `batch_norm(128)` |
 | `conv2d` (`evrim`) | yükseklik, genişlik, kanal, filtre, çekirdek [, aktivasyon] | `conv2d(28, 28, 1, 8, 3, relu)` |
 | `maxpool` (`havuz`) | yükseklik, genişlik, kanal, havuz boyutu | `maxpool(26, 26, 8, 2)` |
@@ -322,7 +323,8 @@ Tam örnekler: [`examples/duygu_analizi.turk`](../examples/duygu_analizi.turk) (
 
 ## Aktivasyonlar
 
-`relu`, `leakyrelu`, `sigmoid`, `tanh`, `softmax`, `linear`, `elu`, `selu`, `swish`
+`relu`, `leakyrelu`, `sigmoid`, `tanh`, `softmax`, `linear`, `elu`, `selu`, `swish` (`silu`),
+`gelu` (tam tanım, erf ile), `mish`. Öğrenilebilir eğimli ReLU için `prelu(n)` katmanı kullanılır.
 
 ## Optimizer'lar
 

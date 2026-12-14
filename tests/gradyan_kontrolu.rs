@@ -93,6 +93,8 @@ fn katman_gradyanlari() {
         ("swish", Activation::Swish),
         ("selu", Activation::Selu),
         ("leakyrelu", Activation::LeakyRelu(0.1)),
+        ("gelu", Activation::Gelu),
+        ("mish", Activation::Mish),
     ] {
         katman_kontrol(&format!("Dense {ad}"), Box::new(yogun(5, 4, a)), 5, 3);
     }
@@ -133,6 +135,7 @@ fn katman_gradyanlari() {
         2,
     );
     katman_kontrol("BatchNorm", Box::new(BatchNormalization::new(4)), 4, 5);
+    katman_kontrol("PReLU", Box::new(PReLU::alfa_ile(6, 0.3).unwrap()), 6, 4);
 }
 
 /// Dense + kayıp: dL/dW sayısal türevle karşılaştırılır.

@@ -120,3 +120,39 @@ fn kl_yumusak_etiketleri_ogrenir() {
     let t = m.predict(&x.view()).unwrap();
     assert!((t - &y).iter().all(|d| d.abs() < 0.03));
 }
+
+/// PReLU katmanı: XOR çözülür, α öğrenilir ve kaydet/yükle ile korunur.
+#[test]
+fn prelu_xor_cozer_ve_kaydedilir() {
+    rastgele::tohum_ayarla(Some(3));
+    let mut m = Sequential::new();
+    m.add(yogun(2, 8, Activation::Linear));
+    m.add(PReLU::new(8).unwrap());
+    m.add(yogun(8, 1, Activation::Sigmoid));
+    m.compile_with_loss(
+        Box::new(Adam::new(0.05, 0.9, 0.999, 1e-8)),
+        Box::new(loss::BinaryCrossentropy),
+    );
+    let (x, y) = xor();
+    m.fit(&x.view(), &y.view(), 1500, 4, None).unwrap();
+    rastgele::tohum_ayarla(None);
+    let alfa = m.layers[1].weights_as_vec();
+    assert!(
+        alfa.iter().any(|&a| (a - 0.25).abs() > 1e-3),
+        "α öğrenilmeli: {alfa:?}"
+    );
+    let t = m.predict(&x.view()).unwrap();
+    for i in 0..4 {
+        assert_eq!(
+            (t[[i, 0]] > 0.5) as i32 as Float,
+            y[[i, 0]],
+            "{:?}",
+            t.column(0)
+        );
+    }
+    let mut geri = Sequential::new();
+    geri.load_from_json_str(&m.to_json_string().unwrap())
+        .unwrap();
+    assert_eq!(geri.layers[1].weights_as_vec(), alfa);
+    assert_eq!(geri.predict(&x.view()).unwrap(), t);
+}

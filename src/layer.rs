@@ -1050,6 +1050,165 @@ impl Layer for Embedding {
     }
 }
 
+/// PReLU (He vd. 2015): `x > 0 ? x : α_j·x`; α özellik başına öğrenilir.
+///
+/// Ağırlık olarak α (1×n) tutulur; bias yoktur. Başlangıç α = 0.25 (makale
+/// ve PyTorch varsayılanı).
+#[derive(Debug, Clone)]
+pub struct PReLU {
+    alfa: Array2<Float>,
+    trainable: bool,
+}
+
+impl PReLU {
+    pub fn new(ozellik: usize) -> Result<Self> {
+        Self::alfa_ile(ozellik, 0.25)
+    }
+
+    pub fn alfa_ile(ozellik: usize, alfa: Float) -> Result<Self> {
+        if ozellik == 0 {
+            return Err(TurkError::LayerError(
+                "PReLU: özellik sayısı sıfır olamaz".into(),
+            ));
+        }
+        Ok(Self {
+            alfa: Array2::from_elem((1, ozellik), alfa),
+            trainable: true,
+        })
+    }
+
+    fn boyut_kontrol(&self, input: &ArrayView2<Float>) -> Result<()> {
+        if input.ncols() != self.alfa.ncols() {
+            return Err(TurkError::ShapeMismatch(format!(
+                "PReLU: {} özellik bekleniyordu, {} geldi",
+                self.alfa.ncols(),
+                input.ncols()
+            )));
+        }
+        Ok(())
+    }
+}
+
+impl Layer for PReLU {
+    fn forward(&mut self, input: &ArrayView2<Float>) -> Result<Array2<Float>> {
+        self.boyut_kontrol(input)?;
+        let mut out = input.to_owned();
+        for mut satir in out.rows_mut() {
+            satir.zip_mut_with(&self.alfa.row(0), |x, &a| {
+                if *x <= 0.0 {
+                    *x *= a
+                }
+            });
+        }
+        Ok(out)
+    }
+
+    fn backward(
+        &self,
+        input: &ArrayView2<Float>,
+        grad_output: &ArrayView2<Float>,
+    ) -> Result<(Array2<Float>, Array2<Float>, Array2<Float>)> {
+        self.boyut_kontrol(input)?;
+        if grad_output.dim() != input.dim() {
+            return Err(TurkError::ShapeMismatch(
+                "PReLU backward: gradyan ve girdi boyutu farklı".into(),
+            ));
+        }
+        let mut grad_input = grad_output.to_owned();
+        let mut grad_alfa = Array2::zeros(self.alfa.dim());
+        for ((mut gi, x), g) in grad_input
+            .rows_mut()
+            .into_iter()
+            .zip(input.rows())
+            .zip(grad_output.rows())
+        {
+            for j in 0..x.len() {
+                if x[j] <= 0.0 {
+                    gi[j] *= self.alfa[[0, j]];
+                    grad_alfa[[0, j]] += g[j] * x[j];
+                }
+            }
+        }
+        Ok((grad_input, grad_alfa, Array2::zeros((0, 0))))
+    }
+
+    fn update(
+        &mut self,
+        grad_weights: &ArrayView2<Float>,
+        _grad_biases: &ArrayView2<Float>,
+        learning_rate: Float,
+    ) -> Result<()> {
+        if !self.trainable {
+            return Ok(());
+        }
+        if grad_weights.dim() != self.alfa.dim() {
+            return Err(TurkError::ShapeMismatch(
+                "PReLU update: α gradyanı boyutu uyuşmuyor".into(),
+            ));
+        }
+        self.alfa.scaled_add(-learning_rate, grad_weights);
+        Ok(())
+    }
+
+    fn get_weights(&self) -> Result<Array2<Float>> {
+        Ok(self.alfa.clone())
+    }
+    fn get_biases(&self) -> Result<Array2<Float>> {
+        Ok(Array2::zeros((0, 0)))
+    }
+    fn set_weights(&mut self, w: &ArrayView2<Float>) -> Result<()> {
+        if w.dim() != self.alfa.dim() {
+            return Err(TurkError::ShapeMismatch(format!(
+                "PReLU set_weights: {:?} bekleniyordu, {:?} geldi",
+                self.alfa.dim(),
+                w.dim()
+            )));
+        }
+        self.alfa = w.to_owned();
+        Ok(())
+    }
+    fn set_biases(&mut self, _: &ArrayView2<Float>) -> Result<()> {
+        Ok(())
+    }
+    fn activation_type(&self) -> Activation {
+        Activation::Linear
+    }
+    fn layer_type(&self) -> &'static str {
+        "PReLU"
+    }
+    fn input_size(&self) -> usize {
+        self.alfa.ncols()
+    }
+    fn output_size(&self) -> usize {
+        self.alfa.ncols()
+    }
+    fn param_count(&self) -> usize {
+        self.alfa.len()
+    }
+    fn set_trainable(&mut self, t: bool) {
+        self.trainable = t;
+    }
+    fn is_trainable(&self) -> bool {
+        self.trainable
+    }
+    fn clone_box(&self) -> Box<dyn Layer> {
+        Box::new(self.clone())
+    }
+    fn reset(&mut self) {}
+    fn weights_as_vec(&self) -> Vec<Float> {
+        self.alfa.iter().copied().collect()
+    }
+    fn biases_as_vec(&self) -> Vec<Float> {
+        vec![]
+    }
+    fn dropout_rate(&self) -> Option<Float> {
+        None
+    }
+    fn use_batch_norm(&self) -> Option<bool> {
+        None
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

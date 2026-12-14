@@ -246,7 +246,8 @@ impl KatmanKayit {
                     uret_dikkat,
                     "SelfAttention",
                     yukle_dikkat,
-                );
+                )
+                .kaydet("prelu", uret_prelu, "PReLU", yukle_prelu);
             k
         })
     }
@@ -400,6 +401,40 @@ fn yukle_dropout(veri: &KatmanYukleVerisi) -> Result<Box<dyn Layer>> {
         TurkError::deserialization_error("Dropout katmanı için oran belirtilmemiş")
     })?;
     Ok(Box::new(Dropout::new(oran)))
+}
+
+// ─── PReLU üreteci / yükleyicisi ────────────────────────────────────────────
+
+/// `prelu(özellik)` veya `prelu(özellik, alfa)`.
+fn uret_prelu(params: &str) -> Result<Box<dyn Layer>> {
+    parametre_kontrol("prelu", params, &[], 2)?;
+    let parts: Vec<&str> = params.split(',').map(str::trim).collect();
+    let n = parts[0].parse::<usize>().map_err(|_| {
+        TurkError::SyntaxError(format!(
+            "prelu: özellik sayısı tamsayı olmalıdır: '{}'",
+            parts[0]
+        ))
+    })?;
+    let alfa = match parts.get(1) {
+        Some(a) => a
+            .parse::<Float>()
+            .map_err(|_| TurkError::SyntaxError(format!("prelu: alfa sayı olmalıdır: '{a}'")))?,
+        None => 0.25,
+    };
+    Ok(Box::new(crate::layer::PReLU::alfa_ile(n, alfa)?))
+}
+
+fn yukle_prelu(veri: &KatmanYukleVerisi) -> Result<Box<dyn Layer>> {
+    let n = veri.girdi_boyutu;
+    let mut k = crate::layer::PReLU::new(n)?;
+    let w = ndarray::Array2::from_shape_vec((1, n), veri.agirliklar.clone()).map_err(|_| {
+        TurkError::deserialization_error(&format!(
+            "PReLU: {n} alfa bekleniyordu, {} kayıtlı",
+            veri.agirliklar.len()
+        ))
+    })?;
+    k.set_weights(&w.view())?;
+    Ok(Box::new(k))
 }
 
 // ─── BatchNormalization üreteci / yükleyicisi ───────────────────────────────

@@ -993,7 +993,7 @@ impl Sequential {
         self.son_gradyan_normu = Some(norm);
         if !norm.is_finite() {
             return Err(TurkError::RuntimeError(format!(
-                "Gradyan normu {norm} oldu (NaN/sonsuz). Öğrenme oranını düşürün, \
+                "Eğitim ıraksadı: gradyan normu {norm} oldu. Öğrenme oranını düşürün, \
                  girdileri ölçekleyin ya da gradyan kırpma kullanın (egit(..., kirp=1.0))."
             )));
         }

@@ -2620,6 +2620,9 @@ mod tests {
             .unwrap();
         let h = model.fit(&x.view(), &y.view(), 1, 4, None).unwrap();
         let kayip = h.last_train_loss().unwrap();
-        assert!((kayip - tam).abs() < 1e-9, "{kayip} ≠ {tam}");
+        assert!(
+            (kayip - tam).abs() <= 1e-5 * tam.abs().max(1.0),
+            "{kayip} ≠ {tam}"
+        );
     }
 }

@@ -492,6 +492,190 @@ impl Loss for SparseCategoricalCrossentropy {
     }
 }
 
+fn ayni_boyut(ad: &str, y_true: &ArrayView2<Float>, y_pred: &ArrayView2<Float>) -> Result<()> {
+    if y_true.dim() != y_pred.dim() {
+        return Err(TurkError::DimensionMismatch(format!(
+            "{ad}: hedef {:?} ile tahmin {:?} boyutları aynı olmalı",
+            y_true.dim(),
+            y_pred.dim()
+        )));
+    }
+    if y_true.is_empty() {
+        return Err(TurkError::DataError(format!("{ad}: boş batch")));
+    }
+    Ok(())
+}
+
+/// KL ıraksaması: `Σ_j t·ln(t/p)`, satırlar (örnekler) üzerinden ortalama
+/// (Keras `KLDivergence`, PyTorch `reduction="batchmean"`). Hem hedef hem
+/// tahmin olasılık dağılımı olmalı (ör. softmax çıkışı).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct KLDivergence;
+
+const KL_EPS: Float = 1e-7;
+
+impl Loss for KLDivergence {
+    fn loss(&self, y_true: &ArrayView2<Float>, y_pred: &ArrayView2<Float>) -> Result<Float> {
+        ayni_boyut("KL ıraksaması", y_true, y_pred)?;
+        let mut toplam = 0.0;
+        ndarray::Zip::from(y_true).and(y_pred).for_each(|&t, &p| {
+            if t > 0.0 {
+                toplam += t * (t / p.clamp(KL_EPS, 1.0)).ln();
+            } else if p.is_nan() {
+                toplam = Float::NAN;
+            }
+        });
+        Ok(toplam / y_true.nrows() as Float)
+    }
+
+    fn gradient(
+        &self,
+        y_true: &ArrayView2<Float>,
+        y_pred: &ArrayView2<Float>,
+    ) -> Result<Array2<Float>> {
+        ayni_boyut("KL ıraksaması", y_true, y_pred)?;
+        let n = y_true.nrows() as Float;
+        Ok(ndarray::Zip::from(y_true)
+            .and(y_pred)
+            .map_collect(|&t, &p| -t / p.clamp(KL_EPS, 1.0) / n))
+    }
+
+    fn name(&self) -> &'static str {
+        "kl_divergence"
+    }
+
+    fn clone_box(&self) -> Box<dyn Loss> {
+        Box::new(KLDivergence)
+    }
+}
+
+/// Hinge kaybı: `ortalama(max(0, 1 − t·p))` (Keras `Hinge`). Etiketler −1/1;
+/// 0/1 etiketler −1/1'e çevrilir. Tahmin doğrusal (linear/tanh) olmalı.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Hinge;
+
+fn hinge_etiket(t: Float) -> Float {
+    if t > 0.0 {
+        1.0
+    } else {
+        -1.0
+    }
+}
+
+impl Loss for Hinge {
+    fn loss(&self, y_true: &ArrayView2<Float>, y_pred: &ArrayView2<Float>) -> Result<Float> {
+        ayni_boyut("Hinge", y_true, y_pred)?;
+        let toplam: Float = ndarray::Zip::from(y_true)
+            .and(y_pred)
+            .map_collect(|&t, &p| (1.0 - hinge_etiket(t) * p).max(0.0))
+            .sum();
+        Ok(toplam / y_true.len() as Float)
+    }
+
+    /// `1 − t·p = 0` noktasında türev yoktur; alt türev olarak 0 seçilir.
+    fn gradient(
+        &self,
+        y_true: &ArrayView2<Float>,
+        y_pred: &ArrayView2<Float>,
+    ) -> Result<Array2<Float>> {
+        ayni_boyut("Hinge", y_true, y_pred)?;
+        let n = y_true.len() as Float;
+        Ok(ndarray::Zip::from(y_true)
+            .and(y_pred)
+            .map_collect(|&t, &p| {
+                let t = hinge_etiket(t);
+                if 1.0 - t * p > 0.0 {
+                    -t / n
+                } else {
+                    0.0
+                }
+            }))
+    }
+
+    fn name(&self) -> &'static str {
+        "hinge"
+    }
+
+    fn clone_box(&self) -> Box<dyn Loss> {
+        Box::new(Hinge)
+    }
+}
+
+/// İkili odak kaybı (Lin vd. 2017):
+/// `−[α·t·(1−p)^γ·ln p + (1−α)·(1−t)·p^γ·ln(1−p)]`, bütün öğeler üzerinden
+/// ortalama. `alfa = None` sınıf dengelemesi yapmaz (Keras
+/// `BinaryFocalCrossentropy` varsayılanı); γ = 0 ve dengelemesizken ikili
+/// çapraz entropiye eşittir.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct FocalLoss {
+    pub gamma: Float,
+    pub alfa: Option<Float>,
+}
+
+impl Default for FocalLoss {
+    fn default() -> Self {
+        Self {
+            gamma: 2.0,
+            alfa: None,
+        }
+    }
+}
+
+impl FocalLoss {
+    fn agirliklar(&self) -> (Float, Float) {
+        match self.alfa {
+            Some(a) => (a, 1.0 - a),
+            None => (1.0, 1.0),
+        }
+    }
+}
+
+impl Loss for FocalLoss {
+    fn loss(&self, y_true: &ArrayView2<Float>, y_pred: &ArrayView2<Float>) -> Result<Float> {
+        ayni_boyut("Odak kaybı", y_true, y_pred)?;
+        let (a1, a0) = self.agirliklar();
+        let g = self.gamma;
+        let eps = 1e-7;
+        let toplam: Float = ndarray::Zip::from(y_true)
+            .and(y_pred)
+            .map_collect(|&t, &p| {
+                let p = p.clamp(eps, 1.0 - eps);
+                -(a1 * t * (1.0 - p).powf(g) * p.ln() + a0 * (1.0 - t) * p.powf(g) * (1.0 - p).ln())
+            })
+            .sum();
+        Ok(toplam / y_true.len() as Float)
+    }
+
+    fn gradient(
+        &self,
+        y_true: &ArrayView2<Float>,
+        y_pred: &ArrayView2<Float>,
+    ) -> Result<Array2<Float>> {
+        ayni_boyut("Odak kaybı", y_true, y_pred)?;
+        let (a1, a0) = self.agirliklar();
+        let g = self.gamma;
+        let eps = 1e-7;
+        let n = y_true.len() as Float;
+        Ok(ndarray::Zip::from(y_true)
+            .and(y_pred)
+            .map_collect(|&t, &p| {
+                let p = p.clamp(eps, 1.0 - eps);
+                // d/dp [−(1−p)^γ ln p] ve d/dp [−p^γ ln(1−p)]
+                let d1 = g * (1.0 - p).powf(g - 1.0) * p.ln() - (1.0 - p).powf(g) / p;
+                let d0 = -g * p.powf(g - 1.0) * (1.0 - p).ln() + p.powf(g) / (1.0 - p);
+                (a1 * t * d1 + a0 * (1.0 - t) * d0) / n
+            }))
+    }
+
+    fn name(&self) -> &'static str {
+        "focal"
+    }
+
+    fn clone_box(&self) -> Box<dyn Loss> {
+        Box::new(self.clone())
+    }
+}
+
 /// Kayıp fonksiyonu oluştur
 pub fn create_loss(loss: &str) -> Result<Box<dyn Loss>> {
     match loss.to_lowercase().as_str() {
@@ -509,6 +693,9 @@ pub fn create_loss(loss: &str) -> Result<Box<dyn Loss>> {
         "sparse_categorical_crossentropy"
         | "sparsecategoricalcrossentropy"
         | "seyrek_capraz_entropi" => Ok(Box::new(SparseCategoricalCrossentropy)),
+        "kl_divergence" | "kl" | "kl_iraksamasi" => Ok(Box::new(KLDivergence)),
+        "hinge" | "mentese" => Ok(Box::new(Hinge)),
+        "focal" | "odak" | "odak_kaybi" => Ok(Box::new(FocalLoss::default())),
         _ => Err(TurkError::LossError(format!(
             "Geçersiz kayıp fonksiyonu: {}",
             loss
@@ -579,5 +766,68 @@ mod tests {
 
         let loss = huber.loss(&targets.view(), &predictions.view()).unwrap();
         assert!(loss > 0.0);
+    }
+
+    fn yakin(a: Float, b: f64) {
+        let tol = if std::mem::size_of::<Float>() == 4 {
+            1e-5
+        } else {
+            1e-12
+        };
+        assert!((a - b as Float).abs() < tol, "{a} ≠ referans {b}");
+    }
+
+    /// Referanslar Python'da formülden ayrıca hesaplandı.
+    #[test]
+    fn kl_hinge_focal_referans() {
+        let t = ndarray::arr2(&[[0.2, 0.3, 0.5], [0.0, 1.0, 0.0]]);
+        let p = ndarray::arr2(&[[0.1, 0.6, 0.3], [0.25, 0.5, 0.25]]);
+        yakin(
+            KLDivergence.loss(&t.view(), &p.view()).unwrap(),
+            0.43962263719347305,
+        );
+        // Aynı dağılımda KL sıfırdır
+        yakin(KLDivergence.loss(&p.view(), &p.view()).unwrap(), 0.0);
+
+        let t = ndarray::arr2(&[[1.0], [0.0], [1.0], [0.0]]);
+        let p = ndarray::arr2(&[[0.3], [-2.0], [1.5], [0.4]]);
+        yakin(
+            Hinge.loss(&t.view(), &p.view()).unwrap(),
+            0.5249999999999999,
+        );
+
+        let p = ndarray::arr2(&[[0.9], [0.2], [0.3], [0.6]]);
+        let dengeli = FocalLoss {
+            gamma: 2.0,
+            alfa: Some(0.25),
+        };
+        yakin(
+            dengeli.loss(&t.view(), &p.view()).unwrap(),
+            0.10046071849112996,
+        );
+        yakin(
+            FocalLoss::default().loss(&t.view(), &p.view()).unwrap(),
+            0.23244767120088775,
+        );
+        // γ = 0, dengelemesiz → ikili çapraz entropi
+        let bce = BinaryCrossentropy.loss(&t.view(), &p.view()).unwrap();
+        let f0 = FocalLoss {
+            gamma: 0.0,
+            alfa: None,
+        };
+        yakin(f0.loss(&t.view(), &p.view()).unwrap(), bce as f64);
+    }
+
+    #[test]
+    fn yeni_kayiplar_boyut_ve_bos_batch_hatasi() {
+        let a = ndarray::Array2::<Float>::zeros((2, 3));
+        let b = ndarray::Array2::<Float>::zeros((2, 2));
+        let bos = ndarray::Array2::<Float>::zeros((0, 3));
+        for k in ["kl", "hinge", "odak"] {
+            let k = create_loss(k).unwrap();
+            assert!(k.loss(&a.view(), &b.view()).is_err());
+            assert!(k.gradient(&a.view(), &b.view()).is_err());
+            assert!(k.loss(&bos.view(), &bos.view()).is_err());
+        }
     }
 }

@@ -223,6 +223,15 @@ fn kayip_gradyanlari() {
         "huber",
         tek,
     );
+    let dagilim = arr2(&[
+        [0.2, 0.3, 0.5],
+        [0.0, 1.0, 0.0],
+        [0.6, 0.1, 0.3],
+        [0.1, 0.1, 0.8],
+    ]);
+    kayip_kontrol("softmax + kl", Activation::Softmax, "kl", dagilim);
+    kayip_kontrol("linear + hinge", Activation::Linear, "hinge", coklu.clone());
+    kayip_kontrol("sigmoid + odak", Activation::Sigmoid, "odak", coklu);
 }
 
 /// Embedding: token indeksleri türevlenemez, girdi gradyanı açıkça sıfırdır;

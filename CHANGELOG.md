@@ -47,6 +47,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   adı (`use turk::...`) ve `turk` komutu değişmedi
 - **PyPI wheel'i** — `pip install turk-ml`, Rust gerektirmeden `turk` aracını kurar (maturin);
   sürüm iş akışı crates.io ve PyPI'ya (Trusted Publishing) yayınlar, CI yayın provası yapar
+- **Sistem otomasyonu ayrı crate'e taşındı** — `asistan`, `otomasyon`, `ses` modülleri ve
+  `turk_sistem` uygulaması artık `crates/turk-sistem` (çalıştırma: `cargo run -p turk-sistem`).
+  `turk-ml` çekirdeği sysinfo / tokio / reqwest / cpal / windows-sys bağımlılıklarından kurtuldu;
+  `turk_sistem` ve `turk_ses` özellikleri kaldırıldı
 - `turk run` / `turk check`, Model Zoo ve WASM playground aynı betik yorumlayıcısını kullanır;
   sözdizimi hataları (kapanmayan blok dahil) çalıştırmadan önce bulunur
 

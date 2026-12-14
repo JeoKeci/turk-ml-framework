@@ -96,6 +96,7 @@ impl Kulak {
     }
 }
 
+#[allow(clippy::too_many_arguments)] // cpal akış döngüsü: kanal + durum bayrakları
 fn kulak_dongusu(
     device: cpal::Device,
     config: cpal::StreamConfig,

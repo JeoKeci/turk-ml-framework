@@ -68,7 +68,7 @@ Bu vizyon doğrultusunda, TÜRK projesi yalnızca bir dil veya kütüphane deği
 | Türkçe DSL (`TurkDil`) | `model_olustur`, `katman_ekle`, `egit`, `tahmin` — `.turk` dosyaları |
 | WASM / Playground | Tarayıcıda canlı eğitim ve tahmin (`--features wasm`) |
 | ALPER Kokpit | TF-IDF (uni+bigram) → MLP niyet beyni; harici LLM yok |
-| `turk_gui` / `turk_sistem` | egui masaüstü panel; isteğe bağlı sistem otomasyonu |
+| `turk_gui` · `crates/turk-sistem` | egui masaüstü panel; Göktürk Kokpit sistem otomasyonu ayrı crate'te (`cargo run -p turk-sistem`) |
 
 Ağır modeller ve kullanıcı önbelleği `~/.turk/` altında tutulur (repoya commit edilmez).
 
@@ -122,7 +122,6 @@ Detaylı kurulum için [INSTALL.md](INSTALL.md).
 | `f32` | Tek hassasiyet (`Float = f32`) — daha az bellek, daha hızlı SIMD |
 | `blas` | **Şu an etkisiz** iskelet bayrak. Gerçek BLAS için kendi `Cargo.toml`'unuzda `ndarray/blas` + `blas-src` bağlayın (bkz. `Cargo.toml` notu). |
 | `wasm` | Tarayıcı playground köprüsü (`wasm-bindgen`) |
-| `turk_sistem` | Göktürk Kokpit GUI + sistem otomasyonu (Windows odaklı) |
 | `gui` / `cli` / `full` | Arayüz ve yardımcı araç setleri |
 
 ```bash

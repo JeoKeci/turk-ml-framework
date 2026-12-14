@@ -1,0 +1,38 @@
+[package]
+name = "turk-sistem"
+version = "0.5.0"
+edition = "2021"
+description = "TÜRK Göktürk Kokpit — sistem otomasyonu, yerel asistan ve ses (masaüstü uygulaması)"
+license = "MIT"
+repository = "https://github.com/SphereXLabs/turk-ml-framework"
+publish = false
+
+[lib]
+name = "turk_sistem"
+path = "src/lib.rs"
+
+[[bin]]
+name = "turk_sistem"
+path = "src/main.rs"
+
+[dependencies]
+turk = { package = "turk-ml", path = "../..", features = ["gui"] }
+
+serde = { version = "1.0.152", features = ["derive"] }
+serde_json = "1.0.93"
+log = "0.4.17"
+env_logger = "0.10.0"
+chrono = "0.4.23"
+
+eframe = "0.27"
+egui_plot = "0.27"
+rfd = "0.11.0"
+
+sysinfo = "0.30"
+tokio = { version = "1.0", features = ["full"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+cpal = "0.15"
+hound = "3.5"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.52", features = ["Win32_Foundation", "Win32_System_Threading"] }

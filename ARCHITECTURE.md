@@ -64,7 +64,7 @@ Bu belge, `turk` crate’inin güncel mimarisini özetler (`Float`, `Sequential`
 | `veri`, `preprocessing` | CSV / ölçekleme |
 | `alper` | Yerli asistan (native) |
 | `wasm` | Playground köprüsü |
-| `asistan`, `otomasyon` | `turk_sistem` feature |
+| `asistan`, `otomasyon`, `ses` | Ayrı crate: `crates/turk-sistem` (Göktürk Kokpit) |
 
 ## Feature bayrakları
 
@@ -74,6 +74,8 @@ Bu belge, `turk` crate’inin güncel mimarisini özetler (`Float`, `Sequential`
 | `f32` | `Float = f32` |
 | `blas` | `ndarray/blas` (sistem BLAS gerekir) |
 | `wasm` | `wasm-bindgen` köprüsü |
-| `gui` / `turk_sistem` | egui panelleri + otomasyon |
+| `gui` | egui paneli (`turk_gui`) |
+
+Sistem otomasyonu, yerel asistan ve ses: `crates/turk-sistem` (`cargo run -p turk-sistem`).
 
 Detaylı kurulum: [INSTALL.md](INSTALL.md) · API: [docs.rs hedefi / GitHub Pages](https://spherexlabs.github.io/turk-ml-framework/turk/)

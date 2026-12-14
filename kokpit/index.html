@@ -90,6 +90,15 @@
     .train-dsl{margin-top:.55rem;display:inline-flex;align-items:center;gap:.35rem;font-size:.78rem;padding:.4rem .7rem;border-radius:8px;border:1px solid rgba(94,207,154,.45);background:rgba(94,207,154,.12);color:var(--ok);cursor:pointer;font-family:var(--font);font-weight:700}
     .train-dsl:hover{border-color:var(--accent);color:var(--accent)}
     .train-dsl:disabled{opacity:.5;cursor:wait}
+    .softmax{margin-top:.55rem;padding:.45rem .55rem;border-radius:8px;border:1px solid rgba(110,198,212,.2);background:rgba(0,0,0,.22)}
+    .softmax .cap{font-size:.62rem;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin-bottom:.35rem}
+    .softmax .row{display:grid;grid-template-columns:minmax(5.5rem,7.2rem) 1fr 2.6rem;gap:.35rem;align-items:center;margin:.22rem 0}
+    .softmax .lab{font-family:var(--mono);font-size:.66rem;color:var(--cyan);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+    .softmax .track{height:7px;border-radius:999px;background:rgba(110,198,212,.1);overflow:hidden}
+    .softmax .fill{display:block;height:100%;border-radius:999px;background:linear-gradient(90deg,#4aa8b8,var(--accent));min-width:2px;transition:width .4s ease}
+    .softmax .pct{font-family:var(--mono);font-size:.66rem;color:var(--ok);text-align:right}
+    .rich a{color:var(--cyan);text-decoration:underline;text-underline-offset:2px}
+    .rich a:hover{color:var(--accent)}
   </style>
 </head>
 <body>
@@ -371,6 +380,10 @@
           let block = escapeHtml(parts[i]);
           block = block.replace(/`([^`]+)`/g, "<code>$1</code>");
           block = block.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
+          block = block.replace(
+            /\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g,
+            (_, label, href) => `<a href="${href}" target="_blank" rel="noopener noreferrer">${label}</a>`
+          );
           const lines = block.split("\n");
           let buf = "", inList = false;
           for (const line of lines) {
@@ -387,6 +400,49 @@
         }
       }
       return html;
+    }
+
+    let pendingSoftmax = null;
+    function topKSoftmax(probabilities, k = 3) {
+      const arr = (probabilities || []).map((p, i) => ({
+        intent: INTENTS[i] || `i${i}`,
+        p: Number(p) || 0,
+      }));
+      arr.sort((a, b) => b.p - a.p);
+      return arr.slice(0, k);
+    }
+    function appendSoftmaxBars(parent, probabilities) {
+      const top = topKSoftmax(probabilities, 3);
+      if (!top.length) return;
+      const wrap = document.createElement("div");
+      wrap.className = "softmax";
+      wrap.setAttribute("aria-label", "Softmax ilk 3 niyet");
+      const cap = document.createElement("div");
+      cap.className = "cap";
+      cap.textContent = "Softmax · ilk 3 niyet";
+      wrap.appendChild(cap);
+      for (const row of top) {
+        const r = document.createElement("div");
+        r.className = "row";
+        const lab = document.createElement("span");
+        lab.className = "lab";
+        lab.title = row.intent;
+        lab.textContent = row.intent;
+        const track = document.createElement("div");
+        track.className = "track";
+        const fill = document.createElement("span");
+        fill.className = "fill";
+        fill.style.width = `${Math.max(0, Math.min(100, row.p * 100)).toFixed(1)}%`;
+        track.appendChild(fill);
+        const pct = document.createElement("span");
+        pct.className = "pct";
+        pct.textContent = `%${(row.p * 100).toFixed(1)}`;
+        r.appendChild(lab);
+        r.appendChild(track);
+        r.appendChild(pct);
+        wrap.appendChild(r);
+      }
+      parent.appendChild(wrap);
     }
 
     function extractTurkBlocks(md) {
@@ -423,6 +479,13 @@
           wrap.appendChild(el);
         }
         div.appendChild(wrap);
+      }
+      if (who === "bot" && !opts.interim) {
+        const probs = opts.probs || pendingSoftmax;
+        if (probs?.length) {
+          appendSoftmaxBars(div, probs);
+          pendingSoftmax = null;
+        }
       }
       if (opts.htmlExtra) {
         const wrap = document.createElement("div");
@@ -807,7 +870,7 @@
             }
           }
           if (!lines.length) throw new Error("TRY kuru alınamadı");
-          lines.push("- Kaynak: [open.er-api.com](https://www.exchangerate-api.com) (CORS, anahtarsız)");
+          lines.push("- Kaynak: [open.er-api.com](https://open.er-api.com) (CORS, anahtarsız)");
         } catch (e) {
           const msg = e?.name === "AbortError" ? "zaman aşımı" : (e?.message || String(e));
           lines.push(`- Döviz servisine şu an ulaşılamıyor (${msg}).`);
@@ -988,7 +1051,8 @@
       };
     }
     function safeEvalArithmetic(text) {
-      let expr = text.toLocaleLowerCase("tr-TR")
+      const original = String(text || "").trim();
+      let expr = original.toLocaleLowerCase("tr-TR")
         .replace(/hesapla|kaç eder|kac eder|sonuç|sonuc|eşittir|esittir|matematik/gi, " ")
         .replace(/karekökü?|karekok(u|ü)?/gi, "sqrt")
         .replace(/×/g, "*").replace(/÷/g, "/")
@@ -996,16 +1060,48 @@
         .replace(/\bcarpi\b|\bçarpı\b|\bcarp\b|\bçarp\b/g, "*")
         .replace(/\bbolu\b|\bbölü\b|\bbol\b|\bböl\b/g, "/")
         .replace(/,/g, ".");
-      expr = expr.replace(/[^0-9+\-*/().sqrt\s]/gi, " ");
-      expr = expr.replace(/sqrt\s*\(?\s*([0-9.]+)\s*\)?/g, "Math.sqrt($1)").replace(/\s+/g, "");
+
+      // Aktivasyon kısayolları: relu(-3), sigmoid(0), tanh(1)
+      const act = expr.match(/^\s*(relu|sigmoid|tanh|softplus)\s*\(\s*([-+]?\d+(?:\.\d+)?)\s*\)\s*$/i);
+      if (act) {
+        const fn = act[1].toLowerCase();
+        const x = Number(act[2]);
+        let value;
+        if (fn === "relu") value = Math.max(0, x);
+        else if (fn === "sigmoid") value = 1 / (1 + Math.exp(-x));
+        else if (fn === "tanh") value = Math.tanh(x);
+        else value = Math.log1p(Math.exp(x));
+        return { expr: `${fn}(${x})`, value, kind: "activation" };
+      }
+
+      expr = expr
+        .replace(/\brelu\s*\(\s*([-+]?\d+(?:\.\d+)?)\s*\)/gi, (_, x) => `Math.max(0,${x})`)
+        .replace(/\bsigmoid\s*\(\s*([-+]?\d+(?:\.\d+)?)\s*\)/gi, (_, x) => `(1/(1+Math.exp(-(${x}))))`)
+        .replace(/\btanh\s*\(\s*([-+]?\d+(?:\.\d+)?)\s*\)/gi, (_, x) => `Math.tanh(${x})`)
+        .replace(/\bsoftplus\s*\(\s*([-+]?\d+(?:\.\d+)?)\s*\)/gi, (_, x) => `Math.log1p(Math.exp(${x}))`);
+
+      expr = expr.replace(/[^0-9+\-*/().Mathmaxexptanhlog1p,\s]/gi, " ");
+      // yalnızca güvenli Math.* çağrılarına izin ver
+      expr = expr.replace(/sqrt\s*\(\s*([-+]?\d+(?:\.\d+)?)\s*\)/g, "Math.sqrt($1)");
+      expr = expr.replace(/\s+/g, "");
       if (!expr || !/\d/.test(expr)) return null;
-      const cleaned = expr.replace(/Math\.sqrt\(/g, "").replace(/[+\-*/().]/g, "");
-      if (!/^[0-9.]*$/.test(cleaned)) return null;
+      const cleaned = expr
+        .replace(/Math\.(?:sqrt|max|exp|tanh|log1p)\(/g, "")
+        .replace(/[+\-*/().,]/g, "");
+      if (!/^[0-9]*$/.test(cleaned)) return null;
       try {
         const val = Function(`"use strict"; return (${expr});`)();
         if (typeof val !== "number" || !Number.isFinite(val)) return null;
-        return { expr, value: val };
+        return { expr: original.replace(/\s+/g, " "), value: val, kind: "arith" };
       } catch { return null; }
+    }
+    function looksLikeDirectMath(text) {
+      const t = String(text || "").trim();
+      if (!t || t.length > 80) return false;
+      if (/^(relu|sigmoid|tanh|softplus)\s*\(\s*[-+]?\d/i.test(t)) return true;
+      if (/hesapla|kaç eder|karekök|karekok/i.test(t)) return true;
+      // saf ifade: 256 * 128, (3+5)/2, 2^8 değil — * / + -
+      return /^[\d\s+\-*/().]+$/.test(t) && /[+\-*/]/.test(t) && /\d/.test(t);
     }
 
     function extractUserName(text) {
@@ -1276,19 +1372,22 @@
       } else if (intent === "hesaplama") {
         const calc = safeEvalArithmetic(text);
         if (calc) {
-          addBubble("bot", `**Hesap:** \`${calc.value}\`\n- İfade: \`${calc.expr}\``, { badges: [...badges, { text: `= ${calc.value}`, kind: "ok" }], chips });
+          const kindNote = calc.kind === "activation" ? "aktivasyon" : "aritmetik";
+          addBubble("bot", `**Hesap (${kindNote}):** \`${calc.value}\`\n- İfade: \`${calc.expr}\``, {
+            badges: [...badges, { text: `= ${Number(calc.value).toPrecision(6)}`, kind: "ok" }], chips,
+          });
         } else {
-          addBubble("bot", "Aritmetik bulunamadı.\n- `hesapla 12*7+3`\n- `karekök 16`", { badges, chips, err: true });
+          addBubble("bot", "Aritmetik bulunamadı.\n- `256 * 128` · `hesapla 12*7+3`\n- `relu(-3)` · `sigmoid(0)` · `karekök 16`", { badges, chips, err: true });
         }
         setDialogContext(intent, "hesap");
       } else if (intent === "model_egit_xor") {
-        addBubble("bot", "XOR motorunu eğitiyorum…", { badges });
+        addBubble("bot", "XOR motorunu eğitiyorum…", { badges, interim: true });
         const r = await trainEngine("xor", "Motor · XOR");
         badges.push({ text: `loss ${r.loss}`, kind: "metric" }, { text: `acc ${r.acc}`, kind: "ok" });
         addBubble("bot", `**XOR tamam**${greetName}.\n- Loss: \`${r.loss}\` · Acc: \`${r.acc}\``, { badges, chips });
         setDialogContext(intent, "xor", { lastModelMetrics: r });
       } else if (intent === "model_egit_derin") {
-        addBubble("bot", "Derin MLP eğitimi…", { badges });
+        addBubble("bot", "Derin MLP eğitimi…", { badges, interim: true });
         const r = await trainEngine("mlp", "Motor · Derin MLP");
         badges.push({ text: `loss ${r.loss}`, kind: "metric" }, { text: `acc ${r.acc}`, kind: "ok" });
         addBubble("bot", `**Derin MLP tamam.**\n- Loss: \`${r.loss}\` · Acc: \`${r.acc}\`\n- Val + erken durdurma aktif`, { badges, chips });
@@ -1331,12 +1430,12 @@
         }
         setDialogContext(intent, "export");
       } else if (intent === "doviz_kuru") {
-        addBubble("bot", "Canlı kurlar alınıyor (open.er-api.com)…", { badges });
+        addBubble("bot", "Canlı kurlar alınıyor (open.er-api.com)…", { badges, interim: true });
         const res = await fetchDoviz(text);
         addBubble("bot", res.body, { badges: [...badges, ...(res.badges || [])], chips });
         setDialogContext(intent, "doviz");
       } else if (intent === "haber_gundem") {
-        addBubble("bot", "Gündem başlıkları taranıyor (tr.wikipedia)…", { badges });
+        addBubble("bot", "Gündem başlıkları taranıyor (tr.wikipedia)…", { badges, interim: true });
         const res = await fetchHaberler(text);
         addBubble("bot", `**Gündem / haberler** · konu: \`${res.topic}\`
 - Kaynak: Wikipedia TR arama
@@ -1353,7 +1452,7 @@
           addBubble("bot", local.body + "\n\n_(Yerel makale — web’e düşülmedi.)_", { badges, chips });
           setDialogContext("kavram_aciklama", local.key, { lastConcept: local.key });
         } else {
-          addBubble("bot", "Açık web taraniyor (`webAra`)…", { badges });
+          addBubble("bot", "Açık web taraniyor (`webAra`)…", { badges, interim: true });
           const res = await webAra(text);
           addBubble("bot", `**Araştırma:** «${res.query}»\n\n${res.summary}`, { badges, chips, htmlExtra: sourcesHtml(res.sources) });
           setDialogContext(intent, res.query);
@@ -1388,6 +1487,7 @@
       if (!cmd || busy) return;
       addBubble("user", cmd);
       cmdEl.value = "";
+      pendingSoftmax = null;
 
       const teach = parseTeachCommand(cmd);
       if (teach) {
@@ -1400,10 +1500,25 @@
         return;
       }
 
+      // Sohbet içi hızlı hesap: 256*128, relu(-3), sigmoid(0)…
+      if (looksLikeDirectMath(cmd)) {
+        const calc = safeEvalArithmetic(cmd);
+        if (calc) {
+          const kindNote = calc.kind === "activation" ? "aktivasyon" : "aritmetik";
+          addBubble("bot", `**Hızlı hesap (${kindNote}):** \`${calc.value}\`\n- İfade: \`${calc.expr}\``, {
+            badges: [{ text: `= ${Number(calc.value).toPrecision(6)}`, kind: "ok" }],
+            chips: followUpChips("hesaplama"),
+          });
+          setDialogContext("hesaplama", "hesap");
+          return;
+        }
+      }
+
       const n = normalizeTr(cmd);
       const toksJoined = tokenize(cmd).join(" ");
       let classified = classifyIntent(cmd);
       if (!classified) { addBubble("bot", "Önce ALPER beynini eğitin.", { err: true }); return; }
+      pendingSoftmax = classified.probabilities || null;
 
       if (/\bbenim ad[ıi]m ne\b/.test(n) || toksJoined.includes("benim_adim_ne")) {
         classified = { ...classified, intent: "kullanici_hafiza", confidence: Math.max(classified.confidence, 0.9) };
@@ -1462,6 +1577,7 @@
         (mostlyOov || classified.confidence < 0.55)
       ) {
         lowConfidenceTeachGuide(cmd, classified);
+        pendingSoftmax = null;
         return;
       }
       if (
@@ -1475,6 +1591,7 @@
         classified.intent !== "kimlik_sohbet"
       ) {
         lowConfidenceTeachGuide(cmd, classified);
+        pendingSoftmax = null;
         return;
       }
 
@@ -1482,12 +1599,14 @@
       try {
         await handleIntent(classified.intent, classified.confidence, cmd, {
           oovRatio: classified.oovRatio, webFallback,
+          probs: classified.probabilities,
         });
       } catch (e) {
         addBubble("bot", String(e?.message || e), { err: true });
         setStatus("Hata", "err");
       } finally {
         busy = false; sendBtn.disabled = false;
+        pendingSoftmax = null;
       }
     }
 

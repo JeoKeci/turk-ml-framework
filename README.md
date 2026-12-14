@@ -16,6 +16,20 @@ TÜRK, Türkçe kullanarak yapay sinir ağları oluşturmanızı, eğitmenizi ve
 >
 > **[▶ Göktürk Kokpit (ALPER)](https://spherexlabs.github.io/turk-ml-framework/kokpit/)** &nbsp;·&nbsp; **[WASM Playground](https://spherexlabs.github.io/turk-ml-framework/playground/)** &nbsp;·&nbsp; **[API Docs (`turk`)](https://spherexlabs.github.io/turk-ml-framework/turk/)**
 
+### Vitrin — Kokpit & Playground
+
+| | Canlı deneyim |
+|---|----------------|
+| **[Göktürk Kokpit](https://spherexlabs.github.io/turk-ml-framework/kokpit/)** | Tarayıcı içi **ALPER** niyet beyni (TF-IDF → Sequential MLP). Softmax ilk-3 çubukları, tek tıkla `.turk` eğitimi, kalıcı öğretme (`localStorage`), canlı döviz/gündem. Harici LLM yok. |
+| **[WASM Playground](https://spherexlabs.github.io/turk-ml-framework/playground/)** | Türkçe DSL ile XOR/MLP eğitimi · loss/accuracy telemetrisi · canlı çıkarım · eğitim bitince **2D karar sınırı** ısı haritası (`x0,x1 ∈ [0,1]`). |
+
+```text
+kokpit/          →  sohbet + Softmax vitrin + WASM motor paneli
+playground/      →  .turk editör + grafik + decision boundary canvas
+```
+
+Yerel deneme: `kokpit/index.html` ve `playground/index.html` (WASM için `playground/pkg/` gerekir).
+
 ## 🎯 Vizyon ve Felsefe
 
 TÜRK projesi, Türkçe odaklı bir yapay zeka dili ve ekosistemi oluşturmayı hedefler:

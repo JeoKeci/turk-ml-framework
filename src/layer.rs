@@ -688,9 +688,18 @@ impl Layer for BatchNormalization {
 
             Ok(&x_norm * &self.gamma + &self.beta)
         } else {
-            // Çıkarım modu: hareketli istatistikleri kullan
+            // Çıkarım modu ya da tek örnekli eğitim batch'i: hareketli istatistikler.
             let std = (&self.running_var + self.epsilon).mapv(Float::sqrt);
             let x_norm = (input - &self.running_mean) / &std;
+            if self.training {
+                // Tek örnekli batch'te (ör. veri sayısı batch'e bölünmediğinde son
+                // batch) backward bu forward'ın değerleriyle çalışmalı; önceki
+                // batch'in önbelleği kalırsa gradyan satır sayısı tutmaz.
+                // `last_mean = None`: istatistikler sabit, batch terimleri yok.
+                self.last_x_norm = Some(x_norm.clone());
+                self.last_std = Some(std);
+                self.last_mean = None;
+            }
             Ok(&x_norm * &self.gamma + &self.beta)
         }
     }
@@ -720,6 +729,12 @@ impl Layer for BatchNormalization {
         // Giriş gradyanı: standart BN backward formülü
         // d_x_norm = grad * gamma
         let d_x_norm = grad_output * &self.gamma;
+
+        // Hareketli (sabit) istatistiklerle yapılan forward: y = gamma·(x−μ)/σ + β,
+        // μ ve σ girdiye bağlı değil.
+        if self.last_mean.is_none() {
+            return Ok((&d_x_norm / std, d_gamma, d_beta));
+        }
 
         // d_var = sum(d_x_norm * (x - mu) * -0.5 * std^{-3}, axis=0)
         let d_var = (&d_x_norm * x_norm * (-0.5 / std))
@@ -809,6 +824,21 @@ impl Layer for BatchNormalization {
     }
     fn biases_as_vec(&self) -> Vec<Float> {
         self.beta.iter().copied().collect()
+    }
+
+    /// Hareketli ortalama/varyans da kaydedilir: bunlar olmadan yüklenen model
+    /// çıkarımda eğitilmemiş istatistiklerle (0 / 1) çalışır ve tahminler değişir.
+    fn layer_metadata(&self) -> HashMap<String, Float> {
+        let mut m = HashMap::new();
+        m.insert("bn_epsilon".into(), self.epsilon);
+        m.insert("bn_momentum".into(), self.momentum);
+        for (i, v) in self.running_mean.iter().enumerate() {
+            m.insert(format!("bn_ort_{i}"), *v);
+        }
+        for (i, v) in self.running_var.iter().enumerate() {
+            m.insert(format!("bn_var_{i}"), *v);
+        }
+        m
     }
 
     fn dropout_rate(&self) -> Option<Float> {

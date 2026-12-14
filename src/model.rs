@@ -2165,6 +2165,34 @@ mod tests {
     }
 
     #[test]
+    fn batchnorm_hareketli_istatistikleri_kaydedilir() {
+        let x = arr2(&[[0.0, 5.0], [1.0, 7.0], [2.0, 9.0], [3.0, 11.0]]);
+        let y = arr2(&[[0.0], [1.0], [1.0], [0.0]]);
+        let mut model = Sequential::new();
+        model
+            .add(dense(2, 3, Activation::Relu))
+            .add(crate::layer::BatchNormalization::new(3))
+            .add(dense(3, 1, Activation::Sigmoid))
+            .compile(Adam::new(0.05, 0.9, 0.999, 1e-8));
+        model.fit(&x.view(), &y.view(), 20, 2, None).unwrap();
+        model.set_training_mode(false);
+        let once = model.predict(&x.view()).unwrap();
+
+        let dizin = tempfile::tempdir().unwrap();
+        let yol = dizin.path().join("bn.json");
+        model.save(yol.to_str().unwrap()).unwrap();
+        let mut yuklenen = Sequential::new();
+        yuklenen.load(yol.to_str().unwrap()).unwrap();
+        yuklenen.compile(Adam::new(0.05, 0.9, 0.999, 1e-8));
+        yuklenen.set_training_mode(false);
+        let sonra = yuklenen.predict(&x.view()).unwrap();
+        let fark = (&once - &sonra)
+            .mapv(Float::abs)
+            .fold(0.0, |m: Float, &v| m.max(v));
+        assert!(fark < 1e-9, "kaydet/yükle sonrası tahmin değişti: {fark}");
+    }
+
+    #[test]
     fn test_model_save_load() {
         let model_path = std::env::temp_dir().join("test_integration_model.json");
         let path_str = model_path.to_str().unwrap();

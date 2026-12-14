@@ -1,7 +1,14 @@
 //! ONNX dönüşüm modülü (JSON tabanlı ONNX IR ara formatı).
 //!
-//! TURK modellerini ONNX uyumlu JSON grafiğe dönüştürür; Dense katmanları
-//! `Gemm` + aktivasyon düğümleri, CNN katmanları `TurkCustom` düğümleri olarak yazılır.
+//! TURK modellerini ONNX uyumlu JSON grafiğe dönüştürür. Dense katmanları standart
+//! `Gemm` + aktivasyon düğümleri olarak yazılır. Diğer bütün katmanlar (Conv1D/2D,
+//! MaxPool, BatchNorm, Embedding, RNN/LSTM/GRU, öz-dikkat, Dropout, Flatten)
+//! `TurkCustom` düğümü olarak yazılır: ağırlık ve bias'ları initializer olarak,
+//! boyut/aktivasyon/ek ayarları düğüm özniteliği olarak taşınır. Böylece
+//! dışa aktarma → içe aktarma, eğitilmiş ağırlıklarıyla birebir aynı modeli verir.
+//!
+//! Not: Bu biçim ONNX IR'nin JSON gösterimidir; ikili `.onnx` (protobuf) değildir ve
+//! `TurkCustom` düğümleri ONNX Runtime gibi araçlarda doğrudan çalışmaz.
 
 use std::collections::HashMap;
 use std::fs;
@@ -162,16 +169,51 @@ impl OnnxModel {
                     );
                     idx += 1;
                 }
-                "Conv2D" | "MaxPool2D" | "Flatten" | "Dropout" | "BatchNormalization" => {
+                _ => {
                     let out = format!("turk_{lt}_{idx}");
-                    nodes.push(turk_custom_node(lt, &prev, &out, layer.layer_metadata()));
+                    let mut girdiler = vec![prev.clone()];
+                    let w: Vec<f32> = layer
+                        .weights_as_vec()
+                        .iter()
+                        .map(|&v| dtype::to_f64(v) as f32)
+                        .collect();
+                    let b: Vec<f32> = layer
+                        .biases_as_vec()
+                        .iter()
+                        .map(|&v| dtype::to_f64(v) as f32)
+                        .collect();
+                    if !w.is_empty() {
+                        let ad = format!("{out}_W");
+                        initializers.push(f32_tensor(&ad, vec![w.len()], w));
+                        girdiler.push(ad);
+                    }
+                    if !b.is_empty() {
+                        let ad = format!("{out}_B");
+                        initializers.push(f32_tensor(&ad, vec![b.len()], b));
+                        girdiler.push(ad);
+                    }
+                    let mut dugum = turk_custom_node(lt, &prev, &out, layer.layer_metadata());
+                    dugum.input = girdiler;
+                    dugum
+                        .attribute
+                        .push(attr_i("input_size", layer.input_size() as i64));
+                    dugum
+                        .attribute
+                        .push(attr_i("output_size", layer.output_size() as i64));
+                    let akt = serde_json::to_string(&layer.activation_type())
+                        .map_err(|e| TurkError::onnx_error(format!("aktivasyon: {e}")))?;
+                    dugum.attribute.push(attr_s("activation_json", &akt));
+                    if let Some(oran) = layer.dropout_rate() {
+                        dugum.attribute.push(OnnxAttribute {
+                            name: "dropout_rate".into(),
+                            f: Some(dtype::to_f64(oran) as f32),
+                            i: None,
+                            s: None,
+                        });
+                    }
+                    nodes.push(dugum);
                     prev = out;
                     idx += 1;
-                }
-                other => {
-                    return Err(TurkError::onnx_error(format!(
-                        "Desteklenmeyen katman tipi: {other}"
-                    )));
                 }
             }
         }
@@ -245,20 +287,65 @@ impl OnnxModel {
                             ek = map;
                         }
                     }
-                    let girdi = ek
-                        .get("in_size")
-                        .copied()
+                    // Ağırlık/bias initializer'ları (eski dosyalarda yoktur)
+                    let mut agirliklar = Vec::new();
+                    let mut biaslar = Vec::new();
+                    for ad in node.input.iter().skip(1) {
+                        let veri: Vec<Float> = self
+                            .find_initializer(ad)?
+                            .float_data
+                            .clone()
+                            .unwrap_or_default()
+                            .iter()
+                            .map(|&v| Float::from(v))
+                            .collect();
+                        if ad.ends_with("_W") {
+                            agirliklar = veri;
+                        } else if ad.ends_with("_B") {
+                            biaslar = veri;
+                        }
+                    }
+                    let kayitli_girdi = attr_int(node, "input_size")
+                        .map(|v| v as usize)
+                        .filter(|v| *v > 0);
+                    let girdi = kayitli_girdi
+                        .or_else(|| {
+                            ek.get("in_size")
+                                .copied()
+                                .map(|v| v as usize)
+                                .filter(|v| *v > 0)
+                        })
+                        .unwrap_or_else(|| spatial_girdi(&lt, &ek));
+                    let girdi = if girdi == 0 {
+                        model.layers.last().map(|l| l.output_size()).unwrap_or(0)
+                    } else {
+                        girdi
+                    };
+                    let cikti = attr_int(node, "output_size")
                         .map(|v| v as usize)
                         .filter(|v| *v > 0)
-                        .unwrap_or_else(|| spatial_girdi(&lt, &ek));
-                    let cikti = if lt == "Flatten" { girdi } else { 0 };
+                        .unwrap_or(girdi);
+                    let aktivasyon = attr_string(node, "activation_json")
+                        .and_then(|j| serde_json::from_str::<Activation>(&j).ok())
+                        .unwrap_or(Activation::Linear);
+                    let dropout_orani = node
+                        .attribute
+                        .iter()
+                        .find(|a| a.name == "dropout_rate")
+                        .and_then(|a| a.f)
+                        .map(Float::from)
+                        .or_else(|| ek.get("rate").copied());
+                    // Sequential::load ile aynı ek alanlar (BatchNorm vb.)
+                    ek.entry("num_features".into()).or_insert(girdi as Float);
+                    ek.entry("bn_epsilon".into()).or_insert(1e-5);
+                    ek.entry("bn_momentum".into()).or_insert(0.1);
                     let veri = crate::katman_kayit::KatmanYukleVerisi {
                         girdi_boyutu: girdi,
-                        cikti_boyutu: cikti.max(girdi),
-                        aktivasyon: Activation::Linear,
-                        agirliklar: vec![],
-                        biaslar: vec![],
-                        dropout_orani: ek.get("rate").copied(),
+                        cikti_boyutu: cikti,
+                        aktivasyon,
+                        agirliklar,
+                        biaslar,
+                        dropout_orani,
                         ek_veriler: ek,
                     };
                     model.add_boxed(kayit.json_yukle(&lt, &veri)?);
@@ -364,6 +451,13 @@ fn attr_s(name: &str, v: &str) -> OnnxAttribute {
         i: None,
         s: Some(v.to_string()),
     }
+}
+
+fn attr_int(node: &OnnxNode, name: &str) -> Option<i64> {
+    node.attribute
+        .iter()
+        .find(|a| a.name == name)
+        .and_then(|a| a.i)
 }
 
 fn attr_string(node: &OnnxNode, name: &str) -> Option<String> {
@@ -474,5 +568,108 @@ mod tests {
         assert_eq!(loaded.layers.len(), 1);
         assert_eq!(loaded.layers[0].input_size(), 3);
         assert_eq!(loaded.layers[0].output_size(), 2);
+    }
+
+    /// DSL katman dizisinden model kurar, dışa/içe aktarır ve aynı girdide
+    /// çıktıların (f32 yuvarlaması dışında) aynı olduğunu doğrular.
+    fn gidis_donus(katmanlar: &[&str], girdi: ndarray::Array2<Float>) {
+        let kayit = KatmanKayit::varsayilan();
+        let mut model = Sequential::new();
+        for k in katmanlar {
+            model.add_boxed(kayit.dsl_olustur_tamam(k).unwrap());
+        }
+        model.compile(SGD::new(0.05, None, false));
+        // Kısa bir eğitim: ağırlıklar ve BatchNorm istatistikleri başlangıç
+        // değerlerinden uzaklaşsın, gidiş-dönüş bunları da taşımalı.
+        let hedef = model.predict(&girdi.view()).unwrap().mapv(|v| v * 0.5);
+        model.fit(&girdi.view(), &hedef.view(), 3, 2, None).unwrap();
+        model.set_training_mode(false);
+        let beklenen = model.predict(&girdi.view()).unwrap();
+
+        let file = NamedTempFile::new().unwrap();
+        let path = file.path().to_str().unwrap();
+        export_onnx(&model, path).unwrap();
+        let mut yuklenen = import_onnx(path).unwrap();
+        assert_eq!(yuklenen.layers.len(), model.layers.len(), "{katmanlar:?}");
+        for (a, b) in model.layers.iter().zip(yuklenen.layers.iter()) {
+            assert_eq!(a.layer_type(), b.layer_type());
+            assert_eq!(a.input_size(), b.input_size(), "{}", a.layer_type());
+            assert_eq!(a.output_size(), b.output_size(), "{}", a.layer_type());
+        }
+        yuklenen.compile(SGD::new(0.01, None, false));
+        yuklenen.set_training_mode(false);
+        let gelen = yuklenen.predict(&girdi.view()).unwrap();
+        assert_eq!(beklenen.dim(), gelen.dim());
+        let fark = (&beklenen - &gelen)
+            .mapv(Float::abs)
+            .fold(0.0, |m: Float, &v| m.max(v));
+        assert!(fark < 1e-4, "{katmanlar:?}: en büyük fark {fark}");
+    }
+
+    fn rastgele(n: usize, d: usize) -> ndarray::Array2<Float> {
+        ndarray::Array2::from_shape_fn((n, d), |(i, j)| ((i * 7 + j * 3) % 11) as Float / 11.0)
+    }
+
+    fn kimlikler(n: usize, d: usize, sozluk: usize) -> ndarray::Array2<Float> {
+        ndarray::Array2::from_shape_fn((n, d), |(i, j)| ((i * 5 + j * 3) % sozluk) as Float)
+    }
+
+    /// 3 örnek, batch 2 → son batch tek örnekli: BatchNorm önceki batch'in
+    /// önbelleğiyle backward yapıp MaxPool'da panikliyordu.
+    #[test]
+    fn batchnorm_tek_ornekli_son_batch() {
+        gidis_donus(
+            &[
+                "maxpool(6, 6, 1, 2)",
+                "batch_norm(9)",
+                "yogun(9, 3, \"softmax\")",
+            ],
+            rastgele(3, 36),
+        );
+    }
+
+    #[test]
+    fn gidis_donus_cnn() {
+        gidis_donus(
+            &[
+                "conv2d(6, 6, 1, 2, 3, relu)",
+                "maxpool(4, 4, 2, 2)",
+                "flatten(8)",
+                "batch_norm(8)",
+                "dropout(0.2)",
+                "yogun(8, 3, \"softmax\")",
+            ],
+            rastgele(3, 36),
+        );
+    }
+
+    #[test]
+    fn gidis_donus_metin_katmanlari() {
+        for tekrarlayan in ["lstm", "gru", "rnn"] {
+            gidis_donus(
+                &[
+                    "gommeli(kelime=20, boyut=4, sekans=5)",
+                    &format!("{tekrarlayan}(giris=4, gizli=3, sekans=5)"),
+                    "yogun(3, 1, \"sigmoid\")",
+                ],
+                kimlikler(4, 5, 20),
+            );
+        }
+        gidis_donus(
+            &[
+                "gommeli(kelime=20, boyut=4, sekans=5)",
+                "dikkat(giris=4, boyut=4, sekans=5)",
+                "yogun(4, 2, \"softmax\")",
+            ],
+            kimlikler(4, 5, 20),
+        );
+        gidis_donus(
+            &[
+                "gommeli(kelime=20, boyut=4, sekans=6)",
+                "evrisim1d(giris=4, cikis=3, cekirdek=3, uzunluk=6)",
+                "yogun(12, 1, \"sigmoid\")",
+            ],
+            kimlikler(4, 6, 20),
+        );
     }
 }

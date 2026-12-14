@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **ONNX JSON dışa aktarma bütün katmanları kapsar** — Embedding, SimpleRNN/LSTM/GRU, öz-dikkat
+  ve Conv1D artık hata vermez; Conv2D/BatchNorm dahil tüm katmanların ağırlıkları taşınır, içe
+  aktarılan model aynı tahminleri verir (`Yogun` dışındakiler `TurkCustom` düğümüdür)
 - `turk veri mnist [dosya.csv] [satir]` — MNIST'i indirip `veri_yukle` biçiminde CSV'ye çevirir
   (`TURK_MNIST_KAYNAK` ile başka ayna ya da yerel dizin); MNIST dosyası bulunamadığında hata
   mesajı bu komutu önerir
@@ -30,6 +33,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- BatchNorm hareketli ortalama/varyansı `kaydet` / `yukle` ve ONNX ile kaydedilir; önceden
+  yüklenen modelin tahminleri değişiyordu
+- BatchNorm, tek örnekli eğitim batch'inde (veri sayısı batch'e bölünmeyince son batch) önceki
+  batch'in önbelleğiyle yanlış gradyan hesaplıyor, önünde MaxPool/Conv varsa paniğe yol açıyordu
 - `seyrek_capraz_entropi` ile çıkış sayısını aşan etiket panik yerine açıklayıcı hata verir
 - Kayıp NaN/sonsuz olduğunda eğitim sessizce sürmek yerine öneriyle durur
 - Sıfır ya da negatif öğrenme oranı, sıfır birimli `yogun` / `batch_norm` / `flatten` reddedilir

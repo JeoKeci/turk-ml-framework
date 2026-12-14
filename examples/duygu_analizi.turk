@@ -1,0 +1,25 @@
+# Türkçe duygu analizi: alt-sözcük tokenizer + gömme + LSTM
+#
+# examples/veri/duygu.csv: 600 kısa yorum (300 olumlu, 300 olumsuz). 160'ı
+# elle yazılmış doğal yorumlar, gerisi olumsuzluk ("güzel değildi",
+# "beğenmedim") içeren kalıp cümleler. Ayrıntı: examples/veri/README.md
+#
+# Çalıştır: turk run examples/duygu_analizi.turk
+
+uzunluk = 16
+sozluk = 300
+
+# Metinlerden BPE sözlüğü öğrenilir; her yorum 16 alt-sözcük kimliğine kodlanır.
+metin_veri_yukle("examples/veri/duygu.csv", metin="metin", etiket="etiket", sozluk=sozluk, uzunluk=uzunluk, bolme=0.2)
+
+model_olustur()
+katman_ekle(gommeli(kelime=sozluk, boyut=16, sekans=uzunluk))
+katman_ekle(lstm(giris=16, gizli=16, sekans=uzunluk))
+katman_ekle(yogun(16, 1, "sigmoid"))
+derle(adam(0.01), ikili_capraz_entropi)
+
+egit(12, 16)
+yazdir("Doğrulama doğruluğu:", dogruluk())
+
+# Eğitimde görülmemiş cümleler
+tahmin_metin("Telefon son derece keyifliydi", "Mağazayı hiç beğenmedim", "Kitap hiç de kötü değildi", "Kahve hiç güzel değildi", "Kargo çok hızlı geldi, herkese tavsiye ederim")

@@ -1,0 +1,23 @@
+# Türkçe duygu analizi: alt-sözcük tokenizer + gömme + öz-dikkat
+#
+# duygu_analizi.turk ile aynı veri; LSTM yerine her belirtecin diğer
+# belirteçlere baktığı tek başlıklı öz-dikkat katmanı kullanır.
+# Ayrıntı: examples/veri/README.md
+#
+# Çalıştır: turk run examples/duygu_dikkat.turk
+
+uzunluk = 16
+sozluk = 300
+
+metin_veri_yukle("examples/veri/duygu.csv", sozluk=sozluk, uzunluk=uzunluk, bolme=0.2)
+
+model_olustur()
+katman_ekle(gommeli(kelime=sozluk, boyut=16, sekans=uzunluk))
+katman_ekle(dikkat(giris=16, boyut=16, sekans=uzunluk))
+katman_ekle(yogun(16, 1, "sigmoid"))
+derle(adam(0.01), ikili_capraz_entropi)
+
+egit(12, 16)
+yazdir("Doğrulama doğruluğu:", dogruluk())
+
+tahmin_metin("Telefon son derece keyifliydi", "Mağazayı hiç beğenmedim", "Kitap hiç de kötü değildi", "Kahve hiç güzel değildi")

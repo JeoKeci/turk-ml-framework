@@ -15,6 +15,7 @@ planlanan yapılar en sonda ayrı bir bölümde listelenir.
 - [Yerleşik işlevler](#yerleşik-işlevler)
 - [Komutlar](#komutlar)
 - [Katmanlar](#katmanlar)
+- [Türkçe metin ve dizi modelleri](#türkçe-metin-ve-dizi-modelleri)
 - [Aktivasyonlar](#aktivasyonlar)
 - [Optimizer'lar](#optimizerlar)
 - [Kayıp fonksiyonları](#kayıp-fonksiyonları)
@@ -179,6 +180,9 @@ Bilinmeyen bir ad yazıldığında yorumlayıcı en yakın adı önerir:
 | `tahmin([[...], ...])` | Her satırı bir örnek olarak tahmin eder (`tahmin_et` de olur) | `tahmin([[0.0, 1.0], [1.0, 1.0]])` |
 | `degerlendir()` | Doğrulama (yoksa eğitim) kümesinde MSE kaybını döndürür | `k = degerlendir()` |
 | `dogruluk()` | Doğrulama (yoksa eğitim) kümesinde doğruluk oranını döndürür | `d = dogruluk()` |
+| `metin_veri_yukle("dosya.csv" [, anahtarlar])` | Metin sütunundan BPE sözlüğü eğitir, metinleri kimliklere kodlar — bkz. [Türkçe metin](#türkçe-metin-ve-dizi-modelleri) | `metin_veri_yukle("yorumlar.csv", uzunluk=16)` |
+| `tahmin_metin("…" [, "…"])` | Metinleri sınıflandırır, sınıf adı ve olasılığı yazar | `tahmin_metin("çok güzeldi")` |
+| `sozluk_kaydet("dosya.json")` / `sozluk_yukle("dosya.json")` | Tokenizer, dizi uzunluğu ve sınıf adlarını kaydeder / yükler | `sozluk_kaydet("sozluk.json")` |
 | `model_bilgisi()` | Katman zinciri, parametre sayısı, optimizer ve kaybı yazdırır | `model_bilgisi()` |
 | `kaydet("dosya.json")` / `yukle("dosya.json")` | Modeli JSON olarak kaydeder / yükler | `kaydet("xor_model.json")` |
 | `ikili_kaydet("dosya.bin")` / `ikili_yukle("dosya.bin")` | Bincode ikili checkpoint (`modeli_ikili_kaydet/yukle` de olur) | `ikili_kaydet("model.bin")` |
@@ -234,6 +238,60 @@ Yerleşik veri setleri (aynı adlı bir dosya yoksa bellekten üretilir):
 | `flatten` (`duzlestir`) | boyut | `flatten(400)` |
 | `gommeli` (`embedding`, `gomme`) | `kelime`, `boyut`, `sekans` | `gommeli(kelime=1000, boyut=32, sekans=20)` |
 | `evrisim1d` (`conv1d`) | `giris`, `cikis`, `cekirdek`, `uzunluk` | `evrisim1d(giris=32, cikis=16, cekirdek=3, uzunluk=20)` |
+| `rnn` (`basit_rnn`) | `giris`, `gizli`, `sekans` [, `dizi_dondur`] | `rnn(giris=16, gizli=32, sekans=20)` |
+| `lstm` | `giris`, `gizli`, `sekans` [, `dizi_dondur`] | `lstm(giris=16, gizli=32, sekans=20)` |
+| `gru` | `giris`, `gizli`, `sekans` [, `dizi_dondur`] | `gru(giris=16, gizli=32, sekans=20, dizi_dondur=evet)` |
+| `dikkat` (`oz_dikkat`, `attention`) | `giris`, `sekans` [, `boyut`, `dizi_dondur`] | `dikkat(giris=16, sekans=20, boyut=16)` |
+
+Dizi katmanları (`gommeli`, `evrisim1d`, `rnn`, `lstm`, `gru`, `dikkat`) girdiyi
+`(örnek, sekans × özellik)` biçiminde düz bir satır olarak alır: `t` adımının
+özellikleri `t·özellik … (t+1)·özellik` sütunlarındadır. `gommeli(kelime, boyut, sekans)`
+çıktısı doğrudan `lstm(giris=boyut, sekans=sekans, …)` girdisidir.
+
+- `rnn` / `lstm` / `gru`: `dizi_dondur=hayır` (varsayılan) son gizli durumu `(örnek, gizli)`,
+  `dizi_dondur=evet` tüm adımları `(örnek, sekans × gizli)` verir; üst üste koymak için
+  alttaki katmanda `evet` kullanın. LSTM'in unutma kapısı bias'ı 1 ile başlar.
+- `dikkat`: tek başlıklı ölçekli nokta çarpımı öz-dikkat. Varsayılan çıktı zaman
+  ortalamasıdır `(örnek, boyut)`; `dizi_dondur=evet` ile `(örnek, sekans × boyut)`.
+  Dolgu maskesi yoktur.
+
+## Türkçe metin ve dizi modelleri
+
+`metin_veri_yukle` bir CSV'deki metin sütunundan **alt-sözcük (BPE) sözlüğü** öğrenir.
+Türkçe eklemeli olduğu için sözcük düzeyinde sözlük her çekimi ayrı kelime sayar;
+BPE ise sık geçen harf dizilerini birleştirerek kökleri ve ekleri ayrı birimler olarak
+öğrenir (`▁ev ler imiz den`). Küçük harfe çevirme Türkçe kurallarıyla yapılır (`I → ı`, `İ → i`).
+
+| Anahtar | Anlamı | Varsayılan |
+|---------|--------|------------|
+| 1. tırnaklı değer / `dosya` | CSV yolu (ilk satır başlık, tırnaklı alanlar desteklenir) | zorunlu |
+| `metin` | Metin sütununun adı | `metin` |
+| `etiket` | Etiket sütununun adı | `etiket` |
+| `sozluk` | En fazla kaç birim (dolgu ve bilinmeyen dahil) | `300` |
+| `uzunluk` | Her metnin kodlanacağı kimlik sayısı; kısa metinler soldan `0` ile doldurulur | `20` |
+| `bolme` | Doğrulamaya ayrılacak oran | yok |
+
+Etiketler sınıf adlarına göre sıralanır: iki sınıf → tek sütun `0/1` (`sigmoid` +
+`ikili_capraz_entropi`), daha fazlası → one-hot (`softmax` + `capraz_entropi`).
+`turk check`, gömme katmanının `kelime` değeri sözlükten küçükse hata verir.
+
+```turk
+metin_veri_yukle("examples/veri/duygu.csv", sozluk=300, uzunluk=16, bolme=0.2)
+
+model_olustur()
+katman_ekle(gommeli(kelime=300, boyut=16, sekans=16))
+katman_ekle(lstm(giris=16, gizli=16, sekans=16))
+katman_ekle(yogun(16, 1, "sigmoid"))
+derle(adam(0.01), ikili_capraz_entropi)
+egit(12, 16)
+
+tahmin_metin("Kitap hiç de kötü değildi")
+sozluk_kaydet("duygu_sozluk.json")
+```
+
+Tam örnekler: [`examples/duygu_analizi.turk`](../examples/duygu_analizi.turk) (LSTM) ve
+[`examples/duygu_dikkat.turk`](../examples/duygu_dikkat.turk) (öz-dikkat). Veri seti:
+[`examples/veri/`](../examples/veri/README.md).
 
 ## Aktivasyonlar
 
@@ -290,5 +348,4 @@ yapılarla yazılmıştır ve yol haritasının hedefidir.
 | Blok model tanımı | `Model Ad { Katman(...) }` | Faz 2 sonrası |
 | Ayrı veri değişkenleri | `Veri x = Veri_Yukle(...)`, `egitim.x` | Faz 2 sonrası |
 | Dosya içe aktarma | `kullan "katmanlar.turk"` | Faz 2 sonrası |
-| Dizi katmanları | `lstm(...)`, `gru(...)`, `dikkat(...)` | Faz 3 |
-| Türkçe metin ön işleme | `metin_vektorlestir(...)`, Türkçe tokenizer | Faz 3 |
+| Çok başlıklı dikkat, dolgu maskesi | `dikkat(..., baslik=4)` | Sonraki sürüm |

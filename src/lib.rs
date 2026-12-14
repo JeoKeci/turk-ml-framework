@@ -51,6 +51,15 @@ pub mod veri;
 // Evrişimli katmanlar
 pub mod cnn;
 
+// Tekrarlayan katmanlar (RNN / LSTM / GRU)
+pub mod rnn;
+
+// Öz-dikkat (self-attention) katmanı
+pub mod dikkat;
+
+// Türkçe metin işleme ve alt-sözcük (BPE) tokenizer
+pub mod metin;
+
 // Kaynak konumu ve resmi DSL ayrıştırıcı
 pub mod dsl_parser;
 pub mod source_position;

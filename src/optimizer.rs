@@ -1,6 +1,7 @@
 use crate::error::{Result, TurkError};
 use ndarray::{Array2, ArrayView2};
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 use std::fmt;
 
 /// Optimizer trait'i - Tüm optimizasyon algoritmaları bu trait'i implemente etmelidir
@@ -14,6 +15,21 @@ pub trait Optimizer: fmt::Debug + Send + Sync {
         grad_weights: &ArrayView2<Float>,
         grad_biases: &ArrayView2<Float>,
     ) -> Result<()>;
+
+    /// Katman başına durum (momentum, Adam momentleri, adım sayacı) tutan
+    /// güncelleme. Eğitim döngüsü bunu çağırır; `katman` modeldeki katman
+    /// indeksidir. Varsayılan uygulama durumsuz [`Optimizer::update`]'tir.
+    fn update_katman(
+        &mut self,
+        katman: usize,
+        weights: &mut Array2<Float>,
+        biases: &mut Array2<Float>,
+        grad_weights: &ArrayView2<Float>,
+        grad_biases: &ArrayView2<Float>,
+    ) -> Result<()> {
+        let _ = katman;
+        self.update(weights, biases, grad_weights, grad_biases)
+    }
 
     /// Öğrenme oranını döndürür
     fn learning_rate(&self) -> Float;
@@ -38,6 +54,105 @@ impl Clone for Box<dyn Optimizer> {
     }
 }
 
+/// Bir katmanın optimizer durumu (ağırlık ve bias için birinci/ikinci moment).
+#[derive(Debug, Clone)]
+struct Momentler {
+    m_w: Array2<Float>,
+    m_b: Array2<Float>,
+    v_w: Array2<Float>,
+    v_b: Array2<Float>,
+    t: i32,
+}
+
+impl Momentler {
+    fn yeni(w: &Array2<Float>, b: &Array2<Float>) -> Self {
+        Self {
+            m_w: Array2::zeros(w.dim()),
+            m_b: Array2::zeros(b.dim()),
+            v_w: Array2::zeros(w.dim()),
+            v_b: Array2::zeros(b.dim()),
+            t: 0,
+        }
+    }
+
+    /// Kayıtlı durum katmanın şekline uymuyorsa (katman değişti) sıfırdan başlar.
+    fn al<'a>(
+        durum: &'a mut HashMap<usize, Momentler>,
+        katman: usize,
+        w: &Array2<Float>,
+        b: &Array2<Float>,
+    ) -> &'a mut Momentler {
+        let gecerli = durum
+            .get(&katman)
+            .map(|m| m.m_w.dim() == w.dim() && m.m_b.dim() == b.dim())
+            .unwrap_or(false);
+        if !gecerli {
+            durum.insert(katman, Momentler::yeni(w, b));
+        }
+        durum.get_mut(&katman).expect("az önce eklendi")
+    }
+}
+
+fn boyut_kontrol(
+    weights: &Array2<Float>,
+    biases: &Array2<Float>,
+    grad_weights: &ArrayView2<Float>,
+    grad_biases: &ArrayView2<Float>,
+) -> Result<()> {
+    if weights.shape() != grad_weights.shape() || biases.shape() != grad_biases.shape() {
+        return Err(TurkError::shape_mismatch(&format!(
+            "Parametre ve gradyan boyutları uyuşmuyor: w {:?} / gw {:?}, b {:?} / gb {:?}",
+            weights.shape(),
+            grad_weights.shape(),
+            biases.shape(),
+            grad_biases.shape()
+        )));
+    }
+    Ok(())
+}
+
+/// Adam / AdamW adımı (Kingma & Ba 2015; AdamW: Loshchilov & Hutter 2019 —
+/// ağırlık bozunumu gradyandan ayrık, yalnızca ağırlıklara uygulanır).
+#[allow(clippy::too_many_arguments)]
+fn adam_adimi(
+    m: &mut Momentler,
+    lr: Float,
+    beta1: Float,
+    beta2: Float,
+    epsilon: Float,
+    weight_decay: Float,
+    weights: &mut Array2<Float>,
+    biases: &mut Array2<Float>,
+    grad_weights: &ArrayView2<Float>,
+    grad_biases: &ArrayView2<Float>,
+) {
+    m.t += 1;
+    let d1 = 1.0 - beta1.powi(m.t);
+    let d2 = 1.0 - beta2.powi(m.t);
+    m.m_w
+        .zip_mut_with(grad_weights, |mm, &g| *mm = beta1 * *mm + (1.0 - beta1) * g);
+    m.m_b
+        .zip_mut_with(grad_biases, |mm, &g| *mm = beta1 * *mm + (1.0 - beta1) * g);
+    m.v_w.zip_mut_with(grad_weights, |vv, &g| {
+        *vv = beta2 * *vv + (1.0 - beta2) * g * g
+    });
+    m.v_b.zip_mut_with(grad_biases, |vv, &g| {
+        *vv = beta2 * *vv + (1.0 - beta2) * g * g
+    });
+    ndarray::Zip::from(&mut *weights)
+        .and(&m.m_w)
+        .and(&m.v_w)
+        .for_each(|w, &mm, &vv| {
+            *w -= lr * ((mm / d1) / ((vv / d2).sqrt() + epsilon) + weight_decay * *w);
+        });
+    ndarray::Zip::from(&mut *biases)
+        .and(&m.m_b)
+        .and(&m.v_b)
+        .for_each(|b, &mm, &vv| {
+            *b -= lr * (mm / d1) / ((vv / d2).sqrt() + epsilon);
+        });
+}
+
 /// Stokastik Gradyan İnişi (SGD) optimizer
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SGD {
@@ -55,6 +170,9 @@ pub struct SGD {
     iterations: usize,
     /// Öğrenme oranının azalma oranı
     decay: Float,
+    /// Katman başına durum (eğitim sırasında tutulur, kaydedilmez)
+    #[serde(skip)]
+    durum: HashMap<usize, Momentler>,
 }
 
 impl SGD {
@@ -68,6 +186,7 @@ impl SGD {
             velocity_biases: None,
             iterations: 0,
             decay: 0.0,
+            durum: HashMap::new(),
         }
     }
 
@@ -78,6 +197,46 @@ impl SGD {
 }
 
 impl Optimizer for SGD {
+    fn update_katman(
+        &mut self,
+        katman: usize,
+        weights: &mut Array2<Float>,
+        biases: &mut Array2<Float>,
+        grad_weights: &ArrayView2<Float>,
+        grad_biases: &ArrayView2<Float>,
+    ) -> Result<()> {
+        boyut_kontrol(weights, biases, grad_weights, grad_biases)?;
+        let lr = self.learning_rate / (1.0 + self.decay * self.iterations as Float);
+        if katman == 0 {
+            self.iterations += 1;
+        }
+        let Some(momentum) = self.momentum else {
+            weights.scaled_add(-lr, grad_weights);
+            biases.scaled_add(-lr, grad_biases);
+            return Ok(());
+        };
+        // Hız `m_w` / `m_b` alanlarında tutulur
+        let m = Momentler::al(&mut self.durum, katman, weights, biases);
+        m.m_w
+            .zip_mut_with(grad_weights, |v, &g| *v = momentum * *v - lr * g);
+        m.m_b
+            .zip_mut_with(grad_biases, |v, &g| *v = momentum * *v - lr * g);
+        if self.nesterov {
+            ndarray::Zip::from(&mut *weights)
+                .and(&m.m_w)
+                .and(grad_weights)
+                .for_each(|w, &v, &g| *w += momentum * v - lr * g);
+            ndarray::Zip::from(&mut *biases)
+                .and(&m.m_b)
+                .and(grad_biases)
+                .for_each(|b, &v, &g| *b += momentum * v - lr * g);
+        } else {
+            *weights += &m.m_w;
+            *biases += &m.m_b;
+        }
+        Ok(())
+    }
+
     fn update(
         &self,
         weights: &mut Array2<Float>,
@@ -169,6 +328,7 @@ impl Optimizer for SGD {
     }
 
     fn reset(&mut self) {
+        self.durum.clear();
         self.velocity_weights = None;
         self.velocity_biases = None;
     }
@@ -195,6 +355,9 @@ pub struct Adam {
     v_biases: Option<Array2<Float>>,
     /// Adım sayacı
     t: usize,
+    /// Katman başına durum (eğitim sırasında tutulur, kaydedilmez)
+    #[serde(skip)]
+    durum: HashMap<usize, Momentler>,
 }
 
 impl Adam {
@@ -210,6 +373,7 @@ impl Adam {
             v_weights: None,
             v_biases: None,
             t: 0,
+            durum: HashMap::new(),
         }
     }
 
@@ -220,6 +384,31 @@ impl Adam {
 }
 
 impl Optimizer for Adam {
+    fn update_katman(
+        &mut self,
+        katman: usize,
+        weights: &mut Array2<Float>,
+        biases: &mut Array2<Float>,
+        grad_weights: &ArrayView2<Float>,
+        grad_biases: &ArrayView2<Float>,
+    ) -> Result<()> {
+        boyut_kontrol(weights, biases, grad_weights, grad_biases)?;
+        let m = Momentler::al(&mut self.durum, katman, weights, biases);
+        adam_adimi(
+            m,
+            self.learning_rate,
+            self.beta1,
+            self.beta2,
+            self.epsilon,
+            0.0,
+            weights,
+            biases,
+            grad_weights,
+            grad_biases,
+        );
+        Ok(())
+    }
+
     fn update(
         &self,
         weights: &mut Array2<Float>,
@@ -302,6 +491,7 @@ impl Optimizer for Adam {
     }
 
     fn reset(&mut self) {
+        self.durum.clear();
         self.m_weights = None;
         self.m_biases = None;
         self.v_weights = None;
@@ -341,6 +531,9 @@ pub struct AdamW {
     v_biases: Option<Array2<Float>>,
     /// Adım sayacı
     t: usize,
+    /// Katman başına durum (eğitim sırasında tutulur, kaydedilmez)
+    #[serde(skip)]
+    durum: HashMap<usize, Momentler>,
 }
 
 impl AdamW {
@@ -363,6 +556,7 @@ impl AdamW {
             v_weights: None,
             v_biases: None,
             t: 0,
+            durum: HashMap::new(),
         }
     }
 
@@ -373,6 +567,31 @@ impl AdamW {
 }
 
 impl Optimizer for AdamW {
+    fn update_katman(
+        &mut self,
+        katman: usize,
+        weights: &mut Array2<Float>,
+        biases: &mut Array2<Float>,
+        grad_weights: &ArrayView2<Float>,
+        grad_biases: &ArrayView2<Float>,
+    ) -> Result<()> {
+        boyut_kontrol(weights, biases, grad_weights, grad_biases)?;
+        let m = Momentler::al(&mut self.durum, katman, weights, biases);
+        adam_adimi(
+            m,
+            self.learning_rate,
+            self.beta1,
+            self.beta2,
+            self.epsilon,
+            self.weight_decay,
+            weights,
+            biases,
+            grad_weights,
+            grad_biases,
+        );
+        Ok(())
+    }
+
     fn update(
         &self,
         weights: &mut Array2<Float>,
@@ -459,6 +678,7 @@ impl Optimizer for AdamW {
     }
 
     fn reset(&mut self) {
+        self.durum.clear();
         self.m_weights = None;
         self.m_biases = None;
         self.v_weights = None;
@@ -488,6 +708,9 @@ pub struct RMSProp {
     cache_weights: Option<Array2<Float>>,
     /// Kare gradyan ortalaması (biases)
     cache_biases: Option<Array2<Float>>,
+    /// Katman başına durum (eğitim sırasında tutulur, kaydedilmez)
+    #[serde(skip)]
+    durum: HashMap<usize, Momentler>,
 }
 
 impl RMSProp {
@@ -499,6 +722,7 @@ impl RMSProp {
             epsilon,
             cache_weights: None,
             cache_biases: None,
+            durum: HashMap::new(),
         }
     }
 
@@ -509,6 +733,33 @@ impl RMSProp {
 }
 
 impl Optimizer for RMSProp {
+    fn update_katman(
+        &mut self,
+        katman: usize,
+        weights: &mut Array2<Float>,
+        biases: &mut Array2<Float>,
+        grad_weights: &ArrayView2<Float>,
+        grad_biases: &ArrayView2<Float>,
+    ) -> Result<()> {
+        boyut_kontrol(weights, biases, grad_weights, grad_biases)?;
+        let (rho, lr, eps) = (self.decay, self.learning_rate, self.epsilon);
+        // Kare gradyan ortalaması `v_w` / `v_b` alanlarında tutulur
+        let m = Momentler::al(&mut self.durum, katman, weights, biases);
+        m.v_w
+            .zip_mut_with(grad_weights, |c, &g| *c = rho * *c + (1.0 - rho) * g * g);
+        m.v_b
+            .zip_mut_with(grad_biases, |c, &g| *c = rho * *c + (1.0 - rho) * g * g);
+        ndarray::Zip::from(&mut *weights)
+            .and(&m.v_w)
+            .and(grad_weights)
+            .for_each(|w, &c, &g| *w -= lr * g / (c.sqrt() + eps));
+        ndarray::Zip::from(&mut *biases)
+            .and(&m.v_b)
+            .and(grad_biases)
+            .for_each(|b, &c, &g| *b -= lr * g / (c.sqrt() + eps));
+        Ok(())
+    }
+
     fn update(
         &self,
         weights: &mut Array2<Float>,
@@ -571,6 +822,7 @@ impl Optimizer for RMSProp {
     }
 
     fn reset(&mut self) {
+        self.durum.clear();
         self.cache_weights = None;
         self.cache_biases = None;
     }
@@ -652,6 +904,81 @@ pub fn create_optimizer_from_params(
 
 #[cfg(test)]
 mod tests {
+    use ndarray::arr2;
+
+    fn adim(opt: &mut dyn Optimizer, katman: usize, w: &mut Array2<Float>, g: Float) {
+        let mut b = Array2::zeros((1, 1));
+        let gw = Array2::from_elem(w.dim(), g);
+        let gb = Array2::zeros((1, 1));
+        opt.update_katman(katman, w, &mut b, &gw.view(), &gb.view())
+            .unwrap();
+    }
+
+    #[test]
+    fn adam_momenti_adimlar_arasinda_korunur() {
+        let mut adam = Adam::new(0.1, 0.9, 0.999, 1e-8);
+        let mut w = arr2(&[[0.0]]);
+        adim(&mut adam, 0, &mut w, 1.0);
+        assert!(
+            (w[[0, 0]] + 0.1).abs() < 1e-6,
+            "ilk adım ≈ -lr: {}",
+            w[[0, 0]]
+        );
+        // Sıfır gradyanda bile birikmiş moment ağırlığı hareket ettirir
+        let once = w[[0, 0]];
+        adim(&mut adam, 0, &mut w, 0.0);
+        let fark = once - w[[0, 0]];
+        assert!((fark - 0.067).abs() < 0.002, "ikinci adım ≈ 0.067: {fark}");
+    }
+
+    #[test]
+    fn adam_katmanlar_ayri_durum_tutar() {
+        let mut adam = Adam::new(0.1, 0.9, 0.999, 1e-8);
+        let mut w0 = arr2(&[[0.0]]);
+        let mut w1 = arr2(&[[0.0, 0.0]]);
+        adim(&mut adam, 0, &mut w0, 1.0);
+        adim(&mut adam, 1, &mut w1, 0.0);
+        // Katman 1 yalnızca sıfır gradyan gördü: hareket etmemeli
+        assert_eq!(w1, arr2(&[[0.0, 0.0]]));
+    }
+
+    #[test]
+    fn adam_ikinci_dereceden_fonksiyonda_yakinsar() {
+        // f(w) = (w - 3)^2, f'(w) = 2(w - 3)
+        let mut adam = Adam::new(0.1, 0.9, 0.999, 1e-8);
+        let mut w = arr2(&[[0.0]]);
+        for _ in 0..500 {
+            let g = 2.0 * (w[[0, 0]] - 3.0);
+            adim(&mut adam, 0, &mut w, g);
+        }
+        assert!((w[[0, 0]] - 3.0).abs() < 0.01, "w = {}", w[[0, 0]]);
+    }
+
+    #[test]
+    fn sgd_momentum_hiz_biriktirir() {
+        let mut sgd = SGD::new(0.1, Some(0.9), false);
+        let mut w = arr2(&[[0.0]]);
+        adim(&mut sgd, 0, &mut w, 1.0); // v = -0.1
+        adim(&mut sgd, 0, &mut w, 1.0); // v = -0.19
+        assert!((w[[0, 0]] + 0.29).abs() < 1e-9, "w = {}", w[[0, 0]]);
+    }
+
+    #[test]
+    fn rmsprop_durumlu_adim() {
+        let mut rms = RMSProp::new(0.01, 0.9, 1e-8);
+        let mut w = arr2(&[[0.0]]);
+        adim(&mut rms, 0, &mut w, 1.0);
+        // cache = 0.1 → adım = 0.01 / sqrt(0.1)
+        assert!((w[[0, 0]] + 0.01 / 0.1f64.sqrt() as Float).abs() < 1e-6);
+        rms.reset();
+        let mut w2 = arr2(&[[0.0]]);
+        adim(&mut rms, 0, &mut w2, 1.0);
+        assert!(
+            (w2[[0, 0]] - w[[0, 0]]).abs() < 1e-9,
+            "reset durumu temizlemeli"
+        );
+    }
+
     use super::*;
     use approx::assert_abs_diff_eq;
     use ndarray::array;

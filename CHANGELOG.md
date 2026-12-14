@@ -24,6 +24,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `examples/hiperparametre_taramasi.turk`
 - **VS Code eklentisi** (`editors/vscode-turk/`) — `.turk` sözdizimi renklendirme, parantez
   eşleştirme ve blok girintisi
+- **Tekrarlayan katmanlar** (`src/rnn.rs`) — `rnn`, `lstm`, `gru`; zamanda geri yayılım,
+  `dizi_dondur` ile üst üste kullanım, JSON kaydet/yükle, sonlu fark gradyan testleri
+- **Öz-dikkat katmanı** (`src/dikkat.rs`) — `dikkat(giris, sekans [, boyut, dizi_dondur])`
+- **Türkçe alt-sözcük (BPE) tokenizer** (`src/metin.rs`) — Türkçe küçük harf (`I→ı`, `İ→i`),
+  deterministik eğitim, kodla/çöz, JSON kaydet/yükle
+- **`metin_veri_yukle`, `tahmin_metin`, `sozluk_kaydet`, `sozluk_yukle`** DSL komutları
+- **Türkçe duygu veri seti** (`examples/veri/duygu.csv`, 600 yorum) ve
+  `examples/duygu_analizi.turk` (LSTM), `examples/duygu_dikkat.turk` (öz-dikkat)
+
+### Fixed
+
+- **Optimizer durumu artık korunuyor** — `Adam`, `AdamW`, `RMSProp` ve momentumlu `SGD`
+  her adımda sıfırdan başlıyordu (moment tahminleri kaybolduğu için Adam pratikte işaret-SGD
+  gibi davranıyordu). Durum artık katman başına tutuluyor; AdamW ağırlık azaltması ayrık uygulanıyor.
 
 ### Changed
 

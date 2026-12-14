@@ -15,9 +15,11 @@ use std::sync::OnceLock;
 
 use crate::aktivasyon::Activation;
 use crate::cnn::{Conv1D, Conv2D, Flatten, MaxPool2D};
+use crate::dikkat::OzDikkat;
 use crate::error::{Result, TurkError};
 use crate::initializers::{GlorotUniform, Zeros};
 use crate::layer::{BatchNormalization, Dense, Dropout, Embedding, Layer};
+use crate::rnn::{HucreTuru, Tekrarlayan};
 
 // ─── Katman Trait (Türkçe API) ─────────────────────────────────────────────
 
@@ -230,6 +232,15 @@ impl KatmanKayit {
                     uret_evrisim1d,
                     "Conv1D",
                     yukle_evrisim1d,
+                )
+                .kaydet("rnn basit_rnn", uret_rnn, "SimpleRNN", yukle_tekrarlayan)
+                .kaydet("lstm", uret_lstm, "LSTM", yukle_tekrarlayan)
+                .kaydet("gru", uret_gru, "GRU", yukle_tekrarlayan)
+                .kaydet(
+                    "dikkat oz_dikkat attention",
+                    uret_dikkat,
+                    "SelfAttention",
+                    yukle_dikkat,
                 );
             k
         })
@@ -568,6 +579,157 @@ fn yukle_gommeli(veri: &KatmanYukleVerisi) -> Result<Box<dyn Layer>> {
         if let Ok(w) = ndarray::Array2::from_shape_vec((kelime, boyut), veri.agirliklar.clone()) {
             layer.set_weights(&w.view())?;
         }
+    }
+    Ok(Box::new(layer))
+}
+
+// ─── RNN / LSTM / GRU ───────────────────────────────────────────────────────
+
+/// `lstm(giris=8, gizli=16, sekans=10 [, dizi_dondur=evet])`
+/// veya konumsal `lstm(8, 16, 10)`.
+fn uret_tekrarlayan(hucre: HucreTuru, ad: &str, params: &str) -> Result<Box<dyn Layer>> {
+    let (named, pos) = named_or_pos_usize(params)?;
+    let strs = named_str_map(params);
+    let al = |anahtarlar: &[&str], sira: usize| -> Result<usize> {
+        anahtarlar
+            .iter()
+            .find_map(|a| named.get(*a).copied())
+            .or_else(|| pos.get(sira).copied())
+            .ok_or_else(|| {
+                TurkError::SyntaxError(format!(
+                    "{ad}: {}=... gerekli (ör. {ad}(giris=8, gizli=16, sekans=10))",
+                    anahtarlar[0]
+                ))
+            })
+    };
+    let giris = al(&["giris", "girdi", "input"], 0)?;
+    let gizli = al(&["gizli", "birim", "units", "hidden"], 1)?;
+    let sekans = al(&["sekans", "uzunluk", "seq"], 2)?;
+    let dizi_dondur = evet_hayir(
+        ad,
+        "dizi_dondur",
+        strs.get("dizi_dondur").or(strs.get("return_sequences")),
+    )?;
+    Ok(Box::new(Tekrarlayan::new(
+        hucre,
+        giris,
+        gizli,
+        sekans,
+        dizi_dondur,
+    )?))
+}
+
+fn uret_rnn(params: &str) -> Result<Box<dyn Layer>> {
+    uret_tekrarlayan(HucreTuru::Basit, "rnn", params)
+}
+fn uret_lstm(params: &str) -> Result<Box<dyn Layer>> {
+    uret_tekrarlayan(HucreTuru::Lstm, "lstm", params)
+}
+fn uret_gru(params: &str) -> Result<Box<dyn Layer>> {
+    uret_tekrarlayan(HucreTuru::Gru, "gru", params)
+}
+
+fn yukle_tekrarlayan(veri: &KatmanYukleVerisi) -> Result<Box<dyn Layer>> {
+    let hucre = match veri.ek("hucre") as i64 {
+        0 => HucreTuru::Basit,
+        1 => HucreTuru::Lstm,
+        2 => HucreTuru::Gru,
+        k => {
+            return Err(TurkError::DeserializationError(format!(
+                "Bilinmeyen tekrarlayan hücre kodu: {k}"
+            )))
+        }
+    };
+    let giris = veri.ek("giris") as usize;
+    let gizli = veri.ek("gizli") as usize;
+    let sekans = veri.ek("sekans") as usize;
+    if giris == 0 || gizli == 0 || sekans == 0 {
+        return Err(TurkError::deserialization_error(
+            "RNN metadata eksik (giris, gizli, sekans)",
+        ));
+    }
+    let mut layer = Tekrarlayan::new(hucre, giris, gizli, sekans, veri.ek("dizi_dondur") > 0.5)?;
+    let wd = layer.weights.dim();
+    let bd = layer.biases.dim();
+    if !veri.agirliklar.is_empty() {
+        let w = ndarray::Array2::from_shape_vec(wd, veri.agirliklar.clone())
+            .map_err(|e| TurkError::DeserializationError(format!("RNN ağırlıkları: {e}")))?;
+        layer.set_weights(&w.view())?;
+    }
+    if !veri.biaslar.is_empty() {
+        let b = ndarray::Array2::from_shape_vec(bd, veri.biaslar.clone())
+            .map_err(|e| TurkError::DeserializationError(format!("RNN bias: {e}")))?;
+        layer.set_biases(&b.view())?;
+    }
+    Ok(Box::new(layer))
+}
+
+// ─── Öz-dikkat ──────────────────────────────────────────────────────────────
+
+fn evet_hayir(ad: &str, anahtar: &str, deger: Option<&String>) -> Result<bool> {
+    match deger.map(|s| s.to_lowercase()) {
+        None => Ok(false),
+        Some(s) => match s.as_str() {
+            "evet" | "dogru" | "doğru" | "true" | "1" => Ok(true),
+            "hayir" | "hayır" | "yanlis" | "yanlış" | "false" | "0" => Ok(false),
+            diger => Err(TurkError::SyntaxError(format!(
+                "{ad}: {anahtar} için evet/hayır bekleniyordu, '{diger}' geldi"
+            ))),
+        },
+    }
+}
+
+/// `dikkat(giris=16, sekans=20 [, boyut=16, dizi_dondur=evet])`
+fn uret_dikkat(params: &str) -> Result<Box<dyn Layer>> {
+    let (named, pos) = named_or_pos_usize(params)?;
+    let strs = named_str_map(params);
+    let giris = named
+        .get("giris")
+        .or(named.get("girdi"))
+        .copied()
+        .or_else(|| pos.first().copied())
+        .ok_or_else(|| {
+            TurkError::SyntaxError(
+                "dikkat: giris=... gerekli (ör. dikkat(giris=16, sekans=20))".into(),
+            )
+        })?;
+    let sekans = named
+        .get("sekans")
+        .or(named.get("uzunluk"))
+        .copied()
+        .or_else(|| pos.get(1).copied())
+        .ok_or_else(|| TurkError::SyntaxError("dikkat: sekans=... gerekli".into()))?;
+    let boyut = named
+        .get("boyut")
+        .or(named.get("cikis"))
+        .copied()
+        .or_else(|| pos.get(2).copied())
+        .unwrap_or(giris);
+    let dizi_dondur = evet_hayir("dikkat", "dizi_dondur", strs.get("dizi_dondur"))?;
+    Ok(Box::new(OzDikkat::new(giris, boyut, sekans, dizi_dondur)?))
+}
+
+fn yukle_dikkat(veri: &KatmanYukleVerisi) -> Result<Box<dyn Layer>> {
+    let giris = veri.ek("giris") as usize;
+    let boyut = veri.ek("boyut") as usize;
+    let sekans = veri.ek("sekans") as usize;
+    if giris == 0 || boyut == 0 || sekans == 0 {
+        return Err(TurkError::deserialization_error(
+            "SelfAttention metadata eksik (giris, boyut, sekans)",
+        ));
+    }
+    let mut layer = OzDikkat::new(giris, boyut, sekans, veri.ek("dizi_dondur") > 0.5)?;
+    let wd = layer.weights.dim();
+    let bd = layer.biases.dim();
+    if !veri.agirliklar.is_empty() {
+        let w = ndarray::Array2::from_shape_vec(wd, veri.agirliklar.clone())
+            .map_err(|e| TurkError::DeserializationError(format!("Dikkat ağırlıkları: {e}")))?;
+        layer.set_weights(&w.view())?;
+    }
+    if !veri.biaslar.is_empty() {
+        let b = ndarray::Array2::from_shape_vec(bd, veri.biaslar.clone())
+            .map_err(|e| TurkError::DeserializationError(format!("Dikkat bias: {e}")))?;
+        layer.set_biases(&b.view())?;
     }
     Ok(Box::new(layer))
 }

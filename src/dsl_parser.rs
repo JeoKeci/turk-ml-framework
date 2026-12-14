@@ -56,6 +56,22 @@ pub enum DslKomut {
     Degerlendir,
     /// `dogruluk()` — doğrulama (yoksa eğitim) kümesinde doğruluk oranı
     Dogruluk,
+    /// `metin_veri_yukle("yorumlar.csv", metin="metin", etiket="etiket", sozluk=300, uzunluk=20)`
+    MetinVeriYukle {
+        icerik: String,
+    },
+    /// `tahmin_metin("çok güzel bir film")`
+    TahminMetin {
+        icerik: String,
+    },
+    /// `sozluk_kaydet("tokenizer.json")`
+    SozlukKaydet {
+        icerik: String,
+    },
+    /// `sozluk_yukle("tokenizer.json")`
+    SozlukYukle {
+        icerik: String,
+    },
 }
 
 /// Tek satırlık komutu ayrıştırır.
@@ -125,6 +141,18 @@ pub fn komut_ayristir(komut: &str, satir_no: usize) -> Result<DslKomut> {
         return Ok(DslKomut::ModeliIkiliYukle { icerik });
     }
 
+    if let Some(icerik) = fonksiyon_ici(ham, "tahmin_metin", satir_no)? {
+        return Ok(DslKomut::TahminMetin { icerik });
+    }
+    if let Some(icerik) = fonksiyon_ici(ham, "metin_veri_yukle", satir_no)? {
+        return Ok(DslKomut::MetinVeriYukle { icerik });
+    }
+    if let Some(icerik) = fonksiyon_ici(ham, "sozluk_kaydet", satir_no)? {
+        return Ok(DslKomut::SozlukKaydet { icerik });
+    }
+    if let Some(icerik) = fonksiyon_ici(ham, "sozluk_yukle", satir_no)? {
+        return Ok(DslKomut::SozlukYukle { icerik });
+    }
     if let Some(icerik) = fonksiyon_ici(ham, "tahmin", satir_no)? {
         return Ok(DslKomut::Tahmin { icerik });
     }

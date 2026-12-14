@@ -65,3 +65,13 @@ TURK projesi, Türkçe odaklı bir yapay zeka dili ve ekosistemi oluşturmayı h
 - [x] Resmi DSL parser (`dsl_parser`) + satır/sütun hata mesajları
 - [x] ONNX JSON export + Python `turk-py` sarmalayıcı
 - [x] Siberpunk CLI log + `grafik_ciz.py`
+
+## Faz 3 — Türkçe NLP ve Dizi Modelleri
+- [x] Optimizer durumu (Adam/AdamW/RMSProp/momentum) adımlar arasında korunuyor
+- [x] RNN / LSTM / GRU katmanları + sonlu fark gradyan testleri
+- [x] Tek başlıklı öz-dikkat katmanı (`dikkat`)
+- [x] Türkçe alt-sözcük (BPE) tokenizer, `metin_veri_yukle`, `tahmin_metin`, `sozluk_kaydet/yukle`
+- [x] Türkçe duygu veri seti (600 yorum) + LSTM ve dikkat örnekleri
+- [ ] Çok başlıklı dikkat, dolgu maskesi, konum kodlaması
+- [ ] Daha büyük, gerçek Türkçe yorum veri seti (lisansı uygun kaynaktan)
+- [ ] Gerçek `.onnx` (protobuf) dışa aktarma

@@ -766,7 +766,8 @@ impl Sequential {
 
             // Optimizer ile güncellemeleri yap
             if let Some(optimizer) = &mut self.optimizer {
-                optimizer.update(
+                optimizer.update_katman(
+                    i,
                     &mut _weights,
                     &mut _biases,
                     &grad_weights.view(),
@@ -784,39 +785,13 @@ impl Sequential {
         Ok(grad_output)
     }
 
-    /// Ağırlık güncellemesi
+    /// Ağırlık güncellemesi.
+    ///
+    /// Gradyanlar [`Sequential::backward`] içinde optimizer'a katman katman
+    /// uygulanır; bu yöntem geriye dönük uyumluluk için vardır ve bir şey yapmaz.
+    /// (Önceden sıfır gradyanla ikinci bir optimizer adımı atıyordu; durumlu
+    /// Adam/momentum ile bu, her batch'te fazladan bir adım demek olurdu.)
     pub fn update(&mut self) -> Result<()> {
-        // Her katmanı güncelle
-        for layer_idx in 0..self.layers.len() {
-            let layer = &mut self.layers[layer_idx];
-
-            // Katman ağırlıklarını ve bias'larını al
-            let weights_view = layer.get_weights()?;
-            let biases_view = layer.get_biases()?;
-
-            // Katman gradyanlarını al (eğer uygulanabilirse)
-            let mut weights = weights_view.to_owned();
-            let mut biases = biases_view.to_owned();
-
-            // Optimizeri kullanarak güncelleme yap (sadece optimizer varsa)
-            if let Some(optimizer) = &mut self.optimizer {
-                // Dummy gradient değerleri oluştur
-                let grad_weights = Array2::<Float>::zeros(weights.dim());
-                let grad_biases = Array2::<Float>::zeros(biases.dim());
-
-                optimizer.update(
-                    &mut weights,
-                    &mut biases,
-                    &grad_weights.view(),
-                    &grad_biases.view(),
-                )?;
-
-                // Güncellenmiş ağırlıkları ve bias'ları geri ayarla
-                layer.set_weights(&weights.view())?;
-                layer.set_biases(&biases.view())?;
-            }
-        }
-
         Ok(())
     }
 

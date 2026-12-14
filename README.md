@@ -48,7 +48,8 @@ Bu vizyon doğrultusunda, TÜRK projesi yalnızca bir dil veya kütüphane deği
 - **Türkçe Programlama Dili**: Yapay sinir ağlarını Türkçe komutlarla tanımlayın ve eğitin
 - **WASM Playground & ALPER Kokpit**: Tarayıcıda DSL + yerli niyet beyni (TF-IDF → `turk` MLP) / açık web araştırma / canlı çıkarım
 - **Kolay Kullanım**: Basit sözdizimi ile karmaşık yapay sinir ağları oluşturun
-- **Çeşitli Ağ Mimarileri**: Yoğun katmanlar, dropout, aktivasyon fonksiyonları ve daha fazlası
+- **Çeşitli Ağ Mimarileri**: Yoğun, evrişim, gömme, RNN / LSTM / GRU ve öz-dikkat katmanları
+- **Türkçe Metin İşleme**: Türkçe kurallarına uygun küçük harf, eklemeli yapıya uygun alt-sözcük (BPE) tokenizer, `metin_veri_yukle` / `tahmin_metin` ve 600 yorumluk Türkçe duygu veri seti
 - **Farklı Optimizasyon Algoritmaları**: SGD, Adam, AdamW, RMSProp
 - **Kapsamlı Kayıp Fonksiyonları**: MSE, MAE, Cross Entropy, Binary Cross Entropy
 - **Metrikler**: Doğruluk, kesinlik, duyarlılık, F1-skoru (ikili sınıflandırmada 0.5 eşiği)
@@ -282,6 +283,31 @@ Bu sözdizimi, makine öğrenimi kavramlarını Türkçe dilinin yapısına uygu
 
 ## 🧪 Örnekler
 
+### Türkçe Duygu Analizi (LSTM)
+
+```turk
+# examples/duygu_analizi.turk
+metin_veri_yukle("examples/veri/duygu.csv", sozluk=300, uzunluk=16, bolme=0.2)
+
+model_olustur()
+katman_ekle(gommeli(kelime=300, boyut=16, sekans=16))
+katman_ekle(lstm(giris=16, gizli=16, sekans=16))
+katman_ekle(yogun(16, 1, "sigmoid"))
+derle(adam(0.01), ikili_capraz_entropi)
+egit(12, 16)
+
+yazdir("Doğrulama doğruluğu:", dogruluk())
+tahmin_metin("Kitap hiç de kötü değildi", "Mağazayı hiç beğenmedim")
+```
+
+```text
+"Kitap hiç de kötü değildi" → olumlu (%95)
+"Mağazayı hiç beğenmedim" → olumsuz (%99)
+```
+
+Doğrulama doğruluğu çalıştırmaya göre yaklaşık %83–93'tür. Öz-dikkat sürümü:
+`examples/duygu_dikkat.turk`.
+
 ### MNIST Sınıflandırıcı
 
 ```rust
@@ -341,7 +367,7 @@ Daha fazla örnek için `examples/` dizinine bakın.
 
 Kaynak: `src/lib.rs` re-export’ları + `KatmanKayit::varsayilan()` / `Activation` / `loss`.
 
-### Katmanlar (`src/layer.rs`, `src/cnn.rs`)
+### Katmanlar (`src/layer.rs`, `src/cnn.rs`, `src/rnn.rs`, `src/dikkat.rs`)
 
 | DSL / Rust | Açıklama |
 |------------|----------|
@@ -350,6 +376,8 @@ Kaynak: `src/lib.rs` re-export’ları + `KatmanKayit::varsayilan()` / `Activati
 | `batch_norm` / `BatchNormalization` | Batch norm |
 | `gommeli` / `Embedding` | Gömme |
 | `evrisim1d` / `Conv1D` | 1D evrişim |
+| `rnn` · `lstm` · `gru` / `rnn::Tekrarlayan` | Tekrarlayan katmanlar (BPTT) |
+| `dikkat` / `dikkat::OzDikkat` | Tek başlıklı öz-dikkat |
 | `conv2d` / `Conv2D` | 2D evrişim |
 | `maxpool` / `MaxPool2D` | Maksimum havuzlama |
 | `flatten` / `Flatten` | Düzleştirme |

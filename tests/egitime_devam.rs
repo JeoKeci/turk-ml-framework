@@ -76,6 +76,8 @@ fn optimizerler() -> Vec<(&'static str, Box<dyn Optimizer>)> {
         ("adam", Box::new(Adam::new(0.01, 0.8, 0.99, 1e-7))),
         ("adamw", Box::new(AdamW::new(0.01, 0.9, 0.999, 1e-8, 0.1))),
         ("rmsprop", Box::new(RMSProp::new(0.01, 0.8, 1e-8))),
+        ("nadam", Box::new(Nadam::new(0.01, 0.8, 0.99, 1e-7))),
+        ("adagrad", Box::new(AdaGrad::new(0.05, 1e-9))),
     ]
 }
 

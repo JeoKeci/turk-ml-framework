@@ -2081,6 +2081,8 @@ fn optimizer_olustur(ad: &str, lr: Option<f64>) -> Result<Box<dyn crate::optimiz
         "adam" => Ok(Box::new(Adam::new(lr, 0.9, 0.999, 1e-8))),
         "adamw" => Ok(Box::new(AdamW::new(lr, 0.9, 0.999, 1e-8, 0.01))),
         "rmsprop" => Ok(Box::new(RMSProp::new(lr, 0.9, 1e-8))),
+        "nadam" => Ok(Box::new(crate::optimizer::Nadam::new(lr, 0.9, 0.999, 1e-8))),
+        "adagrad" => Ok(Box::new(crate::optimizer::AdaGrad::new(lr, 1e-10))),
         _ => Err(TurkError::ValueError(format!(
             "Desteklenmeyen optimizasyon algoritması: {ad}"
         ))),

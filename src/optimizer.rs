@@ -265,6 +265,21 @@ pub fn optimizer_kayittan(k: &OptimizerKaydi) -> Result<Box<dyn Optimizer>> {
             o.durum = durum;
             Ok(Box::new(o))
         }
+        "nadam" => {
+            let mut o = Nadam::new(
+                lr,
+                k.beta1.unwrap_or(0.9),
+                k.beta2.unwrap_or(0.999),
+                k.epsilon.unwrap_or(1e-8),
+            );
+            o.durum = durum;
+            Ok(Box::new(o))
+        }
+        "adagrad" => {
+            let mut o = AdaGrad::new(lr, k.epsilon.unwrap_or(1e-10));
+            o.durum = durum;
+            Ok(Box::new(o))
+        }
         diger => Err(TurkError::ValueError(format!(
             "Bilinmeyen optimizer: {diger}"
         ))),
@@ -821,6 +836,213 @@ impl Optimizer for RMSProp {
     }
 }
 
+/// Nadam: Nesterov momentumlu Adam (Dozat 2016).
+///
+/// `m̂ = β1·m/(1−β1^(t+1)) + (1−β1)·g/(1−β1^t)`, `v̂ = v/(1−β2^t)`,
+/// `w ← w − lr·m̂/(√v̂ + ε)`. Momentum çizelgesi (ψ) kullanılmaz; optax
+/// `nadam` ile aynı biçimdir.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Nadam {
+    learning_rate: Float,
+    beta1: Float,
+    beta2: Float,
+    epsilon: Float,
+    #[serde(skip)]
+    durum: HashMap<usize, Momentler>,
+}
+
+impl Nadam {
+    pub fn new(learning_rate: Float, beta1: Float, beta2: Float, epsilon: Float) -> Self {
+        Self {
+            learning_rate,
+            beta1,
+            beta2,
+            epsilon,
+            durum: HashMap::new(),
+        }
+    }
+
+    pub fn default() -> Self {
+        Self::new(0.002, 0.9, 0.999, 1e-8)
+    }
+}
+
+impl Optimizer for Nadam {
+    fn update_katman(
+        &mut self,
+        katman: usize,
+        weights: &mut Array2<Float>,
+        biases: &mut Array2<Float>,
+        grad_weights: &ArrayView2<Float>,
+        grad_biases: &ArrayView2<Float>,
+    ) -> Result<()> {
+        boyut_kontrol(weights, biases, grad_weights, grad_biases)?;
+        let (lr, b1, b2, eps) = (self.learning_rate, self.beta1, self.beta2, self.epsilon);
+        let m = Momentler::al(&mut self.durum, katman, weights, biases);
+        m.t += 1;
+        let d1 = 1.0 - b1.powi(m.t);
+        let d1_sonraki = 1.0 - b1.powi(m.t + 1);
+        let d2 = 1.0 - b2.powi(m.t);
+        let adim = |p: &mut Array2<Float>,
+                    mm: &mut Array2<Float>,
+                    vv: &mut Array2<Float>,
+                    g: &ArrayView2<Float>| {
+            ndarray::Zip::from(p)
+                .and(mm)
+                .and(vv)
+                .and(g)
+                .for_each(|p, m, v, &g| {
+                    *m = b1 * *m + (1.0 - b1) * g;
+                    *v = b2 * *v + (1.0 - b2) * g * g;
+                    let m_hat = b1 * *m / d1_sonraki + (1.0 - b1) * g / d1;
+                    *p -= lr * m_hat / ((*v / d2).sqrt() + eps);
+                });
+        };
+        adim(weights, &mut m.m_w, &mut m.v_w, grad_weights);
+        adim(biases, &mut m.m_b, &mut m.v_b, grad_biases);
+        Ok(())
+    }
+
+    /// Durumsuz tek adım (bkz. [`Optimizer::update`]).
+    fn update(
+        &self,
+        weights: &mut Array2<Float>,
+        biases: &mut Array2<Float>,
+        grad_weights: &ArrayView2<Float>,
+        grad_biases: &ArrayView2<Float>,
+    ) -> Result<()> {
+        Self::new(self.learning_rate, self.beta1, self.beta2, self.epsilon).update_katman(
+            0,
+            weights,
+            biases,
+            grad_weights,
+            grad_biases,
+        )
+    }
+
+    fn learning_rate(&self) -> Float {
+        self.learning_rate
+    }
+
+    fn set_learning_rate(&mut self, learning_rate: Float) {
+        self.learning_rate = learning_rate;
+    }
+
+    fn reset(&mut self) {
+        self.durum.clear();
+    }
+
+    fn clone_box(&self) -> Box<dyn Optimizer> {
+        Box::new(self.clone())
+    }
+
+    fn optimizer_type(&self) -> &'static str {
+        "nadam"
+    }
+
+    fn kayit(&self) -> Option<OptimizerKaydi> {
+        let mut k = OptimizerKaydi::yeni("nadam", self.learning_rate);
+        k.beta1 = Some(self.beta1);
+        k.beta2 = Some(self.beta2);
+        k.epsilon = Some(self.epsilon);
+        k.katmanlar = durumu_kaydet(&self.durum);
+        Some(k)
+    }
+}
+
+/// AdaGrad (Duchi vd. 2011): `G ← G + g²`, `w ← w − lr·g/(√G + ε)`.
+/// Kare gradyan toplamı `v_w`/`v_b` alanlarında tutulur.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AdaGrad {
+    learning_rate: Float,
+    epsilon: Float,
+    #[serde(skip)]
+    durum: HashMap<usize, Momentler>,
+}
+
+impl AdaGrad {
+    pub fn new(learning_rate: Float, epsilon: Float) -> Self {
+        Self {
+            learning_rate,
+            epsilon,
+            durum: HashMap::new(),
+        }
+    }
+
+    pub fn default() -> Self {
+        Self::new(0.01, 1e-10)
+    }
+}
+
+impl Optimizer for AdaGrad {
+    fn update_katman(
+        &mut self,
+        katman: usize,
+        weights: &mut Array2<Float>,
+        biases: &mut Array2<Float>,
+        grad_weights: &ArrayView2<Float>,
+        grad_biases: &ArrayView2<Float>,
+    ) -> Result<()> {
+        boyut_kontrol(weights, biases, grad_weights, grad_biases)?;
+        let (lr, eps) = (self.learning_rate, self.epsilon);
+        let m = Momentler::al(&mut self.durum, katman, weights, biases);
+        m.t += 1;
+        let adim = |p: &mut Array2<Float>, gg: &mut Array2<Float>, g: &ArrayView2<Float>| {
+            ndarray::Zip::from(p).and(gg).and(g).for_each(|p, gg, &g| {
+                *gg += g * g;
+                *p -= lr * g / (gg.sqrt() + eps);
+            });
+        };
+        adim(weights, &mut m.v_w, grad_weights);
+        adim(biases, &mut m.v_b, grad_biases);
+        Ok(())
+    }
+
+    /// Durumsuz tek adım (bkz. [`Optimizer::update`]).
+    fn update(
+        &self,
+        weights: &mut Array2<Float>,
+        biases: &mut Array2<Float>,
+        grad_weights: &ArrayView2<Float>,
+        grad_biases: &ArrayView2<Float>,
+    ) -> Result<()> {
+        Self::new(self.learning_rate, self.epsilon).update_katman(
+            0,
+            weights,
+            biases,
+            grad_weights,
+            grad_biases,
+        )
+    }
+
+    fn learning_rate(&self) -> Float {
+        self.learning_rate
+    }
+
+    fn set_learning_rate(&mut self, learning_rate: Float) {
+        self.learning_rate = learning_rate;
+    }
+
+    fn reset(&mut self) {
+        self.durum.clear();
+    }
+
+    fn clone_box(&self) -> Box<dyn Optimizer> {
+        Box::new(self.clone())
+    }
+
+    fn optimizer_type(&self) -> &'static str {
+        "adagrad"
+    }
+
+    fn kayit(&self) -> Option<OptimizerKaydi> {
+        let mut k = OptimizerKaydi::yeni("adagrad", self.learning_rate);
+        k.epsilon = Some(self.epsilon);
+        k.katmanlar = durumu_kaydet(&self.durum);
+        Some(k)
+    }
+}
+
 /// Optimizer tipine göre optimizer oluşturur
 pub fn create_optimizer(optimizer_type: &str) -> Result<Box<dyn Optimizer>> {
     match optimizer_type.to_lowercase().as_str() {
@@ -828,6 +1050,8 @@ pub fn create_optimizer(optimizer_type: &str) -> Result<Box<dyn Optimizer>> {
         "adam" => Ok(Box::new(Adam::default())),
         "adamw" => Ok(Box::new(AdamW::default())),
         "rmsprop" => Ok(Box::new(RMSProp::default())),
+        "nadam" => Ok(Box::new(Nadam::default())),
+        "adagrad" => Ok(Box::new(AdaGrad::default())),
         _ => Err(TurkError::ValueError(format!(
             "Bilinmeyen optimizer: {}",
             optimizer_type
@@ -880,6 +1104,16 @@ pub fn create_optimizer_from_params(
             let epsilon_val = epsilon.unwrap_or(1e-8);
             Ok(Box::new(RMSProp::new(learning_rate, decay, epsilon_val)))
         }
+        "nadam" => Ok(Box::new(Nadam::new(
+            learning_rate,
+            beta1.unwrap_or(0.9),
+            beta2.unwrap_or(0.999),
+            epsilon.unwrap_or(1e-8),
+        ))),
+        "adagrad" => Ok(Box::new(AdaGrad::new(
+            learning_rate,
+            epsilon.unwrap_or(1e-10),
+        ))),
         _ => Err(TurkError::ValueError(format!(
             "Bilinmeyen optimizer: {}",
             optimizer_type
@@ -1016,6 +1250,59 @@ mod tests {
             assert!((a - b).abs() < 1e-6, "{adimlar:?}");
         }
         assert_eq!(sgd.kayit().unwrap().iterations, 3);
+    }
+
+    /// Nadam ve AdaGrad, Python'da makale formülüyle ayrıca hesaplanmış
+    /// üç adımlık referansla karşılaştırılır (g = 1, −0.5, 2; w0 = 0.5).
+    #[test]
+    fn nadam_adagrad_referans() {
+        let referans: [(Box<dyn Optimizer>, [f64; 3]); 2] = [
+            (
+                Box::new(Nadam::new(0.1, 0.9, 0.999, 1e-8)),
+                [0.3526315804210526, 0.3691179412468127, 0.26667132665097587],
+            ),
+            (
+                Box::new(AdaGrad::new(0.1, 1e-10)),
+                [0.40000000001, 0.4447213595559958, 0.35743420346540833],
+            ),
+        ];
+        for (mut opt, beklenen) in referans {
+            let mut w = arr2(&[[0.5]]);
+            for (g, b) in [1.0, -0.5, 2.0].into_iter().zip(beklenen) {
+                adim(opt.as_mut(), 0, &mut w, g);
+                let tol = if std::mem::size_of::<Float>() == 4 {
+                    1e-5
+                } else {
+                    1e-12
+                };
+                assert!(
+                    (w[[0, 0]] - b as Float).abs() < tol,
+                    "{}: {} ≠ {b}",
+                    opt.optimizer_type(),
+                    w[[0, 0]]
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn nadam_adagrad_yakinsar() {
+        for mut opt in [
+            Box::new(Nadam::new(0.1, 0.9, 0.999, 1e-8)) as Box<dyn Optimizer>,
+            Box::new(AdaGrad::new(0.5, 1e-10)),
+        ] {
+            let mut w = arr2(&[[0.0]]);
+            for _ in 0..500 {
+                let g = 2.0 * (w[[0, 0]] - 3.0);
+                adim(opt.as_mut(), 0, &mut w, g);
+            }
+            assert!(
+                (w[[0, 0]] - 3.0).abs() < 0.01,
+                "{}: {}",
+                opt.optimizer_type(),
+                w[[0, 0]]
+            );
+        }
     }
 
     #[test]

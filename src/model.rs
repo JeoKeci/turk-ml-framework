@@ -459,6 +459,19 @@ struct OptimizerParams {
     weight_decay: Option<Float>,
 }
 
+/// Kayıp NaN ya da sonsuz olduysa eğitimi açıklayıcı bir hatayla durdurur:
+/// ağırlıklar bozulmuştur, devam etmek yalnızca NaN tahmin üretir.
+fn kayip_sonlu_mu(kayip: Float) -> Result<()> {
+    if kayip.is_finite() {
+        Ok(())
+    } else {
+        Err(TurkError::RuntimeError(format!(
+            "Eğitim ıraksadı: kayıp {kayip} oldu. Öğrenme oranını düşürün \
+             (ör. adam(0.001)) ya da girdileri ölçekleyin (0–1 aralığı)."
+        )))
+    }
+}
+
 impl Sequential {
     /// Yeni bir boş sıralı model oluşturur
     ///
@@ -1056,6 +1069,7 @@ impl Sequential {
             let y_pred = self.forward(&x_batch.view())?;
 
             let (batch_loss, grad) = self.batch_loss_and_grad(&y_batch.view(), &y_pred.view())?;
+            kayip_sonlu_mu(batch_loss)?;
             total_loss += batch_loss;
 
             self.backward(&grad.view())?;
@@ -1282,6 +1296,7 @@ impl Sequential {
             let (x_batch, y_batch) = batch_result?;
             let y_pred = self.forward(&x_batch.view())?;
             let (batch_loss, grad) = self.batch_loss_and_grad(&y_batch.view(), &y_pred.view())?;
+            kayip_sonlu_mu(batch_loss)?;
             total_loss += batch_loss;
 
             self.backward(&grad.view())?;

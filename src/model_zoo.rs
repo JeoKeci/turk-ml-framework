@@ -273,17 +273,18 @@ pub fn zoo_listesi_metin() -> String {
     out.push_str("╠══════════════════════════════════════════════════════════════╣\n");
 
     if manifest.models.is_empty() {
-        out.push_str("║  (Model bulunamadı)                                          ║\n");
+        out.push_str(&kutu_satiri("  (Model bulunamadı)"));
     } else {
         for m in &manifest.models {
-            out.push_str(&format!("║  {:<12} — {:<44} ║\n", m.id, kisalt(&m.ad, 44)));
-            let acik = kisalt(&m.aciklama, 58);
-            out.push_str(&format!("║               {acik:<58} ║\n"));
+            out.push_str(&kutu_satiri(&format!("  {:<12} — {}", m.id, m.ad)));
+            for parca in sar(&m.aciklama, KUTU_GENISLIK - 16) {
+                out.push_str(&kutu_satiri(&format!("               {parca}")));
+            }
             if !m.etiketler.is_empty() {
-                out.push_str(&format!(
-                    "║               etiketler: {} ║\n",
+                out.push_str(&kutu_satiri(&format!(
+                    "               etiketler: {}",
                     m.etiketler.join(", ")
-                ));
+                )));
             }
         }
     }
@@ -292,6 +293,36 @@ pub fn zoo_listesi_metin() -> String {
     out.push_str("║  model_indir(\"id\")  |  turk zoo indir <id>                   ║\n");
     out.push_str("╚══════════════════════════════════════════════════════════════╝\n");
     out
+}
+
+/// Zoo listesi kutusunun iç genişliği (karakter).
+const KUTU_GENISLIK: usize = 62;
+
+/// Metni kutu genişliğine (karakter sayısıyla) kısaltıp doldurur: `║…║`.
+fn kutu_satiri(icerik: &str) -> String {
+    let metin = kisalt(icerik, KUTU_GENISLIK - 1);
+    let bosluk = KUTU_GENISLIK - metin.chars().count();
+    format!("║{metin}{}║\n", " ".repeat(bosluk))
+}
+
+/// Metni sözcük sınırlarından `genislik` karakterlik satırlara böler.
+fn sar(metin: &str, genislik: usize) -> Vec<String> {
+    let mut satirlar = Vec::new();
+    let mut satir = String::new();
+    for sozcuk in metin.split_whitespace() {
+        let ek = usize::from(!satir.is_empty());
+        if !satir.is_empty() && satir.chars().count() + ek + sozcuk.chars().count() > genislik {
+            satirlar.push(std::mem::take(&mut satir));
+        }
+        if !satir.is_empty() {
+            satir.push(' ');
+        }
+        satir.push_str(sozcuk);
+    }
+    if !satir.is_empty() {
+        satirlar.push(satir);
+    }
+    satirlar
 }
 
 /// Tek model detay metni
@@ -382,6 +413,18 @@ mod tests {
         }
         for (y, icerik) in GOMULU_DOSYALAR {
             assert_eq!(&fs::read(kok.join(y)).unwrap(), icerik, "{y}");
+        }
+    }
+
+    #[test]
+    fn zoo_listesi_hizali() {
+        let metin = zoo_listesi_metin();
+        for satir in metin.lines() {
+            assert_eq!(
+                satir.chars().count(),
+                KUTU_GENISLIK + 2,
+                "kutu satırı hizasız: {satir:?}"
+            );
         }
     }
 

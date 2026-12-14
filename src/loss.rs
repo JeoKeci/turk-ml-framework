@@ -417,6 +417,19 @@ impl Loss for BinaryCrossentropy {
     }
 }
 
+/// Seyrek etiketi sınıf indeksine çevirir; aralık dışıysa panik yerine hata verir.
+fn seyrek_sinif(etiket: Float, sinif_sayisi: usize) -> Result<usize> {
+    if etiket.is_finite() && etiket >= 0.0 && (etiket as usize) < sinif_sayisi {
+        Ok(etiket as usize)
+    } else {
+        Err(TurkError::DimensionMismatch(format!(
+            "Seyrek etiket {etiket}, {sinif_sayisi} sınıflı çıkış için geçersiz \
+             (0..{} bekleniyor)",
+            sinif_sayisi.saturating_sub(1)
+        )))
+    }
+}
+
 /// Sparse Categorical Crossentropy
 #[derive(Debug, Serialize, Deserialize)]
 pub struct SparseCategoricalCrossentropy;
@@ -427,7 +440,7 @@ impl Loss for SparseCategoricalCrossentropy {
         let y_pred = y_pred.mapv(|v| v.max(epsilon).min(1.0 - epsilon));
         let mut loss = 0.0;
         for i in 0..y_true.nrows() {
-            let class = y_true[[i, 0]] as usize;
+            let class = seyrek_sinif(y_true[[i, 0]], y_pred.ncols())?;
             loss -= y_pred[[i, class]].ln();
         }
         Ok(loss / y_true.len() as Float)
@@ -442,7 +455,7 @@ impl Loss for SparseCategoricalCrossentropy {
         let y_pred = y_pred.mapv(|v| v.max(epsilon).min(1.0 - epsilon));
         let mut grad = Array2::zeros(y_pred.raw_dim());
         for i in 0..y_true.nrows() {
-            let class = y_true[[i, 0]] as usize;
+            let class = seyrek_sinif(y_true[[i, 0]], y_pred.ncols())?;
             grad[[i, class]] = y_pred[[i, class]] - 1.0;
         }
         Ok(grad / y_true.len() as Float)

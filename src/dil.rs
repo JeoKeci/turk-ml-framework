@@ -1062,6 +1062,7 @@ impl TurkDil {
         let model = self.model.as_mut().ok_or_else(|| {
             TurkError::RuntimeError("Önce model oluşturmalı ve derlemelisiniz".into())
         })?;
+        egitim_on_kosullari(model)?;
 
         let veri_ozellik = veri.ozellik_sayisi();
         if let Some(ilk_katman) = model.layers.first() {
@@ -1258,8 +1259,13 @@ impl TurkDil {
         if let Some(yol) = ilk_tirnakli_deger(icerik) {
             let yerlesik = matches!(yol.to_lowercase().as_str(), "xor" | "kume");
             if !yerlesik && !std::path::Path::new(&yol).exists() {
+                let ipucu = if yol.to_lowercase().contains("mnist") {
+                    format!(" (indirmek için: turk veri mnist {yol})")
+                } else {
+                    String::new()
+                };
                 warn!(
-                    "⚠ '{yol}' bulunamadı — veri boyutu kontrolü atlandı \
+                    "⚠ '{yol}' bulunamadı{ipucu} — veri boyutu kontrolü atlandı \
                      (çalıştırmadan önce dosyayı oluşturun)"
                 );
                 self.harici_veri_bekleniyor = true;
@@ -1282,12 +1288,7 @@ impl TurkDil {
         let model = self.model.as_ref().ok_or_else(|| {
             TurkError::RuntimeError("Önce model oluşturmalı ve derlemelisiniz".into())
         })?;
-
-        if model.optimizer.is_none() {
-            return Err(TurkError::RuntimeError(
-                "Model derlenmemiş. Önce derle(adam) veya derle(sgd) kullanın.".into(),
-            ));
-        }
+        egitim_on_kosullari(model)?;
 
         let veri_ismi = match self.aktif_veri.clone() {
             Some(v) => v,
@@ -1910,6 +1911,13 @@ fn derle_parametreleri_parse(icerik: &str) -> Result<DerleParametreleri> {
 }
 
 fn optimizer_olustur(ad: &str, lr: Option<f64>) -> Result<Box<dyn crate::optimizer::Optimizer>> {
+    if let Some(oran) = lr {
+        if !oran.is_finite() || oran <= 0.0 {
+            return Err(TurkError::ValueError(format!(
+                "Öğrenme oranı pozitif bir sayı olmalı, gelen: {oran} (ör. adam(0.001))"
+            )));
+        }
+    }
     let lr = dtype::from_f64(lr.unwrap_or(0.001));
     match ad.to_lowercase().as_str() {
         "sgd" => Ok(Box::new(SGD::new(lr, None, false))),
@@ -1922,6 +1930,21 @@ fn optimizer_olustur(ad: &str, lr: Option<f64>) -> Result<Box<dyn crate::optimiz
     }
 }
 
+/// `egit` için ortak ön koşullar — hem `turk check` hem çalıştırma aynı mesajı verir.
+fn egitim_on_kosullari(model: &Sequential) -> Result<()> {
+    if model.layers.is_empty() {
+        return Err(TurkError::RuntimeError(
+            "Modelde hiç katman yok. Önce katman_ekle(...) ile katman ekleyin.".into(),
+        ));
+    }
+    if model.optimizer.is_none() {
+        return Err(TurkError::RuntimeError(
+            "Model derlenmemiş. Önce derle(adam) veya derle(sgd) kullanın.".into(),
+        ));
+    }
+    Ok(())
+}
+
 /// Etiketlerin modele verilmeden önce nasıl dönüştürüleceği.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum EtiketDonusumu {
@@ -1931,6 +1954,8 @@ enum EtiketDonusumu {
     OneHot(usize),
     /// İkili çapraz entropi: etiketler 0 ile 1 arasında olmalı.
     Ikili,
+    /// Seyrek çapraz entropi: etiketler 0..k−1 arası tamsayı sınıf kimliği olmalı.
+    Seyrek(usize),
 }
 
 /// Veri etiketleri ile modelin çıkış boyutunu ve kayıp fonksiyonunu karşılaştırır.
@@ -1963,7 +1988,7 @@ fn etiket_uyumu(
                     .into(),
             ));
         }
-        return Ok(EtiketDonusumu::Yok);
+        return Ok(EtiketDonusumu::Seyrek(cikti));
     }
     if etiket_sutun == cikti {
         if kayip == "binary_crossentropy" {
@@ -2000,22 +2025,35 @@ fn etiketleri_donustur(
             }
             return Ok(y);
         }
+        EtiketDonusumu::Seyrek(k) => {
+            sinif_kimliklerini_dogrula(&y, k)?;
+            return Ok(y);
+        }
         EtiketDonusumu::OneHot(k) => k,
     };
+    sinif_kimliklerini_dogrula(&y, k)?;
     let mut cikis = ndarray::Array2::<Float>::zeros((y.nrows(), k));
     for (i, &deger) in y.column(0).iter().enumerate() {
+        cikis[[i, deger.round() as usize]] = 1.0;
+    }
+    Ok(cikis)
+}
+
+/// Tek sütunlu etiketlerin 0..k−1 arası tamsayı olduğunu doğrular.
+fn sinif_kimliklerini_dogrula(y: &ndarray::Array2<Float>, k: usize) -> Result<()> {
+    for &deger in y.column(0).iter() {
         let sinif = deger.round();
-        if (deger - sinif).abs() > 1e-6 || sinif < 0.0 || sinif as usize >= k {
+        if !deger.is_finite() || (deger - sinif).abs() > 1e-6 || sinif < 0.0 || sinif as usize >= k
+        {
             return Err(TurkError::DataError(format!(
                 "Etiket {deger} geçerli bir sınıf kimliği değil: model {k} çıkışlı, \
-                 etiketler 0..{} arası tamsayı olmalı. Regresyon için son katmanı \
-                 1 çıkışlı yapın.",
+                 etiketler 0..{} arası tamsayı olmalı. Daha fazla sınıf varsa son katmanın \
+                 çıkış sayısını artırın; regresyon için son katmanı 1 çıkışlı yapın.",
                 k - 1
             )));
         }
-        cikis[[i, sinif as usize]] = 1.0;
     }
-    Ok(cikis)
+    Ok(())
 }
 
 fn egit_parametreleri_parse(icerik: &str) -> Result<EgitParametreleri> {
@@ -2472,7 +2510,7 @@ mod tests {
         );
         assert_eq!(
             etiket_uyumu(1, 4, "sparse_categorical_crossentropy", "x").unwrap(),
-            Yok
+            Seyrek(4)
         );
         // çok sütunlu etiket, tek çıkış → panik yerine açıklayıcı hata
         assert!(matches!(
@@ -2493,6 +2531,9 @@ mod tests {
         assert!(etiketleri_donustur(ndarray::array![[3.0]], EtiketDonusumu::OneHot(3)).is_err());
         assert!(etiketleri_donustur(ndarray::array![[0.5]], EtiketDonusumu::OneHot(3)).is_err());
         assert!(etiketleri_donustur(ndarray::array![[2.0]], EtiketDonusumu::Ikili).is_err());
+        // seyrek: etiket çıkış sayısını aşarsa panik yerine hata
+        assert!(etiketleri_donustur(ndarray::array![[1.0]], EtiketDonusumu::Seyrek(2)).is_ok());
+        assert!(etiketleri_donustur(ndarray::array![[5.0]], EtiketDonusumu::Seyrek(2)).is_err());
     }
 
     #[test]
@@ -2556,5 +2597,74 @@ mod tests {
         k.kontrol_et(&format!("yukle(\"{yol}\")")).unwrap();
         k.kontrol_et("tahmin([[0.0, 1.0]])").unwrap();
         assert!(k.kontrol_et("tahmin([[0.0, 1.0, 2.0]])").is_err());
+    }
+
+    #[test]
+    fn egit_on_kosullari_iki_modda_ayni() {
+        for kontrol in [true, false] {
+            let mut dil = TurkDil::new();
+            dil.calistir("veri_yukle(\"xor\")").unwrap();
+            dil.calistir("model_olustur()").unwrap();
+            dil.calistir("derle(adam(0.01), mse)").unwrap();
+            let hata = if kontrol {
+                dil.kontrol_et("egit(2, 4)").unwrap_err()
+            } else {
+                dil.calistir("egit(2, 4)").unwrap_err()
+            };
+            assert!(hata.to_string().contains("hiç katman yok"), "{hata}");
+
+            let mut dil = TurkDil::new();
+            dil.calistir("veri_yukle(\"xor\")").unwrap();
+            dil.calistir("model_olustur()").unwrap();
+            dil.calistir("katman_ekle(yogun(2, 1, \"sigmoid\"))")
+                .unwrap();
+            let hata = if kontrol {
+                dil.kontrol_et("egit(2, 4)").unwrap_err()
+            } else {
+                dil.calistir("egit(2, 4)").unwrap_err()
+            };
+            assert!(hata.to_string().contains("derlenmemiş"), "{hata}");
+        }
+    }
+
+    #[test]
+    fn gecersiz_ogrenme_orani_reddedilir() {
+        let mut dil = TurkDil::new();
+        dil.calistir("model_olustur()").unwrap();
+        dil.calistir("katman_ekle(yogun(2, 1, \"sigmoid\"))")
+            .unwrap();
+        assert!(dil.calistir("derle(adam(-1), mse)").is_err());
+        assert!(dil.calistir("derle(sgd(0), mse)").is_err());
+        assert!(dil.calistir("katman_ekle(yogun(1, 0, \"relu\"))").is_err());
+    }
+
+    #[test]
+    fn iraksayan_egitim_durur() {
+        let mut dil = TurkDil::new();
+        dil.calistir("veri_yukle(\"kume\")").unwrap();
+        dil.calistir("model_olustur()").unwrap();
+        dil.calistir("katman_ekle(yogun(2, 8, \"relu\"))").unwrap();
+        dil.calistir("katman_ekle(yogun(8, 1, \"linear\"))")
+            .unwrap();
+        dil.calistir("derle(sgd(10), mse)").unwrap();
+        let hata = dil.calistir("egit(20, 4)").unwrap_err();
+        assert!(hata.to_string().contains("ıraksadı"), "{hata}");
+    }
+
+    #[test]
+    fn seyrek_etiket_siniri_panik_vermez() {
+        let dizin = tempfile::tempdir().unwrap();
+        let yol = dizin.path().join("c.csv");
+        std::fs::write(&yol, "a,b,hedef\n0,1,0\n1,0,5\n1,1,1\n0,0,0\n").unwrap();
+        let yol = yol.display().to_string().replace('\\', "/");
+        let mut dil = TurkDil::new();
+        dil.calistir(&format!("veri_yukle(\"{yol}\")")).unwrap();
+        dil.calistir("model_olustur()").unwrap();
+        dil.calistir("katman_ekle(yogun(2, 2, \"softmax\"))")
+            .unwrap();
+        dil.calistir("derle(adam(0.01), seyrek_capraz_entropi)")
+            .unwrap();
+        let hata = dil.calistir("egit(1, 4)").unwrap_err();
+        assert!(hata.to_string().contains("sınıf kimliği"), "{hata}");
     }
 }

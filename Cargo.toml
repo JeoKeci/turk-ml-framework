@@ -55,7 +55,9 @@ required-features = ["gui"]
 # Özellikleri (Features) yeniden düzenleyelim
 [features]
 # parallel: Rayon ile cihaz=paralel (yalnızca native; WASM --no-default-features kullanır)
-default = ["csv", "parallel"]
+default = ["csv", "parallel", "indir"]
+# indir: `turk veri mnist` ile MNIST'i indirip CSV'ye çevirme (HTTP + gzip)
+indir = ["dep:ureq", "dep:flate2"]
 # full: CLI/GUI ortak yardımcı (chrono). Örnek-only crates → [dev-dependencies].
 full = ["chrono"]
 cli = ["full"]
@@ -101,6 +103,10 @@ js-sys = { version = "0.3", optional = true }
 # Metin işleme
 regex = "1.7.1"
 logos = "0.12.1"
+
+# Veri indirme (feature = "indir")
+ureq = { version = "2.12", optional = true }
+flate2 = { version = "1.0", optional = true }
 
 # Seçimlik bağımlılıklar (feature flags ile kontrol edilir)
 chrono = { version = "0.4.23", optional = true }

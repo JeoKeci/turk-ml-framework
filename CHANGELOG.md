@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `turk veri mnist [dosya.csv] [satir]` — MNIST'i indirip `veri_yukle` biçiminde CSV'ye çevirir
+  (`TURK_MNIST_KAYNAK` ile başka ayna ya da yerel dizin); MNIST dosyası bulunamadığında hata
+  mesajı bu komutu önerir
 - `egit(..., gecmis="yol.json")` — eğitim geçmişinin yazılacağı dosya
 - `turk --version` / `turk -V`
 - Intel macOS (x86_64) PyPI wheel'i
@@ -26,6 +29,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Python sarmalayıcısı (`python/`) yerel paket adı `turk-ml-sarmalayici`
 
 ### Fixed
+
+- `seyrek_capraz_entropi` ile çıkış sayısını aşan etiket panik yerine açıklayıcı hata verir
+- Kayıp NaN/sonsuz olduğunda eğitim sessizce sürmek yerine öneriyle durur
+- Sıfır ya da negatif öğrenme oranı, sıfır birimli `yogun` / `batch_norm` / `flatten` reddedilir
+- `turk check`, katmansız ya da derlenmemiş modelde `egit`'i çalıştırmayla aynı mesajla reddeder
+- Duygu Zoo modeli dropout + erken durdurma ile daha kararlı
+- `turk zoo list` kutu hizası ve uzun açıklamaların satır kaydırması; banner hizası
+- Karıştırma testi kararsızlığı; CSV testleri geçici dizine yazar
 
 - Model Zoo, `pip install turk-ml` / `cargo install turk-ml` ile kurulan `turk`'te depo olmadan
   çalışır (dosyalar ikiliye gömülü)

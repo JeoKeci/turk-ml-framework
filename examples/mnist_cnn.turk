@@ -1,7 +1,7 @@
 # ══════════════════════════════════════════════════════
 #  TÜRK — MNIST CNN (Evrişimli Ağ)
 #  Önce veriyi CSV'ye dönüştürün (784 piksel + label):
-#    cargo run --example mnist_csv_export -- mnist_train.csv 5000
+#    turk veri mnist mnist_train.csv 5000
 #  Çalıştır: cargo run -- check examples/mnist_cnn.turk
 #            cargo run --release -- run examples/mnist_cnn.turk
 #  Not: Girdi 28x28=784 piksel (düzleştirilmiş MNIST satırı); etiket 0–9

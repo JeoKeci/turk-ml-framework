@@ -1,5 +1,6 @@
 # TÜRK Model Zoo — MNIST CNN
 # Girdi: mnist_train.csv (784 piksel duzlestirilmis + label)
+# CSV olustur: turk veri mnist mnist_train.csv 5000
 
 model_olustur()
 katman_ekle(conv2d(28, 28, 1, 8, 3, relu))

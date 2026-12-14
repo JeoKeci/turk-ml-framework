@@ -5,6 +5,41 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.0] — 2026-12-14
+
+### Added
+
+- **ALPER v0.4 / Göktürk Kokpit** — 165 kartlık Türkçe bilgi bankası, Wikipedia köprüsü, not defteri / geri sayım / birim çevirici, Softmax top-3 çubukları, playground'da 2D karar sınırı
+- **`tahmin([[...]])` DSL komutu** — eğitilmiş modelle çıkarım (`tahmin_et` takma adı); `turk check` girdi boyutunu doğrular
+- **Satır içi öğrenme oranı** — `derle(adam(0.01), ikili_capraz_entropi())`; kayıp ikinci argüman olarak da verilebilir
+- **Türkçe kayıp adları** — `ikili_capraz_entropi`, `capraz_entropi`, `seyrek_capraz_entropi`, `ortalama_kare_hata`, `ortalama_mutlak_hata`
+- **Yerleşik veri setleri native'de** — `veri_yukle("xor")` ve `veri_yukle("kume")` artık CLI/masaüstünde de çalışır (önceden yalnızca WASM)
+- **Türkçe CLI takma adları** — `turk calistir` (= `run`), `turk denetle` (= `check`)
+- **CI: tüm `.turk` örnekleri denetlenir** — `examples/` ve `model_zoo/` altındaki her dosya `turk check` ile doğrulanır
+- `model_zoo/xor/xor_data.csv` örnek verisi
+
+### Changed
+
+- `parallel` özelliği varsayılan oldu; `cihaz=paralel` artık ek bayrak olmadan çalışır
+- `turk check`: diskte olmayan veri dosyası (ör. MNIST CSV) hata yerine uyarı verir; sözdizimi ve model kontrolü yine yapılır
+- Çalışmayan blok sözdizimi örnekleri `examples/taslak/` altına taşındı; çalışan örnekler resmi sözdizimine çevrildi
+- `docs/dil_referansi.md` gerçek dile göre yeniden yazıldı; planlanan yapılar ayrı bölümde
+- DSL argümanları parantez/tırnak farkında bölünür (`adam(0.01, 0.9), mse`)
+
+### Fixed
+
+- README'deki XOR örneği (`adam(0.01)`) "Desteklenmeyen optimizasyon algoritması" hatası veriyordu
+- Model Zoo `mnist_mlp`, `mnist_cnn` ve `xor` betikleri `turk check`'ten geçmiyordu
+- Kokpit: Wikipedia sonuç bağlantıları `href` içinde kaçışlanır, yalnızca `http(s)` kabul edilir
+- 0.3.0'da "eklendi" diye geçen `blas` bayrağı henüz etkisizdir; README ve `Cargo.toml` bunu açıkça belirtir
+
+### Removed
+
+- Kullanılmayan `src/parser_old.rs` ve `turk-gui/` iskeleti
+- Kullanılmayan `gpu` özellik bayrağı (`cihaz=gpu` takma adı paralel CPU için çalışmaya devam eder)
+
+---
+
 ## [0.3.0] — 2026-11-18
 
 ### Added

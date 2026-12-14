@@ -1,46 +1,16 @@
-// TURK Dili Basit Model Örneği
-// Bu örnek, basit bir iki sınıflı sınıflandırma modeli oluşturur ve eğitir.
+# TÜRK — En basit model: iki kümeyi ayıran küçük bir sinir ağı
+# Çalıştır: cargo run -- run examples/basit_model.turk
+#
+# "kume" yerleşik bir veri setidir: 2 özellikli 240 örnek, iki sınıf.
+# bolme=0.25 ile örneklerin dörtte biri doğrulama için ayrılır.
 
-// Model tanımla
-Model sinir_agi {
-    // Giriş katmanı (3 nöron)
-    Katman(3, aktivasyon=Relu)
-    
-    // Gizli katman
-    Katman(5, aktivasyon=Relu)
-    
-    // Çıkış katmanı (2 sınıf için)
-    Katman(2, aktivasyon=Softmax)
-    
-    // Optimizer ve kayıp fonksiyonu
-    OgrenmeOrani = 0.01
-    
-    Kayip = CrossEntropy
-    
-    // Eğitim parametreleri
-    Batch = 32
-    Epoch = 5
-}
+veri_yukle("kume", bolme=0.25)
 
-// Veri tanımla - One-hot encoded giriş (3 özellik)
-Veri x_train = [
-    [1, 0, 0], // Sınıf 1, Örnek 1
-    [0, 1, 0], // Sınıf 2, Örnek 1
-    [0, 0, 1]  // Sınıf 1, Örnek 2
-]
+model_olustur()
+katman_ekle(yogun(2, 5, "relu"))
+katman_ekle(yogun(5, 1, "sigmoid"))
 
-// Etiketleri tanımla (2 sınıf)
-Veri y_train = [
-    [1, 0], // Sınıf 1
-    [0, 1], // Sınıf 2
-    [1, 0]  // Sınıf 1
-]
-
-// Modeli eğit
-Egit(sinir_agi, x_train, y_train)
-
-// Test verisi tanımla
-Veri test_verisi = [1, 0, 0]
-
-// Tahmin yap
-Tahmin(sinir_agi, test_verisi) 
+derle(adam(0.01), ikili_capraz_entropi())
+egit(50, 16)
+model_bilgisi()
+tahmin([[-1.5, -1.5], [1.5, 1.5]])

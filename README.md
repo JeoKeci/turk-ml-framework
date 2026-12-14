@@ -7,7 +7,7 @@
 
 TÜRK, Türkçe kullanarak yapay sinir ağları oluşturmanızı, eğitmenizi ve değerlendirmenizi sağlayan açık kaynaklı bir yapay zeka kütüphanesi ve DSL (Domain Specific Language) projesidir.
 
-> **v0.4.0 — ALPER Kokpit:** 150+ kartlık Türkçe bilgi bankası (TF-IDF + kosinüs), Wikipedia köprüsü, not defteri / geri sayım / birim çevirici, Softmax vitrin, WASM playground karar sınırı; `f32` / BLAS ve modernize CI/CD dahildir.
+> **v0.4.0 — ALPER Kokpit:** 150+ kartlık Türkçe bilgi bankası (TF-IDF + kosinüs), Wikipedia köprüsü, not defteri / geri sayım / birim çevirici, Softmax vitrin, WASM playground karar sınırı; `f32`, paralel CPU ve tüm örnekleri denetleyen CI dahildir.
 
 > [!IMPORTANT]
 > ### Canlı Tarayıcı Demosu
@@ -52,7 +52,7 @@ Bu vizyon doğrultusunda, TÜRK projesi yalnızca bir dil veya kütüphane deği
 - **Farklı Optimizasyon Algoritmaları**: SGD, Adam, AdamW, RMSProp
 - **Kapsamlı Kayıp Fonksiyonları**: MSE, MAE, Cross Entropy, Binary Cross Entropy
 - **Metrikler**: Doğruluk, kesinlik, duyarlılık, F1-skoru (ikili sınıflandırmada 0.5 eşiği)
-- **Hassasiyet & Hız**: Varsayılan `f64`; isteğe bağlı `f32` ve OpenBLAS
+- **Hassasiyet & Hız**: Varsayılan `f64`; isteğe bağlı `f32`; Rayon ile paralel CPU
 - **Serileştirme**: Modelleri JSON formatında kaydedin ve yükleyin
 - **Ön İşleme Araçları**: Veri normalleştirme, standartlaştırma ve daha fazlası
 - **MNIST ve Diğer Veri Setleri**: Örnekler ve başlangıç kodları
@@ -74,7 +74,7 @@ Ağır modeller ve kullanıcı önbelleği `~/.turk/` altında tutulur (repoya c
 | Yol | Açıklama |
 |-----|----------|
 | `src/` | Kütüphane çekirdeği (`Sequential`, DSL, ALPER, WASM, …) |
-| `examples/` | XOR / MNIST / DSL örnekleri |
+| `examples/` | XOR / MNIST / DSL örnekleri (`taslak/`: planlanan sözdizimi) |
 | `benches/` | Criterion benchmark’ları |
 | `tests/` | Entegrasyon testleri |
 | `kokpit/` | ALPER tarayıcı demosu (statik + beyin JS) |
@@ -83,7 +83,6 @@ Ağır modeller ve kullanıcı önbelleği `~/.turk/` altında tutulur (repoya c
 | `docs/` | Ek mimari / sayfa dokümanları |
 | `python/` | `turk-py` sarmalayıcı |
 | `model_zoo/` | İndirilebilir `.turk` modelleri |
-| `turk-gui/` | Ayrı egui paket iskeleti |
 
 ## 🚀 Hızlı Başlangıç
 
@@ -110,9 +109,9 @@ Detaylı kurulum için [INSTALL.md](INSTALL.md).
 
 | Feature | Açıklama |
 |---------|----------|
-| *(varsayılan)* | `f64` hassasiyet + CSV veri akışı |
+| *(varsayılan)* | `f64` hassasiyet + CSV veri akışı + `parallel` (Rayon ile `cihaz=paralel`) |
 | `f32` | Tek hassasiyet (`Float = f32`) — daha az bellek, daha hızlı SIMD |
-| `blas` | İskelet bayrak (dokümantasyon). Gerçek BLAS için kendi `Cargo.toml`'unuzda `ndarray/blas` + `blas-src` bağlayın. |
+| `blas` | **Şu an etkisiz** iskelet bayrak. Gerçek BLAS için kendi `Cargo.toml`'unuzda `ndarray/blas` + `blas-src` bağlayın (bkz. `Cargo.toml` notu). |
 | `wasm` | Tarayıcı playground köprüsü (`wasm-bindgen`) |
 | `turk_sistem` | Göktürk Kokpit GUI + sistem otomasyonu (Windows odaklı) |
 | `gui` / `cli` / `full` | Arayüz ve yardımcı araç setleri |
@@ -120,12 +119,6 @@ Detaylı kurulum için [INSTALL.md](INSTALL.md).
 ```bash
 # f32 hassasiyet
 cargo build --release --features f32
-
-# OpenBLAS hızlandırma (sistemde OpenBLAS gerekir)
-cargo build --release --features blas
-
-# f32 + BLAS birlikte
-cargo build --release --features "f32,blas"
 
 # WASM playground paketi (disk I/O yok; sentetik xor / kume)
 rustup target add wasm32-unknown-unknown
@@ -175,22 +168,23 @@ turk calistir examples/xor.turk
 TÜRK dili ile doğrudan `.turk` uzantılı dosyalar yazabilir ve çalıştırabilirsiniz:
 
 ```
-// model.turk
+# model.turk — yerleşik "kume" veri setiyle ikili sınıflandırma
+veri_yukle("kume", bolme=0.25)
 model_olustur()
-katman_ekle(yogun(784, 128, "relu"))
-katman_ekle(dropout(0.3))
-katman_ekle(yogun(128, 64, "relu"))
-katman_ekle(yogun(64, 10, "softmax"))
-derle(adam(0.001))
-veri_yukle("mnist")
-egit(10, 32)
+katman_ekle(yogun(2, 16, "relu"))
+katman_ekle(dropout(0.2))
+katman_ekle(yogun(16, 1, "sigmoid"))
+derle(adam(0.01), ikili_capraz_entropi())
+egit(50, 16)
 model_bilgisi()
+tahmin([[-1.5, -1.5], [1.5, 1.5]])
 ```
 
 Bu dosyayı çalıştırmak için:
 
 ```bash
-turk calistir model.turk
+turk calistir model.turk   # ya da: turk run model.turk
+turk denetle model.turk    # eğitmeden doğrula (turk check)
 ```
 
 Veya Rust kodundan:
@@ -229,29 +223,37 @@ fn main() -> turk::Result<()> {
 TÜRK dili, yapay zeka modelleri oluşturmak ve eğitmek için doğal Türkçe sözdizimi kullanır:
 
 ```
-// Model oluşturma
+# Yorum satırları # ya da // ile başlar; her satır bir komuttur.
+
+# Veri
+veri_yukle("veri.csv", bolme=0.2)        # son sütun etiket; bolme = doğrulama oranı
+veri_yukle("xor")                         # yerleşik veri setleri: xor, kume
+
+# Model
 model_olustur()
+katman_ekle(yogun(girdi, cikti, "relu"))
+katman_ekle(dropout(0.3))
+katman_ekle(batch_norm(boyut))
 
-// Katman ekleme
-katman_ekle(yogun(girdi_boyutu, cikti_boyutu, aktivasyon))
-katman_ekle(dropout(oran))
+# Derleme — optimizer ve isteğe bağlı kayıp
+derle(adam)
+derle(adam(0.001), ikili_capraz_entropi())
+derle(sgd, loss=mse, ogrenme_orani=0.05)
 
-// Modeli derleme
-derle(optimizasyon_algoritmasi)
+# Eğitim
+egit(epoch, batch)
+egit(200, 4, sabir=15, min_delta=0.0001)  # erken durdurma
 
-// Eğitim
-egit(epoch_sayisi, batch_boyutu)
+# Çıkarım ve bilgi
+tahmin([[0.0, 1.0], [1.0, 1.0]])
+model_bilgisi()
 
-// Değerlendirme
-degerlendir(x_test, y_test)
-
-// Tahmin
-tahmin(x)
-
-// Kaydetme ve yükleme
+# Kaydetme ve yükleme
 kaydet("model.json")
 yukle("model.json")
 ```
+
+Tam liste: [docs/dil_referansi.md](docs/dil_referansi.md). Değişkenler, koşullar ve döngüler yol haritasında (Faz 2); planlanan blok sözdizimi örnekleri `examples/taslak/` altında.
 
 Bu sözdizimi, makine öğrenimi kavramlarını Türkçe dilinin yapısına uygun şekilde ifade etmek için özel olarak tasarlanmıştır.
 
@@ -293,20 +295,19 @@ fn main() -> Result<()> {
 }
 ```
 
-Aynı örneği TÜRK diliyle de yazabiliriz:
+Aynı örneği TÜRK diliyle de yazabiliriz (`examples/turk_mnist.turk`):
 
 ```
-// mnist.turk
+# Önce: cargo run --example mnist_csv_export -- mnist_train.csv 5000
+veri_yukle("mnist_train.csv", bolme=0.2)
 model_olustur()
 katman_ekle(yogun(784, 128, "relu"))
-katman_ekle(dropout(0.3))
+katman_ekle(dropout(0.2))
 katman_ekle(yogun(128, 64, "relu"))
-katman_ekle(yogun(64, 10, "softmax"))
-derle(adam(0.001), capraz_entropi())
-veri_yukle("mnist")
-egit(5, 32)
-test_kaybi = degerlendir(x_test, y_test)
-yazdir("Test kaybı: " + test_kaybi)
+katman_ekle(yogun(64, 10, "sigmoid"))
+derle(adam(0.001), loss=mse)
+egit(5, 32, sabir=2)
+kaydet("rakam_siniflandirici.json")
 ```
 
 Daha fazla örnek için `examples/` dizinine bakın.

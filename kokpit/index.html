@@ -380,7 +380,16 @@
       statusEl.className = "status" + (k ? ` ${k}` : "");
     }
     function escapeHtml(s) {
-      return String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
+      return String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;")
+        .replace(/"/g,"&quot;").replace(/'/g,"&#39;");
+    }
+    // Dış kaynaklardan gelen bağlantılar: yalnızca http(s), öznitelik için kaçışlanmış
+    function safeUrl(u) {
+      try {
+        const url = new URL(String(u));
+        if (url.protocol === "http:" || url.protocol === "https:") return escapeHtml(url.href);
+      } catch (_) {}
+      return "#";
     }
     function renderMarkdownLite(md) {
       const parts = String(md).split(/```/);
@@ -1258,7 +1267,7 @@
     function headlinesHtml(items) {
       if (!items?.length) return "<div style='color:#f07178'>Başlık bulunamadı.</div>";
       return items.map((it) =>
-        `<a href="${it.href}" target="_blank" rel="noopener" style="display:block;margin:.35rem 0;padding:.55rem .7rem;border:1px solid rgba(110,198,212,.25);border-radius:8px;background:rgba(110,198,212,.06);color:#d5e8ee;text-decoration:none">` +
+        `<a href="${safeUrl(it.href)}" target="_blank" rel="noopener" style="display:block;margin:.35rem 0;padding:.55rem .7rem;border:1px solid rgba(110,198,212,.25);border-radius:8px;background:rgba(110,198,212,.06);color:#d5e8ee;text-decoration:none">` +
         `<strong style="color:#e8c478">${escapeHtml(it.title)}</strong>` +
         `<div style="font-size:.78rem;color:#8b95a8;margin-top:.25rem">${escapeHtml(it.snippet)}</div></a>`
       ).join("");
@@ -1313,7 +1322,7 @@
     function sourcesHtml(sources) {
       if (!sources?.length) return "";
       return sources.slice(0, 5).map((s) =>
-        `<div style="margin:.15rem 0"><a href="${s.url}" target="_blank" rel="noopener" style="color:#6ec6d4">${escapeHtml(s.title)}</a></div>`
+        `<div style="margin:.15rem 0"><a href="${safeUrl(s.url)}" target="_blank" rel="noopener" style="color:#6ec6d4">${escapeHtml(s.title)}</a></div>`
       ).join("");
     }
 

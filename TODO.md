@@ -30,7 +30,7 @@ TURK projesi, Türkçe odaklı bir yapay zeka dili ve ekosistemi oluşturmayı h
 
 ## Dokümantasyon
 - [X] README, INSTALL, EXAMPLES, CONTRIBUTING
-- [ ] DSL komut referansı (derle/egit/veri_yukle parametreleri)
+- [x] DSL komut referansı (derle/egit/veri_yukle parametreleri) — `docs/dil_referansi.md`
 
 ## CI/CD
 - [X] GitHub Actions CI, docs, release pipeline

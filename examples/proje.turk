@@ -1,10 +1,10 @@
 # ══════════════════════════════════════════════════════
 #  TÜRK — XOR Sınıflandırıcı (Gerçek CSV Verisiyle)
-#  Çalıştır: cargo run -- run examples/proje.turk
+#  Çalıştır (repo kökünden): cargo run -- run examples/proje.turk
 # ══════════════════════════════════════════════════════
 
-# 1. CSV verisini yükle (xor_data.csv — x1,x2,label)
-veri_yukle("xor_data.csv", bolme=0.25)
+# 1. CSV verisini yükle (x1,x2,label — model_zoo/xor/xor_data.csv)
+veri_yukle("model_zoo/xor/xor_data.csv", bolme=0.25)
 
 # 2. Modeli oluştur
 model_olustur()

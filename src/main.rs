@@ -96,7 +96,7 @@ fn run() -> Result<()> {
 
     match args.get(1).map(String::as_str) {
         // ── turk run <dosya> ───────────────────────────────────────────────
-        Some("run") => {
+        Some("run") | Some("calistir") => {
             let dosya = args.get(2).ok_or_else(|| {
                 eprintln!("{KULLANIM}");
                 TurkError::SyntaxError(
@@ -107,7 +107,7 @@ fn run() -> Result<()> {
         }
 
         // ── turk check <dosya> ─────────────────────────────────────────────
-        Some("check") => {
+        Some("check") | Some("denetle") => {
             let dosya = args.get(2).ok_or_else(|| {
                 eprintln!("{KULLANIM}");
                 TurkError::SyntaxError(

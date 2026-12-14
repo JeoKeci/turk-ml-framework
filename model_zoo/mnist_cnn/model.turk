@@ -11,6 +11,7 @@ katman_ekle(yogun(64, 10, sigmoid))
 derle(adam, loss=mse, ogrenme_orani=0.001)
 model_bilgisi()
 
-# veri_yukle GUI tarafindan enjekte edilir
+# GUI/CLI kendi CSV yolunu verirse bu satir atlanir
+veri_yukle("mnist_train.csv", bolme=0.1)
 egit(5, 64, sabir=3)
 kaydet("mnist_cnn_model.json")

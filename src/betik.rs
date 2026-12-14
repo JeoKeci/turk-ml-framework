@@ -1734,18 +1734,18 @@ fn yerlesik(
                     .map(|d| d.sayi("yuvarla"))
                     .transpose()?
                     .unwrap_or(0.0);
-                // f64 en fazla ~15 anlamlı basamak taşır; daha fazlası x'i değiştirmez
-                // (10^400 = inf olur ve sonuç NaN çıkardı).
-                let basamak = basamak.clamp(-308.0, 308.0) as i32;
-                if basamak >= 15 {
+                // basamak ondalık basamaktır (anlamlı basamak değil). Çarpan ya da
+                // x * çarpan taşarsa x o basamakta zaten tam temsil edilir: aynen döner
+                // (önceden 10^400 = inf olup sonuç NaN çıkıyordu).
+                let basamak = basamak.clamp(-400.0, 400.0) as i32;
+                let carpan = 10f64.powi(basamak);
+                let olcekli = x * carpan;
+                if !carpan.is_finite() || !olcekli.is_finite() {
                     Deger::Sayi(x)
+                } else if carpan == 0.0 {
+                    Deger::Sayi(0.0)
                 } else {
-                    let carpan = 10f64.powi(basamak);
-                    let y = (x * carpan).round() / carpan;
-                    if !y.is_finite() {
-                        return Err(deger_hatasi(satir, "yuvarla: sayı taşması"));
-                    }
-                    Deger::Sayi(y)
+                    Deger::Sayi(olcekli.round() / carpan)
                 }
             }
             "mutlak" => {
@@ -1859,9 +1859,11 @@ mod tests {
             );
         }
         assert_eq!(
-            calistir_yakala("yazdir(yuvarla(1.23, 400), yuvarla(0.125, 2), yuvarla(1234, -2))")
-                .unwrap(),
-            vec!["1.23 0.13 1200"]
+            calistir_yakala(
+                "yazdir(yuvarla(1.23, 400), yuvarla(0.125, 2), yuvarla(1234, -2), yuvarla(1.23e-15, 15) == 1e-15)"
+            )
+            .unwrap(),
+            vec!["1.23 0.13 1200 doğru"]
         );
     }
 

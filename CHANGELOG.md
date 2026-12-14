@@ -7,6 +7,37 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `egit(..., gecmis="yol.json")` — eğitim geçmişinin yazılacağı dosya
+- `turk --version` / `turk -V`
+- Intel macOS (x86_64) PyPI wheel'i
+
+### Changed
+
+- **Sınıf kimliği etiketleri** — son katman `k` çıkışlıysa CSV'deki tek etiket sütunu (0..k−1)
+  otomatik one-hot'a çevrilir; MNIST örnekleri artık gerçekten sınıflandırma öğrenir
+- `egit` çalışma dizinine dosya yazmaz: en iyi model ve geçmiş `kaydet` yolunun yanına
+  (`<ad>_en_iyi.json`, `<ad>_gecmis.json`), `kaydet` yoksa geçici dizine yazılır
+- `turk check`, diskteki modeli `yukle()` ile gerçekten yükleyip `tahmin` boyutlarını denetler;
+  dosya yoksa modele bağlı komutlar uyarıyla geçilir
+- Betik çalışma hataları doğru türde raporlanır (değer / tip / çalıştırma hatası)
+- `examples/mnist_cnn.turk` eğitim, değerlendirme ve kayıt yapar
+- Python sarmalayıcısı (`python/`) yerel paket adı `turk-ml-sarmalayici`
+
+### Fixed
+
+- Model Zoo, `pip install turk-ml` / `cargo install turk-ml` ile kurulan `turk`'te depo olmadan
+  çalışır (dosyalar ikiliye gömülü)
+- Etiket sütunu ile çıkış boyutu uyuşmadığında ndarray paniği yerine açıklayıcı hata
+  (hem çalıştırmada hem `turk check`'te); `ikili_capraz_entropi` 0–1 dışı etiketi reddeder
+- `egit(0, 4)` ve `egit(5, 0)` reddedilir
+- `derle` günlüğünde varsayılan öğrenme oranı `NaN` yerine gerçek değeriyle yazılır
+- `yukle` / `modeli_ikili_yukle` hataları dosya adını içerir
+- `--features f32` ile başarısız olan dikkat testi; CI f32 testlerini de çalıştırır
+- Model Zoo listesinde Türkçe karakterli metinlerde UTF-8 kısaltma paniği
+- Geri çekilmiş (yanked) bağımlılık sürümleri güncellendi
+
 ## [0.5.0] — 2026-12-14
 
 ### Added

@@ -72,6 +72,6 @@ TURK projesi, Türkçe odaklı bir yapay zeka dili ve ekosistemi oluşturmayı h
 - [x] Tek başlıklı öz-dikkat katmanı (`dikkat`)
 - [x] Türkçe alt-sözcük (BPE) tokenizer, `metin_veri_yukle`, `tahmin_metin`, `sozluk_kaydet/yukle`
 - [x] Türkçe duygu veri seti (600 yorum) + LSTM ve dikkat örnekleri
-- [ ] Çok başlıklı dikkat, dolgu maskesi, konum kodlaması
+- [ ] Çok başlıklı dikkat, dolgu maskesi
 - [ ] Daha büyük, gerçek Türkçe yorum veri seti (lisansı uygun kaynaktan)
 - [ ] Gerçek `.onnx` (protobuf) dışa aktarma

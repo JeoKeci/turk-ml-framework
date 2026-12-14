@@ -15,6 +15,8 @@
 //! - `dizi_dondur = true`: `(batch, sekans * boyut)` — üst üste dikkat ya da RNN için.
 //!
 //! Ağırlıklar tek matriste tutulur: `(giris, 3 * boyut)` = `[Wq | Wk | Wv]`.
+//! Varsayılan olarak girdiye sinüs/kosinüs konum kodlaması eklenir (`konum=hayır`
+//! ile kapatılır); böylece sözcük sırası çıktıyı etkiler.
 //! Tek başlıklıdır ve dolgu maskesi uygulamaz; dolgu belirteçleri de dikkate
 //! katılır (gömme katmanı onlar için de bir vektör öğrenir).
 
@@ -44,6 +46,10 @@ pub struct OzDikkat {
     pub boyut: usize,
     pub sekans: usize,
     pub dizi_dondur: bool,
+    /// Girdiye sinüs/kosinüs konum kodlaması eklenir mi (varsayılan: evet).
+    /// Kapalıyken ortalama alınan çıktı belirteç sırasından bağımsızdır.
+    #[serde(default = "varsayilan_konum")]
+    pub konum: bool,
     /// `(giris, 3 * boyut)`
     pub weights: Array2<Float>,
     /// `(1, 3 * boyut)`
@@ -65,6 +71,7 @@ impl OzDikkat {
             boyut,
             sekans,
             dizi_dondur,
+            konum: true,
             weights: GlorotUniform::new().initialize((giris, 3 * boyut))?,
             biases: Array2::zeros((1, 3 * boyut)),
             trainable: true,
@@ -91,6 +98,23 @@ impl OzDikkat {
     }
 }
 
+fn varsayilan_konum() -> bool {
+    true
+}
+
+/// Vaswani vd. (2017) sinüs/kosinüs konum kodlaması, `(sekans, boyut)`.
+pub fn konum_kodlamasi(sekans: usize, boyut: usize) -> Array2<Float> {
+    Array2::from_shape_fn((sekans, boyut), |(t, i)| {
+        let cift = (i / 2 * 2) as Float;
+        let aci = t as Float / (10000.0 as Float).powf(cift / boyut as Float);
+        if i % 2 == 0 {
+            aci.sin()
+        } else {
+            aci.cos()
+        }
+    })
+}
+
 fn satir_softmax(mut m: Array2<Float>) -> Array2<Float> {
     for mut satir in m.rows_mut() {
         let en_buyuk = satir.iter().copied().fold(Float::NEG_INFINITY, Float::max);
@@ -113,10 +137,17 @@ impl Layer for OzDikkat {
             )));
         }
         let (batch, t, h) = (input.nrows(), self.sekans, self.boyut);
-        let x = input
+        let mut x = input
             .to_owned()
             .into_shape((batch * t, self.giris))
             .map_err(|e| TurkError::ShapeMismatch(format!("Dikkat: {e}")))?;
+        if self.konum {
+            let pe = konum_kodlamasi(t, self.giris);
+            for b in 0..batch {
+                let mut blok = x.slice_mut(s![b * t..(b + 1) * t, ..]);
+                blok += &pe;
+            }
+        }
         let qkv = x.dot(&self.weights) + &self.biases;
         let olcek = self.olcek();
 
@@ -296,6 +327,7 @@ impl Layer for OzDikkat {
             "dizi_dondur".into(),
             if self.dizi_dondur { 1.0 } else { 0.0 },
         );
+        m.insert("konum".into(), if self.konum { 1.0 } else { 0.0 });
         m
     }
 }
@@ -372,6 +404,25 @@ mod tests {
     #[cfg(not(feature = "f32"))]
     fn dikkat_gradyan_dizi() {
         gradyan_kontrolu(true);
+    }
+
+    #[test]
+    fn konum_kodlamasi_sirayi_ayirt_eder() {
+        let x = rastgele(1, 4 * 3, 9);
+        // 0. ve 1. adımları yer değiştir
+        let mut ters = x.clone();
+        for j in 0..3 {
+            ters.swap([0, j], [0, 3 + j]);
+        }
+        let mut k = OzDikkat::new(3, 4, 4, false).unwrap();
+        let fark = |k: &mut OzDikkat| {
+            let a = k.forward(&x.view()).unwrap();
+            let b = k.forward(&ters.view()).unwrap();
+            (a - b).mapv(Float::abs).sum()
+        };
+        assert!(fark(&mut k) > 1e-6, "konum kodlamasıyla sıra önemli olmalı");
+        k.konum = false;
+        assert!(fark(&mut k) < 1e-9, "konumsuz ortalama sıradan bağımsız");
     }
 
     #[test]

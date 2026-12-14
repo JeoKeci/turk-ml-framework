@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>TÜRK — ALPER &amp; Göktürk Kokpit</title>
-  <meta name="description" content="ALPER v3.2: yerli turk sinir ağı, TF-IDF+MLP, WASM motor — harici LLM yok, ziyaretçi dostu Kokpit" />
+  <meta name="description" content="ALPER v0.4: bilgi bankası, Wikipedia köprüsü, not/sayaç/birim araçları — yerli turk MLP, harici LLM yok" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Sora:wght@400;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet" />
@@ -99,6 +99,13 @@
     .softmax .pct{font-family:var(--mono);font-size:.66rem;color:var(--ok);text-align:right}
     .rich a{color:var(--cyan);text-decoration:underline;text-underline-offset:2px}
     .rich a:hover{color:var(--accent)}
+    .countdown{margin-top:.55rem;padding:.65rem .75rem;border-radius:10px;border:1px solid rgba(232,196,120,.35);background:rgba(232,196,120,.08);display:flex;flex-direction:column;gap:.35rem;max-width:16rem}
+    .countdown .cd-label{font-size:.68rem;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+    .countdown .cd-time{font-family:var(--mono);font-size:1.65rem;font-weight:700;color:var(--accent);letter-spacing:.06em}
+    .countdown.done{border-color:rgba(94,207,154,.45);background:rgba(94,207,154,.1)}
+    .countdown.done .cd-time{color:var(--ok)}
+    .countdown .cd-bar{height:6px;border-radius:999px;background:rgba(0,0,0,.35);overflow:hidden}
+    .countdown .cd-fill{height:100%;background:linear-gradient(90deg,var(--accent),var(--ok));transition:width .2s linear}
   </style>
 </head>
 <body>
@@ -107,8 +114,8 @@
       <p class="runes" aria-hidden="true">𐱅𐰇𐰼𐰰 · ALPER</p>
       <h1 class="brand">Göktürk <span>Kokpit</span></h1>
       <p class="tagline">
-        ALPER v3.2 — tarayıcı içi yerli <code>turk</code> sinir ağı (TF-IDF + MLP), canlı döviz/haber, WASM motor.
-        Harici LLM / API anahtarı yok.
+        ALPER v0.4 — yerli <code>turk</code> MLP + 150+ kartlık bilgi bankası, Wikipedia köprüsü,
+        not defteri / sayaç / birim çevirici. Harici LLM yok.
       </p>
       <div class="nav-links">
         <a href="../playground/">WASM Playground</a>
@@ -123,7 +130,7 @@
         <div class="panel-h">
           <strong>ALPER · Derin Sohbet Beyni</strong>
           <div class="panel-actions">
-            <span id="panel-sub">26 niyet · önbellek · kur/haber</span>
+            <span id="panel-sub">ALPER v0.4 · 30 niyet · bilgi bankası</span>
             <button type="button" class="btn btn-sec btn-xs" id="clear-chat-btn" title="Sohbet balonlarını temizle">Sohbeti Temizle</button>
           </div>
         </div>
@@ -173,7 +180,7 @@
     </div>
 
     <footer>
-      <span>SphereX Labs · TÜRK v0.3 · ALPER v3.2</span>
+      <span>SphereX Labs · TÜRK v0.4 · ALPER v0.4</span>
       <a href="../playground/">Playground</a>
       <a href="../turk/">Dokümantasyon</a>
     </footer>
@@ -192,9 +199,11 @@
     const CONTEXT_KEY = "alper_dialog_context_v3";
     const TRAIN_EPOCHS = 110;
     const TRAIN_BATCH = 16;
-    const BRAIN_CACHE_KEY = "alper_brain_weights_v32";
+    const BRAIN_CACHE_KEY = "alper_brain_weights_v040";
+    const NOTES_KEY = "alper_notes_v04";
     const GUEST_NAME = "Misafir";
     const USER_LABEL = "Kullanıcı";
+    const KB_URL = new URL("./bilgi_bankasi.json", import.meta.url);
 
     const STOP = new Set([
       "ve","veya","ile","bir","bu","şu","o","da","de","ki","mi","mu","mü","icin","için",
@@ -329,6 +338,10 @@
     let context = Object.assign({
       lastIntent: null, lastTopic: null, lastConcept: null, lastModelMetrics: null, userProfile: null,
     }, loadContext());
+
+    /** Asenkron bilgi bankası (eğitimi bloklamaz) */
+    let kbReady = false, kbArticles = [], kbVocab = [], kbVectors = [];
+    let kbLoadPromise = null;
 
     try { memory = JSON.parse(localStorage.getItem(MEMORY_KEY) || "[]"); } catch { memory = []; }
 
@@ -493,6 +506,12 @@
         wrap.innerHTML = opts.htmlExtra;
         div.appendChild(wrap);
       }
+      if (opts.countdownSec > 0) {
+        const holder = document.createElement("div");
+        holder.style.marginTop = ".35rem";
+        holder.appendChild(mountCountdown(opts.countdownSec));
+        div.appendChild(holder);
+      }
       const trainCodes = opts.trainCode
         ? [opts.trainCode]
         : (who === "bot" ? extractTurkBlocks(text) : []);
@@ -550,18 +569,17 @@
     }
     function showWelcome() {
       addBubble("bot",
-        `**Hoş geldiniz.**\n\nBen **ALPER** — harici bir LLM veya bulut API’si **kullanmam**.\n` +
-        `Tamamen tarayıcınızda çalışan yerli **\`turk\`** sinir ağıyım:\n` +
-        `- Niyet beyni: **TF-IDF** (uni+bigram) → Sequential **MLP**\n` +
-        `- Motor: **Rust → WASM** (\`.turk\` DSL ile canlı eğitim)\n` +
-        `- Öğretilen cümleler: **\`localStorage\`** (sayfa yenilense hatırlar)\n\n` +
-        `Deneyin: «sen kimsin», «chatgpt mi bu», «XOR DSL üret», «100 dolar kaç lira».`,
+        `**Hoş geldiniz — ALPER v0.4**\n\nHarici LLM kullanmam; tarayıcıda yerli **\`turk\`** MLP + bilgi bankasıyım:\n` +
+        `- Niyet: TF-IDF → Softmax MLP · Bilgi: kosinüs benzerliği\n` +
+        `- Araçlar: not defteri · geri sayım · birim çevirici · Wikipedia\n` +
+        `- Motor: Rust → WASM\n\n` +
+        `Deneyin: «Kuantum bilgisayar nedir», «Not al: …», «10 saniye sayaç başlat».`,
         {
           chips: [
-            { label: "Sen kimsin?", command: "sen kimsin" },
-            { label: "ChatGPT mi?", command: "chatgpt mi bu" },
-            { label: "XOR DSL üret", command: "XOR DSL üret" },
-            { label: "Nasıl çalışıyorsun?", command: "nasıl çalışıyorsun" },
+            { label: "Kuantum bilgisayar nedir", command: "Kuantum bilgisayar nedir" },
+            { label: "Not al: Yarın modeli eğit", command: "Not al: Yarın modeli eğit" },
+            { label: "10 saniye sayaç başlat", command: "10 saniye sayaç başlat" },
+            { label: "16 gb kaç mb", command: "16 gb kaç mb" },
           ],
         }
       );
@@ -764,6 +782,253 @@
         probabilities: r.probabilities || [],
         oovRatio, tokenCount, knownCount,
       };
+    }
+
+    function cosineSim(a, b) {
+      let dot = 0, na = 0, nb = 0;
+      const n = Math.min(a.length, b.length);
+      for (let i = 0; i < n; i++) {
+        const x = a[i] || 0, y = b[i] || 0;
+        dot += x * y; na += x * x; nb += y * y;
+      }
+      if (na <= 0 || nb <= 0) return 0;
+      return dot / (Math.sqrt(na) * Math.sqrt(nb));
+    }
+    function kbDocText(art) {
+      return [art.title, art.category, ...(art.tags || []), art.body].join(" ");
+    }
+    async function loadKnowledgeBank() {
+      if (kbLoadPromise) return kbLoadPromise;
+      kbLoadPromise = (async () => {
+        try {
+          const res = await fetch(KB_URL.href, { cache: "force-cache" });
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          const data = await res.json();
+          kbArticles = Array.isArray(data.articles) ? data.articles : [];
+          const docs = kbArticles.map(kbDocText);
+          kbVocab = buildVocabulary(docs);
+          kbVectors = docs.map((d) => vectorize(d, kbVocab).vector);
+          kbReady = true;
+          const panel = document.getElementById("panel-sub");
+          if (panel) panel.textContent = `ALPER v0.4 · ${INTENTS.length} niyet · ${kbArticles.length} kart`;
+          return { ok: true, count: kbArticles.length };
+        } catch (e) {
+          kbReady = false;
+          console.warn("[ALPER] bilgi_bankasi yüklenemedi", e);
+          return { ok: false, error: e };
+        }
+      })();
+      return kbLoadPromise;
+    }
+    function searchKnowledgeBank(query, minScore = 0.12) {
+      if (!kbReady || !kbArticles.length) return null;
+      const qv = vectorize(query, kbVocab).vector;
+      let best = null;
+      for (let i = 0; i < kbArticles.length; i++) {
+        const score = cosineSim(qv, kbVectors[i]);
+        if (!best || score > best.score) best = { score, article: kbArticles[i] };
+      }
+      if (!best || best.score < minScore) {
+        // başlık/etiket alt dize yedek
+        const n = normalizeTr(query);
+        for (const art of kbArticles) {
+          const title = normalizeTr(art.title);
+          const tags = (art.tags || []).map(normalizeTr);
+          if (title && n.includes(title)) return { score: 0.95, article: art };
+          if (tags.some((t) => t.length > 2 && n.includes(t))) return { score: 0.85, article: art };
+        }
+        return null;
+      }
+      return best;
+    }
+    function formatKbArticle(hit) {
+      const a = hit.article;
+      return {
+        body:
+          `**${a.title}**\n` +
+          `- Kaynak: yerel bilgi bankası · \`${a.category}\`\n` +
+          `- Benzerlik: \`%${(hit.score * 100).toFixed(1)}\` (TF-IDF + kosinüs)\n\n` +
+          `${a.body}`,
+        followUps: a.followUps || [],
+        key: a.id,
+      };
+    }
+
+    async function fetchWikipediaSummary(rawQuery) {
+      let q = sanitizeWebQuery(rawQuery)
+        .replace(/\b(kimdir|nedir|ne demek|hakkinda bilgi|hakkında bilgi|bilgi ver|ansiklopedi|anlat|acikla|açıkla)\b/gi, " ")
+        .replace(/\s+/g, " ").trim();
+      if (!q) q = String(rawQuery || "").trim();
+      // Başlık: ilk harfler büyük (TR wiki)
+      const title = q.split(/\s+/).map((w) => w.charAt(0).toLocaleUpperCase("tr-TR") + w.slice(1)).join("_");
+      const url = "https://tr.wikipedia.org/api/rest_v1/page/summary/" + encodeURIComponent(title.replace(/\s+/g, "_"));
+      try {
+        const res = await fetch(url, { headers: { Accept: "application/json" } });
+        if (res.status === 404) return { ok: false, query: q, reason: "sayfa_yok" };
+        if (!res.ok) return { ok: false, query: q, reason: `http_${res.status}` };
+        const data = await res.json();
+        if (data.type === "disambiguation") {
+          return {
+            ok: true, query: q, title: data.title,
+            extract: data.extract || "Bu başlık bir anlam ayrımı sayfası. Daha spesifik bir terim deneyin.",
+            url: data.content_urls?.desktop?.page || `https://tr.wikipedia.org/wiki/${encodeURIComponent(data.title)}`,
+            disambiguation: true,
+          };
+        }
+        if (!data.extract) return { ok: false, query: q, reason: "ozet_yok" };
+        return {
+          ok: true, query: q, title: data.title || q,
+          extract: data.extract,
+          url: data.content_urls?.desktop?.page || `https://tr.wikipedia.org/wiki/${encodeURIComponent(data.title || q)}`,
+          thumbnail: data.thumbnail?.source || null,
+        };
+      } catch (e) {
+        return { ok: false, query: q, reason: e?.message || "ag_hatasi" };
+      }
+    }
+
+    function loadNotes() {
+      try {
+        const raw = JSON.parse(localStorage.getItem(NOTES_KEY) || "[]");
+        return Array.isArray(raw) ? raw : [];
+      } catch { return []; }
+    }
+    function saveNotes(list) {
+      localStorage.setItem(NOTES_KEY, JSON.stringify(list.slice(-100)));
+    }
+    function parseNoteCommand(text) {
+      const t = String(text || "").trim();
+      const n = normalizeTr(t);
+      if (/notlar[iı]?\s*(temizle|sil|sifirla|sıfırla|bosalt|boşalt)|defteri?\s*(temizle|sil|sifirla)|tum notlari sil/.test(n)) {
+        return { action: "clear" };
+      }
+      if (/notlar[iı]m[iı]?\s*(goster|göster|listele|getir|oku)|not defteri|kayitli not|not listesi|notlar neler|son notum|defterdekileri/.test(n)
+          || /^(notlar[iı]m|notlari goster|not göster)$/.test(n)) {
+        return { action: "list" };
+      }
+      let m = t.match(/^\s*(?:not\s*al|not\s*ekle|not\s*tut|not\s*kaydet|bunu\s*not\s*et|deftere\s*yaz)\s*[:：\-]?\s*(.+)$/i);
+      if (m) return { action: "add", body: m[1].trim() };
+      m = t.match(/^\s*not\s*[:：]\s*(.+)$/i);
+      if (m) return { action: "add", body: m[1].trim() };
+      if (/^(not al|not ekle|not tut)$/i.test(t.trim())) return { action: "help" };
+      return null;
+    }
+
+    function parseCountdownSeconds(text) {
+      const n = normalizeTr(text);
+      let m = n.match(/(\d+(?:[.,]\d+)?)\s*(saat)/);
+      if (m) return Math.round(Number(String(m[1]).replace(",", ".")) * 3600);
+      m = n.match(/(\d+(?:[.,]\d+)?)\s*(dakika|dk|min)/);
+      if (m) return Math.round(Number(String(m[1]).replace(",", ".")) * 60);
+      m = n.match(/(\d+(?:[.,]\d+)?)\s*(saniye|sn|sec|s)\b/);
+      if (m) return Math.round(Number(String(m[1]).replace(",", ".")));
+      m = n.match(/\b(\d+)\s*m\b/);
+      if (m) return Number(m[1]) * 60;
+      m = n.match(/countdown\s+(\d+)/);
+      if (m) return Number(m[1]);
+      if (/bir\s*dakika/.test(n)) return 60;
+      if (/iki\s*dakika/.test(n)) return 120;
+      if (/pomodoro/.test(n)) return 25 * 60;
+      return null;
+    }
+    function formatCd(sec) {
+      const s = Math.max(0, Math.ceil(sec));
+      const mm = String(Math.floor(s / 60)).padStart(2, "0");
+      const ss = String(s % 60).padStart(2, "0");
+      return `${mm}:${ss}`;
+    }
+    function playTimerBeep() {
+      try {
+        const ctx = new (window.AudioContext || window.webkitAudioContext)();
+        const o = ctx.createOscillator();
+        const g = ctx.createGain();
+        o.type = "sine";
+        o.frequency.value = 880;
+        g.gain.value = 0.0001;
+        o.connect(g); g.connect(ctx.destination);
+        const t0 = ctx.currentTime;
+        g.gain.exponentialRampToValueAtTime(0.18, t0 + 0.02);
+        g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.35);
+        o.start(t0); o.stop(t0 + 0.4);
+        setTimeout(() => ctx.close(), 600);
+      } catch (_) { /* sessiz fallback */ }
+    }
+    function mountCountdown(totalSec) {
+      const wrap = document.createElement("div");
+      wrap.className = "countdown";
+      wrap.innerHTML =
+        `<div class="cd-label">Geri sayım</div>` +
+        `<div class="cd-time">${formatCd(totalSec)}</div>` +
+        `<div class="cd-bar"><div class="cd-fill" style="width:100%"></div></div>`;
+      const timeEl = wrap.querySelector(".cd-time");
+      const fillEl = wrap.querySelector(".cd-fill");
+      const started = Date.now();
+      const totalMs = totalSec * 1000;
+      const tick = () => {
+        const left = Math.max(0, totalMs - (Date.now() - started));
+        const leftSec = left / 1000;
+        timeEl.textContent = formatCd(leftSec);
+        fillEl.style.width = `${(left / totalMs) * 100}%`;
+        if (left <= 0) {
+          wrap.classList.add("done");
+          timeEl.textContent = "00:00";
+          fillEl.style.width = "0%";
+          const done = document.createElement("div");
+          done.style.cssText = "font-size:.78rem;color:var(--ok);font-weight:600";
+          done.textContent = "Süre doldu!";
+          wrap.appendChild(done);
+          playTimerBeep();
+          return;
+        }
+        requestAnimationFrame(tick);
+      };
+      requestAnimationFrame(tick);
+      return wrap;
+    }
+
+    const UNIT_TABLE = [
+      { re: /(\d+(?:[.,]\d+)?)\s*(gb|gib)\s*(kaç|kac|=|to)?\s*(mb|mib)?/i, from: "GB", to: "MB", f: (x) => x * 1024 },
+      { re: /(\d+(?:[.,]\d+)?)\s*(tb|tib)\s*(kaç|kac|=|to)?\s*(gb|gib)?/i, from: "TB", to: "GB", f: (x) => x * 1024 },
+      { re: /(\d+(?:[.,]\d+)?)\s*(mb|mib)\s*(kaç|kac|=|to)?\s*(kb|kib)?/i, from: "MB", to: "KB", f: (x) => x * 1024 },
+      { re: /(\d+(?:[.,]\d+)?)\s*(kb|kib)\s*(kaç|kac|=|to)?\s*(byte|b\b)?/i, from: "KB", to: "B", f: (x) => x * 1024 },
+      { re: /(\d+(?:[.,]\d+)?)\s*(gb|gib)\s*(kaç|kac)?\s*(byte)/i, from: "GB", to: "B", f: (x) => x * 1024 ** 3 },
+      { re: /(\d+(?:[.,]\d+)?)\s*(km)\s*(kaç|kac|=|to)?\s*(mil|mile)/i, from: "km", to: "mil", f: (x) => x * 0.621371 },
+      { re: /(\d+(?:[.,]\d+)?)\s*(mil|mile)\s*(kaç|kac|=|to)?\s*(km)/i, from: "mil", to: "km", f: (x) => x * 1.60934 },
+      { re: /(\d+(?:[.,]\d+)?)\s*(m)\s*(kaç|kac)?\s*(km)/i, from: "m", to: "km", f: (x) => x / 1000 },
+      { re: /(\d+(?:[.,]\d+)?)\s*(cm)\s*(kaç|kac|=|to)?\s*(inç|inc|inch)/i, from: "cm", to: "inç", f: (x) => x / 2.54 },
+      { re: /(\d+(?:[.,]\d+)?)\s*(inç|inc|inch)\s*(kaç|kac|=|to)?\s*(cm)/i, from: "inç", to: "cm", f: (x) => x * 2.54 },
+      { re: /(\d+(?:[.,]\d+)?)\s*(kg)\s*(kaç|kac|=|to)?\s*(pound|lb)/i, from: "kg", to: "lb", f: (x) => x * 2.20462 },
+      { re: /(\d+(?:[.,]\d+)?)\s*(pound|lb)\s*(kaç|kac|=|to)?\s*(kg)/i, from: "lb", to: "kg", f: (x) => x / 2.20462 },
+      { re: /(\d+(?:[.,]\d+)?)\s*(l|litre|liter)\s*(kaç|kac|=|to)?\s*(ml)/i, from: "L", to: "mL", f: (x) => x * 1000 },
+      { re: /(\d+(?:[.,]\d+)?)\s*(°\s*)?(c|celcius|celsius|santigrat|derece)\s*(kaç|kac|=|to)?\s*(f|fahrenheit)?/i, from: "°C", to: "°F", f: (x) => x * 9 / 5 + 32 },
+      { re: /(\d+(?:[.,]\d+)?)\s*(°\s*)?(f|fahrenheit)\s*(kaç|kac|=|to)?\s*(c|celsius|santigrat)?/i, from: "°F", to: "°C", f: (x) => (x - 32) * 5 / 9 },
+    ];
+    function convertUnit(text) {
+      const t = String(text || "");
+      const n = normalizeTr(t);
+      // özel: "36.5 derece kaç fahrenheit"
+      if (/derece/.test(n) && /fahrenheit/.test(n)) {
+        const m = t.match(/(\d+(?:[.,]\d+)?)/);
+        if (m) {
+          const x = Number(m[1].replace(",", "."));
+          return { from: "°C", to: "°F", input: x, output: x * 9 / 5 + 32 };
+        }
+      }
+      if (/fahrenheit/.test(n) && /(celsius|santigrat|\bc\b)/.test(n)) {
+        const m = t.match(/(\d+(?:[.,]\d+)?)/);
+        if (m) {
+          const x = Number(m[1].replace(",", "."));
+          return { from: "°F", to: "°C", input: x, output: (x - 32) * 5 / 9 };
+        }
+      }
+      for (const row of UNIT_TABLE) {
+        const m = t.match(row.re) || n.match(row.re);
+        if (!m) continue;
+        const x = Number(String(m[1]).replace(",", "."));
+        if (!Number.isFinite(x)) continue;
+        return { from: row.from, to: row.to, input: x, output: row.f(x) };
+      }
+      return null;
     }
 
     function looksLikeQuestionOrTopic(text) {
@@ -1139,11 +1404,70 @@
         const tips = (art.followUps || []).map((f) => `- «${f}»`).join("\n");
         return { body: `${art.body}\n\n**İsterseniz:**\n${tips}`, key: art.key, followUps: art.followUps || [] };
       }
+      const kb = searchKnowledgeBank(text, 0.14);
+      if (kb) {
+        const fmt = formatKbArticle(kb);
+        context.lastConcept = fmt.key;
+        saveContext(context);
+        return { body: fmt.body, key: fmt.key, followUps: fmt.followUps };
+      }
       return {
-        body: "**Yerel makalede birebir eşleşme yok.**\n- ReLU, Adam, Softmax, WASM, Ownership, Dropout… deneyin\n- Veya «… araştır» ile Wikipedia/GitHub’a düşerim",
+        body: "**Yerel makalede birebir eşleşme yok.**\n- Bilgi bankası / Wikipedia köprüsü devreye girebilir\n- ReLU, Adam, Softmax, WASM… veya «kuantum bilgisayar nedir»",
         key: null,
-        followUps: ["relu nedir", "adam nedir", "wasm nedir"],
+        followUps: ["relu nedir", "kuantum bilgisayar nedir", "transformer nedir"],
       };
+    }
+
+    async function answerKnowledgeQuestion(text, intent, confidence, badges) {
+      let chips = followUpChips(intent);
+      // 1) Yerleşik ARTICLES
+      const local = lookupArticle(text);
+      if (local) {
+        context.lastConcept = local.key;
+        saveContext(context);
+        chips = articleChips(local.followUps).concat(chips.slice(0, 1));
+        addBubble("bot", local.body + "\n\n_(Yerleşik Kokpit makalesi.)_", { badges, chips });
+        setDialogContext(intent, local.key, { lastConcept: local.key });
+        return;
+      }
+      // 2) Bilgi bankası TF-IDF + kosinüs
+      if (!kbReady) await loadKnowledgeBank();
+      const hit = searchKnowledgeBank(text, intent === "ansiklopedi_ara" ? 0.11 : 0.14);
+      if (hit) {
+        const fmt = formatKbArticle(hit);
+        chips = articleChips(fmt.followUps).concat(chips.slice(0, 1));
+        addBubble("bot", fmt.body, { badges: [...badges, { text: hit.article.category, kind: "metric" }], chips });
+        setDialogContext(intent, fmt.key, { lastConcept: fmt.key });
+        return;
+      }
+      // 3) Türkçe Wikipedia REST
+      addBubble("bot", "Yerel bankada yüksek eşleşme yok — Türkçe Wikipedia özeti alınıyor…", { badges, interim: true });
+      const wiki = await fetchWikipediaSummary(text);
+      if (wiki.ok) {
+        addBubble("bot",
+          `**${wiki.title}**\n- Kaynak: [Türkçe Wikipedia](${wiki.url})\n` +
+          `${wiki.disambiguation ? "- _(Anlam ayrımı — daha spesifik sorun)_\n" : ""}\n` +
+          `${wiki.extract}`,
+          {
+            badges: [...badges, { text: "wikipedia", kind: "ok" }],
+            chips: [
+              { label: "Başka kavram", command: "transformer nedir" },
+              { label: "Yerel: ReLU", command: "relu nedir" },
+              ...chips.slice(0, 1),
+            ],
+          }
+        );
+        setDialogContext("ansiklopedi_ara", wiki.title);
+        return;
+      }
+      addBubble("bot",
+        `**Bulunamadı.**\n- Yerel banka + Wikipedia («${wiki.query || text}») sonuç vermedi.\n` +
+        `- Sebep: \`${wiki.reason || "?"}\`\n` +
+        `- Deneyin: daha kısa başlık, «relu nedir», «ownership nedir»\n` +
+        `- veya alttan **Öğret & Yeniden Eğit**`,
+        { badges, chips, err: true }
+      );
+      setDialogContext(intent, "kb_miss");
     }
 
     function articleChips(followUps) {
@@ -1178,6 +1502,10 @@
         sistem_durumu: [{ label: "Yeniden eğit", command: "sistem durumu" }, { label: "f32/BLAS", command: "f32 mi f64 mı" }],
         performans_f32_blas: [{ label: "SIMD", command: "simd rust nasıl" }, { label: "BLAS", command: "blas nedir turk" }],
         takip_detay: [{ label: "Uygula", command: "bunu uygula" }, { label: "Örnek ver", command: "örnek kod ver" }, { label: "Araştır", command: "adam nedir araştır" }],
+        not_al: [{ label: "Notları göster", command: "notlarımı göster" }, { label: "Notları temizle", command: "notları temizle" }],
+        sayac_baslat: [{ label: "10 sn", command: "10 saniye sayaç başlat" }, { label: "1 dk", command: "1 dakika sayaç başlat" }],
+        ansiklopedi_ara: [{ label: "Kuantum bilgisayar", command: "kuantum bilgisayar nedir" }, { label: "Transformer nedir", command: "transformer nedir" }],
+        birim_cevir: [{ label: "16 GB→MB", command: "16 gb kaç mb" }, { label: "100 km→mil", command: "100 km kaç mil" }, { label: "36.5°C→°F", command: "36.5 derece kaç fahrenheit" }],
       };
       return map[intent] || [{ label: "Devam", command: "detay ver" }, { label: "Sistem", command: "sistem durumu" }];
     }
@@ -1457,17 +1785,59 @@
           addBubble("bot", `**Araştırma:** «${res.query}»\n\n${res.summary}`, { badges, chips, htmlExtra: sourcesHtml(res.sources) });
           setDialogContext(intent, res.query);
         }
-      } else if (intent === "kavram_aciklama" || intent === "rust_mimari_soru") {
-        const expl = kavramExplain(text);
-        if (expl.key) {
-          chips = articleChips(expl.followUps).concat(followUpChips(intent).slice(0, 1));
+      } else if (intent === "kavram_aciklama" || intent === "rust_mimari_soru" || intent === "ansiklopedi_ara") {
+        await answerKnowledgeQuestion(text, intent, confidence, badges);
+      } else if (intent === "not_al") {
+        const cmd = parseNoteCommand(text) || { action: "help" };
+        if (cmd.action === "clear") {
+          const n = loadNotes().length;
+          saveNotes([]);
+          addBubble("bot", `Not defteri temizlendi (**${n}** kayıt silindi).`, { badges, chips });
+        } else if (cmd.action === "list") {
+          const notes = loadNotes();
+          if (!notes.length) {
+            addBubble("bot", "Henüz not yok.\n\nÖrnek: **«Not al: Yarın modeli eğit»**", { badges, chips });
+          } else {
+            const lines = notes.slice().reverse().map((nt, i) =>
+              `${i + 1}. \`${nt.at}\` — ${nt.body}`
+            ).join("\n");
+            addBubble("bot", `**Not defteri** (${notes.length})\n${lines}`, { badges, chips });
+          }
+        } else if (cmd.action === "add" && cmd.body) {
+          const notes = loadNotes();
+          const at = new Intl.DateTimeFormat("tr-TR", {
+            dateStyle: "short", timeStyle: "medium",
+          }).format(new Date());
+          notes.push({ body: cmd.body, at, t: Date.now() });
+          saveNotes(notes);
+          addBubble("bot", `Not kaydedildi (\`${NOTES_KEY}\`):\n- **${cmd.body}**\n- ${at}`, { badges, chips });
+        } else {
+          addBubble("bot", "**Not defteri**\n- `Not al: …`\n- `notlarımı göster`\n- `notları temizle`", { badges, chips });
         }
-        addBubble("bot", expl.body, { badges, chips });
-        setDialogContext(intent, expl.key || normalizeTr(text).slice(0, 40), expl.key ? { lastConcept: expl.key } : {});
+        setDialogContext("not_al", "not");
+      } else if (intent === "sayac_baslat") {
+        const sec = parseCountdownSeconds(text) || 30;
+        const clamped = Math.min(Math.max(sec, 1), 60 * 60 * 3);
+        addBubble("bot", `**Geri sayım:** **${clamped} sn**\n- Süre dolunca bip + görsel uyarı`, {
+          badges, chips, countdownSec: clamped,
+        });
+        setDialogContext("sayac_baslat", "sayac");
+      } else if (intent === "birim_cevir") {
+        const conv = convertUnit(text);
+        if (conv) {
+          const out = Number.isInteger(conv.output) ? String(conv.output) : conv.output.toFixed(4).replace(/\.?0+$/, "");
+          addBubble("bot", `**Birim dönüşümü**\n- **${conv.input} ${conv.from}** ≈ **${out} ${conv.to}**`, {
+            badges: [...badges, { text: `${conv.from}→${conv.to}`, kind: "ok" }], chips,
+          });
+        } else {
+          addBubble("bot", "Dönüşüm çıkarılamadı.\n- `16 gb kaç mb` · `100 km kaç mil`\n- `36.5 derece kaç fahrenheit`", { badges, chips, err: true });
+        }
+        setDialogContext("birim_cevir", "birim");
       } else if (intent === "sistem_durumu") {
         const st = datasetStats();
         const taughtN = loadTaught().length;
-        addBubble("bot", `**Sistem raporu**${greetName}\n- WASM: ${ready ? "hazır" : "yok"}\n- ALPER v${ALPER_VERSION}: ${brain ? "eğitilmiş" : "yok"} (vocab=${vocab.length})\n- Niyet: **${st.intents}** · Örnek: **${st.total}** · Makale: **${st.articles}**\n- Öğretilen (localStorage): **${taughtN}**\n- Motor: ${engineRunner ? `var (girdi=${engineRunner.girdi_boyutu()})` : "yok"}\n- Profil: **${displayName()}**${profile.role ? ` · ${profile.role}` : ""}\n- lastIntent: \`${context.lastIntent || "—"}\` · lastConcept: \`${context.lastConcept || "—"}\`\n- Harici LLM: **yok**`, { badges, chips });
+        const notesN = loadNotes().length;
+        addBubble("bot", `**Sistem raporu**${greetName}\n- WASM: ${ready ? "hazır" : "yok"}\n- ALPER v${ALPER_VERSION}: ${brain ? "eğitilmiş" : "yok"} (vocab=${vocab.length})\n- Niyet: **${st.intents}** · Örnek: **${st.total}** · Yerel makale: **${st.articles}**\n- Bilgi bankası: **${kbReady ? kbArticles.length : "yükleniyor…"}** kart\n- Öğretilen: **${taughtN}** · Notlar: **${notesN}**\n- Motor: ${engineRunner ? `var (girdi=${engineRunner.girdi_boyutu()})` : "yok"}\n- Profil: **${displayName()}**${profile.role ? ` · ${profile.role}` : ""}\n- lastIntent: \`${context.lastIntent || "—"}\` · lastConcept: \`${context.lastConcept || "—"}\`\n- Harici LLM: **yok**`, { badges, chips });
         setDialogContext(intent, "sistem");
       } else if (intent === "performans_f32_blas") {
         const a = lookupArticle("f32_f64") || lookupArticle("blas");
@@ -1514,6 +1884,31 @@
         }
       }
 
+      // Araç kısayolları (niyet beyninden önce)
+      const noteCmd = parseNoteCommand(cmd);
+      if (noteCmd) {
+        busy = true; sendBtn.disabled = true;
+        try {
+          await handleIntent("not_al", 0.99, cmd, {});
+        } catch (e) { addBubble("bot", String(e?.message || e), { err: true }); }
+        finally { busy = false; sendBtn.disabled = false; }
+        return;
+      }
+      if (/\b(sayaç|sayac|geri say[iı]m|timer|countdown|zamanlay[iı]c[iı]|pomodoro)\b/i.test(normalizeTr(cmd))) {
+        busy = true; sendBtn.disabled = true;
+        try { await handleIntent("sayac_baslat", 0.99, cmd, {}); }
+        catch (e) { addBubble("bot", String(e?.message || e), { err: true }); }
+        finally { busy = false; sendBtn.disabled = false; }
+        return;
+      }
+      if (convertUnit(cmd) && /\b(gb|mb|kb|tb|km|mil|mile|fahrenheit|santigrat|celsius|inç|inch|pound|kg|litre|byte|derece)\b/i.test(cmd)) {
+        busy = true; sendBtn.disabled = true;
+        try { await handleIntent("birim_cevir", 0.99, cmd, {}); }
+        catch (e) { addBubble("bot", String(e?.message || e), { err: true }); }
+        finally { busy = false; sendBtn.disabled = false; }
+        return;
+      }
+
       const n = normalizeTr(cmd);
       const toksJoined = tokenize(cmd).join(" ");
       let classified = classifyIntent(cmd);
@@ -1545,17 +1940,22 @@
 
       // Local articles first for "<konu> nedir|anlat|açıkla"
       const localArt = lookupArticle(cmd);
-      const conceptAsk = /\b(nedir|ne demek|anlat|acikla|açıkla|tarif)\b/.test(n);
+      const conceptAsk = /\b(nedir|ne demek|kimdir|anlat|acikla|açıkla|tarif|hakkinda bilgi|hakkında bilgi|bilgi ver)\b/.test(n);
       let webFallback = false;
       if (localArt && conceptAsk) {
         classified = { ...classified, intent: /ownership|borrow|lifetime|simd|cargo|rust|bindgen/.test(n) ? "rust_mimari_soru" : "kavram_aciklama", confidence: Math.max(classified.confidence, 0.88) };
-      } else if (n.includes("arastir") || n.includes("wikipedia") || n.includes("github") || (n.includes("nedir") && !localArt)) {
-        if (classified.intent !== "kavram_aciklama" && classified.intent !== "rust_mimari_soru" && classified.intent !== "web_arastirma") {
-          if (/acikla|anlat|tarif/.test(n) && localArt) {
-            classified = { ...classified, intent: "kavram_aciklama", confidence: Math.max(classified.confidence, 0.75) };
-          } else if (n.includes("arastir") || n.includes("github") || n.includes("wikipedia")) {
-            classified = { ...classified, intent: "web_arastirma", confidence: Math.max(classified.confidence, 0.75) };
-          }
+      } else if (conceptAsk || /\b(ansiklopedi|wikipedia)\b/.test(n)) {
+        // Genel ansiklopedi / bilgi bankası (wiki köprüsü dahil)
+        if (!n.includes("github") && classified.intent !== "web_arastirma") {
+          classified = {
+            ...classified,
+            intent: /ownership|borrow|lifetime|simd|cargo|rust|bindgen|wasm/.test(n) ? "rust_mimari_soru" : "ansiklopedi_ara",
+            confidence: Math.max(classified.confidence, 0.86),
+          };
+        }
+      } else if (n.includes("arastir") || n.includes("github")) {
+        if (classified.intent !== "kavram_aciklama" && classified.intent !== "rust_mimari_soru" && classified.intent !== "ansiklopedi_ara") {
+          classified = { ...classified, intent: "web_arastirma", confidence: Math.max(classified.confidence, 0.75) };
         }
       } else if (shouldWebFallback(classified, cmd)) {
         webFallback = true;
@@ -1566,6 +1966,7 @@
         "selamlama", "hal_hatir", "vedalasma", "tesekkur", "mizah_sohbet", "kimlik_sohbet",
         "kullanici_hafiza", "saat_tarih", "hesaplama", "doviz_kuru", "haber_gundem",
         "sistem_durumu", "web_arastirma", "kavram_aciklama", "rust_mimari_soru", "takip_detay",
+        "not_al", "sayac_baslat", "ansiklopedi_ara", "birim_cevir",
       ]);
       const mostlyOov = classified.tokenCount > 0 && classified.oovRatio >= 0.55;
       if (
@@ -1695,6 +2096,10 @@
 
     async function initWasm() {
       showWelcome();
+      // Bilgi bankası eğitimi bloklamadan asenkron yüklenir
+      loadKnowledgeBank().then((r) => {
+        if (r?.ok) setStatus(`Bilgi bankası hazır · ${r.count} kart`, "ok");
+      });
       try {
         const mod = await import("../playground/pkg/turk.js");
         await mod.default();
@@ -1706,10 +2111,15 @@
         const st = datasetStats();
         const taughtN = loadTaught().length;
         setStatus("WASM yüklendi — beyin eğitiliyor…", "ok");
-        addBubble("bot", `Merhaba${greetSuffix()}. Ben **ALPER v${ALPER_VERSION}**.\n\n- ${st.intents} niyet · ${st.total} örnek · ${st.articles} makale\n- Öğretilen (kalıcı): **${taughtN}**\n- Önbellekli açılış · open.er-api döviz + gündem\n- Mini-batch ${TRAIN_BATCH} · ${TRAIN_EPOCHS} epoch (yalnızca ilk/yeniden eğitim)`);
+        addBubble("bot", `Merhaba${greetSuffix()}. Ben **ALPER v${ALPER_VERSION}**.\n\n- ${st.intents} niyet · ${st.total} örnek · yerleşik ${st.articles} makale\n- Bilgi bankası: asenkron (≥150 kart) · not/sayaç/birim\n- Öğretilen (kalıcı): **${taughtN}**\n- Mini-batch ${TRAIN_BATCH} · ${TRAIN_EPOCHS} epoch`);
         await trainAlperBrain({ force: false });
-        addBubble("bot", `Beyin hazır. Deneyin:\n- «sen kimsin» · «chatgpt mi bu» · «nasıl çalışıyorsun»\n- «XOR DSL üret» → **▶ Motoru Bu Kodla Eğit**\n- «100 dolar kaç lira» · Öğret: \`Öğren: saati söylesene -> saat_tarih\``, {
-          chips: followUpChips("selamlama"),
+        addBubble("bot", `Beyin hazır. Deneyin:\n- «Kuantum bilgisayar nedir» · «Not al: Yarın modeli eğit»\n- «10 saniye sayaç başlat» · «16 gb kaç mb»\n- «XOR DSL üret» → **▶ Motoru Bu Kodla Eğit**`, {
+          chips: [
+            { label: "Kuantum bilgisayar nedir", command: "Kuantum bilgisayar nedir" },
+            { label: "Not al: Yarın modeli eğit", command: "Not al: Yarın modeli eğit" },
+            { label: "10 saniye sayaç başlat", command: "10 saniye sayaç başlat" },
+            { label: "16 gb kaç mb", command: "16 gb kaç mb" },
+          ],
         });
       } catch (e) {
         ready = false;
@@ -1718,7 +2128,7 @@
       }
     }
 
-    console.info("[ALPER v3.2]", datasetStats());
+    console.info("[ALPER v0.4]", datasetStats());
     initSpeech();
     initWasm();
   </script>

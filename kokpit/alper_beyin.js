@@ -1,5 +1,5 @@
-// ALPER v3 beyin verisi — otomatik üretim / bakım: _gen_alper_beyin.py
-export const ALPER_VERSION = "3.2";
+// ALPER v0.4 beyin verisi — bilgi bankası + günlük araç niyetleri
+export const ALPER_VERSION = "0.4.0";
 export const INTENTS = [
   "selamlama",
   "hal_hatir",
@@ -26,7 +26,11 @@ export const INTENTS = [
   "kavram_aciklama",
   "rust_mimari_soru",
   "web_arastirma",
-  "takip_detay"
+  "takip_detay",
+  "not_al",
+  "sayac_baslat",
+  "ansiklopedi_ara",
+  "birim_cevir"
 ];
 
 export const DATASET = {
@@ -42,7 +46,8 @@ export const DATASET = {
     "selam yeniden", "hey again", "merhaba tekrar", "selam güzel insan",
     "iyi sabahlar", "tünaydın", "alper hey", "selam spherex",
     "merhaba kokpit", "selam beynim", "hey turk", "alper hazır mısın",
-    "selam asistan",
+    "selam asistan", "slm", "mrb", "selamun aleykum", "günaydın lar",
+    "iyi günler alper", "hey kokpit", "alper orda mısın", "yo alper",
   ],
   hal_hatir: [
     "nasılsın", "naber", "ne haber", "iyi misin",
@@ -401,6 +406,60 @@ export const DATASET = {
     "ilişkilendir", "bağlamı aç", "önceki konuya dön", "oradan devam",
     "takip sorusu", "devam eder misin",
   ],
+
+  not_al: [
+    "not al", "not ekle", "not tut", "bunu not et",
+    "not al: yarın modeli eğit", "not: meeting 14:00", "hatırlatıcı not yaz",
+    "notlarımı göster", "notları listele", "kayıtlı notlar", "not defteri",
+    "notları temizle", "notları sil", "defteri sıfırla", "tüm notları sil",
+    "not defterimi aç", "notlarıma bak", "son notum ne", "not ekle alışveriş listesi",
+    "alper not al: wasm paketi güncelle", "not al bugün commit at", "not tut: hiperparametre lr=0.03",
+    "notlarımı getir", "defterdekileri söyle", "notları oku", "not sil hepsini",
+    "yeni not: test et", "not kaydet: dokümantasyon yaz", "hatırlat notu ekle",
+    "not defterini temizle", "notları boşalt", "not göster", "notlar neler",
+    "bunu deftere yaz", "not al lütfen", "kısa not ekle", "notlarım",
+    "not listesi", "defter temizle", "not: 10:30 toplantı", "not al yarın sabah",
+  ],
+
+  sayac_baslat: [
+    "sayaç başlat", "geri sayım başlat", "timer başlat", "30 saniye sayaç başlat",
+    "10 saniye sayaç", "5 dakika geri sayım", "1 dakika sayaç başlat",
+    "geri sayım 20 saniye", "sayaç 45 sn", "timer 2 dakika", "pomodoro 25 dakika",
+    "saniye sayaç kur", "geri sayacı çalıştır", "alarm 15 saniye", "sayaç kur 60 saniye",
+    "3 dakika geri sayım başlat", "90 saniye timer", "kısa sayaç 5 sn",
+    "geri sayım başlat 10s", "sayaç başlat lütfen", "zamanlayıcı 2 dk",
+    "countdown 30", "timer başlat 1m", "sayaç 10", "30 sn geri say",
+    "bir dakika sayaç", "iki dakika timer", "sayaç çalıştır", "geri sayımı başlat",
+    "10 saniye sayaç başlat", "45 saniye geri sayım", "sayaç: 20 saniye",
+    "cronometre değil geri sayım 15", "süreyi başlat 30 saniye",
+  ],
+
+  ansiklopedi_ara: [
+    "kuantum bilgisayar nedir", "nedir anlat", "hakkında bilgi ver", "kimdir",
+    "wikipedia'da ara", "ansiklopedi", "bilgi ver", "kısaca açıkla kavram",
+    "osmanlı nedir", "istanbul kimdir değil nedir", "mars hakkında bilgi",
+    "fotosentez nedir", "dna nedir anlat", "newton kimdir", "ataturk kimdir",
+    "bilgi bankasında ara", "yerel makale bul", "ansiklopediden getir",
+    "x nedir", "bu kavram nedir", "tanımını söyle", "ne demektir",
+    "hakkında yaz", "özetle nedir", "wiki özeti", "türkçe wikipedia",
+    "bilgi kartı getir", "ansiklopedi özeti", "kavram tanımı", "nedir ki bu",
+    "aydınlat beni nedir", "ansiklopedik bilgi", "genel kültür sorusu",
+    "kuantum fiziği nedir", "yapay zeka nedir genel", "blockchain nedir",
+    "güneş sistemi nedir", "karadelik nedir", "rölatife nedir",
+  ],
+
+  birim_cevir: [
+    "16 gb kaç mb", "100 km kaç mil", "36.5 derece kaç fahrenheit",
+    "birim çevir", "dönüştür", "gb to mb", "km to mile", "c to f",
+    "2 tb kaç gb", "500 mb kaç kb", "1 mil kaç km", "72 fahrenheit kaç c",
+    "180 cm kaç inç", "5 kg kaç pound", "3 litre kaç ml", "60 mil kaç km",
+    "1024 kb kaç mb", "veri birimi çevir", "sıcaklık dönüştür", "uzunluk çevir",
+    "16gb mb", "kaç megabayt", "fahrenheit çevir", "santigrat kaç f",
+    "inch to cm", "pound kaç kg", "mil dönüştür", "gb mb çevir",
+    "birim hesapla", "dönüşüm yap 10 km mil", "1000 m kaç km",
+    "8 bit kaç byte değil 2 byte kaç bit", "1 gb kaç byte yaklaşık",
+    "30 mil kaç kilometre", "37 c kaç f", "body temperature fahrenheit",
+  ],
 };
 
 export const ARTICLES = {
@@ -541,8 +600,8 @@ export const ARTICLES = {
   },
   "gokturk_kokpit": {
     title: "Göktürk Kokpit",
-    body: "**Göktürk Kokpit**\n- `/kokpit/` altında ALPER sohbet + telemetri + canlı çıkarım\n- Beyin verisi `alper_beyin.js` modülünde (v3)\n- Unigram+bigram TF-IDF → WASM MLP niyet sınıflandırıcı\n- Kullanıcı profili ve diyalog bağlamı `localStorage`\n- GitHub Pages ile `docs.yml` üzerinden yayınlanır\n- Takip: «alper nedir?»",
-    followUps: ["alper nedir", "sistem durumu", "spherex labs nedir"],
+    body: "**Göktürk Kokpit**\n- `/kokpit/` altında ALPER sohbet + telemetri + canlı çıkarım\n- Beyin: `alper_beyin.js` (v0.4) + asenkron `bilgi_bankasi.json` (≥150 kart)\n- Unigram+bigram TF-IDF → WASM MLP niyet; bilgi aramada kosinüs benzerliği\n- Araçlar: not defteri, geri sayım, birim çevirici, Wikipedia köprüsü\n- GitHub Pages ile `docs.yml` üzerinden yayınlanır\n- Takip: «alper nedir?»",
+    followUps: ["alper nedir", "sistem durumu", "kuantum bilgisayar nedir"],
   },
   "spherex_labs": {
     title: "SphereX Labs",
@@ -660,14 +719,14 @@ export const ARTICLE_ALIASES = {
 };
 
 export const HINTS = [
+  "Kuantum bilgisayar nedir",
+  "Not al: Yarın modeli eğit",
+  "10 saniye sayaç başlat",
+  "16 gb kaç mb",
   "Sen kimsin",
-  "ChatGPT mi bu",
-  "Hangi modeli kullanıyorsun",
-  "Nasıl çalışıyorsun",
-  "Rust wasm nedir",
   "100 dolar kaç lira",
-  "50 euro kaç tl",
   "XOR DSL üret",
+  "Notlarımı göster",
   "Sistem durumu"
 ];
 

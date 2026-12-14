@@ -1,0 +1,2581 @@
+{
+  "version": "0.4.0",
+  "title": "ALPER Türkçe Bilgi Bankası",
+  "description": "Kokpit için yoğun teknik kartlar — TF-IDF + kosinüs ile yerel arama",
+  "categories": [
+    {
+      "id": "rust",
+      "name": "Rust & Sistem Programlama"
+    },
+    {
+      "id": "dl",
+      "name": "Derin Öğrenme & Yapay Zeka Matematiği"
+    },
+    {
+      "id": "nlp",
+      "name": "Türkçe NLP & Dilbilimi"
+    },
+    {
+      "id": "linux",
+      "name": "Linux & Donanım"
+    },
+    {
+      "id": "science",
+      "name": "Bilim & Teknoloji"
+    }
+  ],
+  "article_count": 165,
+  "articles": [
+    {
+      "id": "rust_ownership",
+      "title": "Rust Ownership",
+      "category": "Rust & Sistem Programlama",
+      "category_id": "rust",
+      "tags": [
+        "rust",
+        "ownership",
+        "bellek",
+        "move"
+      ],
+      "body": "**Ownership**, Rust’ın bellek modelinin omurgasıdır: her değerin tek sahibi vardır; sahiplik scope bitince `drop` ile serbest bırakılır. Move semantiği kopya yerine aktarım yapar (`Copy` trait’i olan tipler hariç). Bu sayede garbage collector olmadan use-after-free ve çift serbest bırakma derleme zamanında engellenir. Büyük yapılar için `clone` bilinçli ve pahalıdır; tercihen referans veya `Arc`/`Rc` düşünülür.",
+      "followUps": [
+        "borrowing nedir",
+        "lifetimes nedir"
+      ]
+    },
+    {
+      "id": "rust_borrowing",
+      "title": "Borrowing (& / &mut)",
+      "category": "Rust & Sistem Programlama",
+      "category_id": "rust",
+      "tags": [
+        "rust",
+        "borrow",
+        "referans",
+        "mut"
+      ],
+      "body": "**Borrowing**, değeri taşımadan ödünç almayı sağlar. Aynı anda ya birden fazla paylaşımlı `&T` ya da tek bir `&mut T` olabilir — asla ikisi birden. Bu kural data race’leri derleme anında keser. Fonksiyonlara `fn f(x: &T)` ile bakmak ownership’i bozmaz. Mutable borrow süresi biter bitmez tekrar immutable borrow açılabilir (NLL / polonius iyileştirmeleri).",
+      "followUps": [
+        "ownership nedir",
+        "lifetimes nedir"
+      ]
+    },
+    {
+      "id": "rust_lifetimes",
+      "title": "Lifetimes",
+      "category": "Rust & Sistem Programlama",
+      "category_id": "rust",
+      "tags": [
+        "rust",
+        "lifetime",
+        "referans"
+      ],
+      "body": "**Lifetime** (`'a`), bir referansın ne kadar süre geçerli kalacağını isimlendirir. Çoğu durumda elision örtük çıkarım yapar; struct içinde referans tutarken açık lifetime gerekir. Amaç dangling pointer’ı imkânsız kılmaktır. `fn longest<'a>(x: &'a str, y: &'a str) -> &'a str` klasik örnektir: dönüş, girdilerden kısa yaşayamaz.",
+      "followUps": [
+        "borrowing nedir",
+        "ownership nedir"
+      ]
+    },
+    {
+      "id": "rust_traits",
+      "title": "Trait Sistemi",
+      "category": "Rust & Sistem Programlama",
+      "category_id": "rust",
+      "tags": [
+        "rust",
+        "trait",
+        "generics"
+      ],
+      "body": "**Trait**, paylaşılan davranışı tanımlar (`Iterator`, `Display`, `Send`). Statik dispatch: `impl Trait` / monomorphization; dinamik: `dyn Trait` + vtable. Orphan rule: trait veya tipi crate’inizde tanımlamalısınız. Associated type ve generic bound’lar (`T: Clone + Send`) API’leri güçlü kılar. `derive` makroları tekrarlayan impl’leri üretir.",
+      "followUps": [
+        "ownership nedir",
+        "async rust nedir"
+      ]
+    },
+    {
+      "id": "rust_async_await",
+      "title": "Async / Await",
+      "category": "Rust & Sistem Programlama",
+      "category_id": "rust",
+      "tags": [
+        "rust",
+        "async",
+        "tokio",
+        "future"
+      ],
+      "body": "Rust’ta `async fn` bir `Future` döner; `.await` ile poll edilir. Runtime (`tokio`, `async-std`) executor sağlar. `Send` olmayan future’lar thread’ler arası taşınamaz. Pinning, self-referential future’ları güvenli tutar. I/O yoğun servislerde async, thread-per-request’e göre daha az bellek kullanır; CPU-bound iş için `spawn_blocking` düşünülür.",
+      "followUps": [
+        "traits nedir",
+        "ownership nedir"
+      ]
+    },
+    {
+      "id": "rust_unsafe_rust",
+      "title": "Unsafe Rust",
+      "category": "Rust & Sistem Programlama",
+      "category_id": "rust",
+      "tags": [
+        "rust",
+        "unsafe",
+        "ffi",
+        "ub"
+      ],
+      "body": "`unsafe` blokları: ham pointer dereference, `extern` FFI, mutable static, union alanı. Güvenlik invaryantlarını programcı üstlenir. Mümkün olduğunca küçük `unsafe` adacıkları + güvenli sarmalayıcı API tercih edilir. Miri ile UB aranabilir. WASM/FFI köprülerinde `unsafe` kaçınılmaz olabilir; dokümante edin.",
+      "followUps": [
+        "ffi nedir",
+        "wasm nedir"
+      ]
+    },
+    {
+      "id": "rust_cargo",
+      "title": "Cargo & Crates",
+      "category": "Rust & Sistem Programlama",
+      "category_id": "rust",
+      "tags": [
+        "rust",
+        "cargo",
+        "crate",
+        "semver"
+      ],
+      "body": "**Cargo** derleme, bağımlılık, test ve publish yönetir. `Cargo.toml` semver ile crate çözer; feature flag’ler isteğe bağlı kod açar. Workspaces monorepo’yu birleştirir. `cargo clippy` / `fmt` / `deny` kalite kapılarıdır. Lockfile (`Cargo.lock`) binary’lerde pin’ler, lib’lerde genelde commit edilmez (ekosistem normuna göre).",
+      "followUps": [
+        "features nedir",
+        "wasm pack nedir"
+      ]
+    },
+    {
+      "id": "rust_error_handling",
+      "title": "Result ve Error Handling",
+      "category": "Rust & Sistem Programlama",
+      "category_id": "rust",
+      "tags": [
+        "rust",
+        "result",
+        "option",
+        "hata"
+      ],
+      "body": "`Result<T,E>` ve `Option<T>` zorunlu hata yüzeyi sunar. `?` operatörü erken dönüş yapar; `From` ile hata dönüşümü. `anyhow` uygulama, `thiserror` kütüphane hataları için yaygındır. Panic kurtarılabilir değildir (genelde); kütüphanede `panic` yerine `Result` tercih edin. `unwrap`/`expect` yalnızca invariant’ta.",
+      "followUps": [
+        "traits nedir",
+        "ownership nedir"
+      ]
+    },
+    {
+      "id": "rust_smart_pointers",
+      "title": "Box, Rc, Arc, RefCell",
+      "category": "Rust & Sistem Programlama",
+      "category_id": "rust",
+      "tags": [
+        "rust",
+        "box",
+        "arc",
+        "refcell"
+      ],
+      "body": "`Box<T>` heap tahsisi; `Rc` tek iş parçacıklı paylaşımlı sahiplik; `Arc` atomik çok iş parçacıklı. `RefCell` runtime borrow check (iç mutability). `Mutex<T>` / `RwLock` senkron mutasyon. Döngüsel Rc sızıntısı için `Weak`. Seçim: tek sahiplik → Box; paylaşım → Rc/Arc; iç mutasyon → RefCell/Mutex.",
+      "followUps": [
+        "ownership nedir",
+        "borrowing nedir"
+      ]
+    },
+    {
+      "id": "rust_pattern_matching",
+      "title": "Pattern Matching",
+      "category": "Rust & Sistem Programlama",
+      "category_id": "rust",
+      "tags": [
+        "rust",
+        "match",
+        "enum",
+        "pattern"
+      ],
+      "body": "`match` tükenmiş (exhaustive) olmak zorundadır; `if let` / `while let` kısayoldur. Destructuring struct/enum/tuple alanlarını açar. `@` bağlama, `ref`/`ref mut`, guard (`if`) ince ayar verir. Enum tabanlı state machine’ler match ile okunaklı kalır. `_` bilinçli yok saymadır.",
+      "followUps": [
+        "enums nedir",
+        "error handling"
+      ]
+    },
+    {
+      "id": "rust_enums_algebraic",
+      "title": "Enum ve Cebirsel Veri",
+      "category": "Rust & Sistem Programlama",
+      "category_id": "rust",
+      "tags": [
+        "rust",
+        "enum",
+        "adt"
+      ],
+      "body": "Rust enum’ları tagged union’dır: her varyant farklı veri taşıyabilir (`Some(T)` / `None`). Bu cebirsel veri tipleri (ADT) protokol ve durum modellemede güçlüdür. `#[repr]` FFI düzenini kontrol eder. Zero-cost abstraction: kullanılmayan varyant alanı yine güvenli eşleşmeyle yönetilir.",
+      "followUps": [
+        "pattern matching",
+        "traits nedir"
+      ]
+    },
+    {
+      "id": "rust_modules_visibility",
+      "title": "Modüller ve Görünürlük",
+      "category": "Rust & Sistem Programlama",
+      "category_id": "rust",
+      "tags": [
+        "rust",
+        "mod",
+        "pub",
+        "api"
+      ],
+      "body": "`mod`, `use`, `pub` ile hiyerarşi kurulur. `pub(crate)` yalnızca crate içi; `pub(super)` üst modül. 2018 edition’da path’ler sadeleşti. Büyük crate’lerde `prelude` modülü yaygın re-export sunar. Görünürlük, API yüzeyini bilinçli daraltmanın aracıdır.",
+      "followUps": [
+        "cargo nedir",
+        "traits nedir"
+      ]
+    },
+    {
+      "id": "rust_iterators",
+      "title": "Iterator Trait",
+      "category": "Rust & Sistem Programlama",
+      "category_id": "rust",
+      "tags": [
+        "rust",
+        "iterator",
+        "lazy"
+      ],
+      "body": "`Iterator::next` temelli; `map`/`filter`/`fold` sıfır maliyetli zincir olabilir (LLVM). `collect` somut koleksiyona malzeme eder. `into_iter` / `iter` / `iter_mut` sahiplik farkı. Paralel için `rayon`. Sonsuz iteratör + `take` dikkatli kullanılır. Lazy evaluation: zincir tüketilene kadar iş yok.",
+      "followUps": [
+        "traits nedir",
+        "closures nedir"
+      ]
+    },
+    {
+      "id": "rust_closures",
+      "title": "Closure’lar",
+      "category": "Rust & Sistem Programlama",
+      "category_id": "rust",
+      "tags": [
+        "rust",
+        "closure",
+        "fn"
+      ],
+      "body": "Closure’lar ortamı `Fn` / `FnMut` / `FnOnce` ile yakalar. Move closure sahipliği içeri alır. Fonksiyon pointer (`fn`) capture’sızdır. Higher-ranked lifetime’lar (`for<'a>`) ileri API’lerde çıkar. Inline edilmeye yatkındırlar — sıfır maliyetli soyutlama.",
+      "followUps": [
+        "iterators nedir",
+        "traits nedir"
+      ]
+    },
+    {
+      "id": "rust_concurrency",
+      "title": "Fearless Concurrency",
+      "category": "Rust & Sistem Programlama",
+      "category_id": "rust",
+      "tags": [
+        "rust",
+        "thread",
+        "send",
+        "sync"
+      ],
+      "body": "`Send` thread’ler arası taşıma; `Sync` paylaşımlı referans. Derleyici data race’i reddeder. Kanallar (`mpsc`/`crossbeam`) mesaj geçirir; paylaşımlı durum `Mutex`/`RwLock` ister. Lock sırası deadlock riski yaratır. `parking_lot` daha hızlı kilit alternatifidir. WASM’de thread desteği özelliğe bağlıdır.",
+      "followUps": [
+        "async await",
+        "arc nedir"
+      ]
+    },
+    {
+      "id": "rust_ffi_bindgen",
+      "title": "FFI ve bindgen",
+      "category": "Rust & Sistem Programlama",
+      "category_id": "rust",
+      "tags": [
+        "rust",
+        "ffi",
+        "bindgen",
+        "c"
+      ],
+      "body": "C ABI ile `extern \"C\"` köprü kurulur. `bindgen` başlıklardan Rust bağları üretir; `cbindgen` tersine. Güvenli sarmalayıcıda ham pointer’ı gizleyin. WASM’de `wasm-bindgen` JS tipleriyle konuşur. Alignment ve `repr(C)` kritiktir; yanlış layout UB’dir.",
+      "followUps": [
+        "unsafe rust",
+        "wasm nedir"
+      ]
+    },
+    {
+      "id": "rust_wasm_pack",
+      "title": "wasm-pack ve WASM Hedefi",
+      "category": "Rust & Sistem Programlama",
+      "category_id": "rust",
+      "tags": [
+        "rust",
+        "wasm",
+        "wasm-pack"
+      ],
+      "body": "`wasm32-unknown-unknown` hedefi tarayıcı/edge için derler. `wasm-pack` npm uyumlu paket üretir; `web`/`bundler`/`nodejs` hedefleri vardır. `wasm-bindgen` JS glue yaratır. Boyut için `opt-level=s/z`, `wee_alloc` veya `lomix` düşünülür. SIMD128 ve atomikler özellik bayraklarıyla açılır.",
+      "followUps": [
+        "wasm nedir",
+        "cargo nedir"
+      ]
+    },
+    {
+      "id": "rust_pinning",
+      "title": "Pin ve Self-Referential",
+      "category": "Rust & Sistem Programlama",
+      "category_id": "rust",
+      "tags": [
+        "rust",
+        "pin",
+        "async"
+      ],
+      "body": "`Pin<&mut T>`, değerin bellekte taşınmayacağını garanti eder — async future’lar için zorunlu. `Unpin` çoğu tip için otomatiktir. `pin!` makrosu yığın pinler. Yanlış `Pin` kullanımı UB’ye yol açabilir; async runtime’lar bunu gizler.",
+      "followUps": [
+        "async await",
+        "unsafe rust"
+      ]
+    },
+    {
+      "id": "rust_macros",
+      "title": "Makrolar (macro_rules / proc)",
+      "category": "Rust & Sistem Programlama",
+      "category_id": "rust",
+      "tags": [
+        "rust",
+        "macro",
+        "derive"
+      ],
+      "body": "`macro_rules!` bildirimsel AST eşleştirme; proc-macro’lar (`derive`, attribute, function-like) derleme eklentisidir. Higyenik makrolar isim çakışmasını önler. Aşırı makro okunabilirliği düşürür; tekrarlayan `impl` bloklarında `derive` yeterlidir. `cargo expand` çıktıyı gösterir.",
+      "followUps": [
+        "traits nedir",
+        "cargo nedir"
+      ]
+    },
+    {
+      "id": "rust_testing",
+      "title": "Test, Bench, Proptest",
+      "category": "Rust & Sistem Programlama",
+      "category_id": "rust",
+      "tags": [
+        "rust",
+        "test",
+        "criterion"
+      ],
+      "body": "`#[test]`, integration `tests/`, doc-test üçlüsü. `cargo bench` + Criterion ölçer. Property-based: `proptest`. Snapshot testleri UI/serde için kullanışlıdır. Feature-gated testlerle opsiyonel bağımlılıklar ayrılır. CI’da `clippy -D warnings` kalite çubuğudur.",
+      "followUps": [
+        "cargo nedir",
+        "ci cd nedir"
+      ]
+    },
+    {
+      "id": "rust_serde",
+      "title": "Serde",
+      "category": "Rust & Sistem Programlama",
+      "category_id": "rust",
+      "tags": [
+        "rust",
+        "serde",
+        "json"
+      ],
+      "body": "**Serde** sıfır-kopya odaklı serileştirme çerçevesidir. `Serialize`/`Deserialize` derive; JSON, bincode, YAML backend’leri. `#[serde(rename)]`, `default`, `flatten` şema esnekliği sağlar. ALPER/TÜRK modelleri JSON export’ta benzer desen kullanır. Büyük veride binary format daha hızlıdır.",
+      "followUps": [
+        "cargo nedir",
+        "error handling"
+      ]
+    },
+    {
+      "id": "rust_no_std",
+      "title": "no_std ve Gömülü",
+      "category": "Rust & Sistem Programlama",
+      "category_id": "rust",
+      "tags": [
+        "rust",
+        "no_std",
+        "embedded"
+      ],
+      "body": "`#![no_std]` alloc’suz veya `alloc` ile çalışır; OS varsaymaz. Embedded’de `cortex-m`, RTIC, embassy yaygındır. Panic strategy `abort` olabilir. WASM da `no_std` + `alloc` ile küçültülebilir. Platform intrinsikleri `core::arch` altındadır.",
+      "followUps": [
+        "unsafe rust",
+        "wasm nedir"
+      ]
+    },
+    {
+      "id": "rust_memory_layout",
+      "title": "Bellek Düzeni ve Alignment",
+      "category": "Rust & Sistem Programlama",
+      "category_id": "rust",
+      "tags": [
+        "rust",
+        "layout",
+        "align"
+      ],
+      "body": "Struct alanı sırası padding üretir; `#[repr(C)]` C uyumu, `repr(packed)` riskli sıkıştırmadır. `size_of`/`align_of` ölçer. Cache-line dostu düzen (hot fields birlikte) performans kazandırır. Enum discriminant boyutu optimize edilebilir (`niche`).",
+      "followUps": [
+        "unsafe rust",
+        "ffi nedir"
+      ]
+    },
+    {
+      "id": "rust_atomics",
+      "title": "Atomikler ve Ordering",
+      "category": "Rust & Sistem Programlama",
+      "category_id": "rust",
+      "tags": [
+        "rust",
+        "atomic",
+        "concurrency"
+      ],
+      "body": "`AtomicUsize` vb. lock-free sayaçlar. Ordering: Relaxed, Acquire, Release, AcqRel, SeqCst. Yanlış sıralama görünürlük hatası yaratır. `compare_exchange` CAS döngüsü. Lock-free yapı tasarımı zordur; çoğu uygulama `Mutex` ile başlar.",
+      "followUps": [
+        "concurrency nedir",
+        "arc nedir"
+      ]
+    },
+    {
+      "id": "rust_channels",
+      "title": "Kanallar (mpsc)",
+      "category": "Rust & Sistem Programlama",
+      "category_id": "rust",
+      "tags": [
+        "rust",
+        "channel",
+        "mpsc"
+      ],
+      "body": "Çok üretici tek tüketici kanallar mesaj geçişli eşzamanlılık sunar. Bounded kanal backpressure uygular; unbounded bellek şişirebilir. `select!` birden fazla kanal bekler. Actor model kanallar üzerine kurulur. Crossbeam lock-free alternatifler sunar.",
+      "followUps": [
+        "concurrency nedir",
+        "async await"
+      ]
+    },
+    {
+      "id": "rust_clippy_idioms",
+      "title": "Clippy ve Idiomlar",
+      "category": "Rust & Sistem Programlama",
+      "category_id": "rust",
+      "tags": [
+        "rust",
+        "clippy",
+        "style"
+      ],
+      "body": "Clippy yaygın anti-pattern’leri yakalar (`needless_collect`, `clone_on_copy`). Idiomatic Rust: iterator zinciri, `?`, erken dönüş, küçük fonksiyonlar. `rustfmt` stil birliği. `cargo fix` otomatik öneri uygular. Kod incelemesinde clippy uyarısızlığı hedefleyin.",
+      "followUps": [
+        "testing nedir",
+        "cargo nedir"
+      ]
+    },
+    {
+      "id": "rust_raii",
+      "title": "RAII",
+      "category": "Rust & Sistem Programlama",
+      "category_id": "rust",
+      "tags": [
+        "rust",
+        "raii",
+        "drop"
+      ],
+      "body": "**RAII**: kaynak edinimi başlatıcıda, salımı destructor’da. `File`, `MutexGuard`, `JoinHandle` örnekleri. Rust’ta drop sırası alan sırasının tersidir. `mem::forget` sızıntıyı bilinçli yapar (nadiren). Scope Guard kalıbı kritik bölümleri güvenli kapatır.",
+      "followUps": [
+        "ownership nedir",
+        "smart pointers"
+      ]
+    },
+    {
+      "id": "rust_cow_str",
+      "title": "Cow ve String vs &str",
+      "category": "Rust & Sistem Programlama",
+      "category_id": "rust",
+      "tags": [
+        "rust",
+        "string",
+        "str",
+        "cow"
+      ],
+      "body": "`&str` görünüm; `String` sahipli UTF-8 tampon. `Cow<'_, str>` gerekirse kopyalar — parse yollarında alloc tasarrufu. `OsString` platform yolları içindir. UTF-8 indeksleme byte değil char güvenli API ister (`chars`, `get`).",
+      "followUps": [
+        "ownership nedir",
+        "borrowing nedir"
+      ]
+    },
+    {
+      "id": "rust_hashmap_collections",
+      "title": "Koleksiyonlar",
+      "category": "Rust & Sistem Programlama",
+      "category_id": "rust",
+      "tags": [
+        "rust",
+        "vec",
+        "hashmap"
+      ],
+      "body": "`Vec`, `HashMap`, `BTreeMap`, `HashSet`, `VecDeque` standarttır. HashMap rastgele seed ile HashDoS’a dirençli. Sıralı anahtar → BTree. Capacity önceden `with_capacity` ile ayarlanır. SmallVec / TinyVec yığın optimizasyonu sağlar.",
+      "followUps": [
+        "iterators nedir",
+        "ownership nedir"
+      ]
+    },
+    {
+      "id": "rust_wasm_bindgen_js",
+      "title": "wasm-bindgen JS Köprüsü",
+      "category": "Rust & Sistem Programlama",
+      "category_id": "rust",
+      "tags": [
+        "rust",
+        "wasm-bindgen",
+        "js"
+      ],
+      "body": "`#[wasm_bindgen]` struct/fn’leri JS’e açar. `JsValue`, `Uint8Array` dönüşümleri. Closure’ları JS’e vermek için `Closure<dyn FnMut()>`. ALPER’in `AlperBeyin` / `TurkWasmRunner` bu köprüyle tarayıcıya gelir. Büyük veri için kopyasız tampon paylaşımı planlanmalıdır.",
+      "followUps": [
+        "wasm pack",
+        "ffi nedir"
+      ]
+    },
+    {
+      "id": "rust_edition_2021",
+      "title": "Rust Edition",
+      "category": "Rust & Sistem Programlama",
+      "category_id": "rust",
+      "tags": [
+        "rust",
+        "edition"
+      ],
+      "body": "Edition (2015/2018/2021/2024) dil yüzeyini kırılmadan yeniler. Aynı derleyici çok edition’ı karıştırabilir. `cargo new` güncel edition seçer. Migrasyon `cargo fix --edition` ile. Keyword ekleri (`async`, `try`) edition ile geldi.",
+      "followUps": [
+        "cargo nedir",
+        "async await"
+      ]
+    },
+    {
+      "id": "rust_zero_cost",
+      "title": "Sıfır Maliyetli Soyutlama",
+      "category": "Rust & Sistem Programlama",
+      "category_id": "rust",
+      "tags": [
+        "rust",
+        "zero-cost",
+        "performance"
+      ],
+      "body": "Iterator, generic monomorphization, inline trait metodları runtime maliyeti olmadan soyutlama sunar. Dinamik dispatch (`dyn`) vtable maliyeti taşır — hot path’te ölçün. `#[inline]` ipucudur, garanti değil. Godbolt ile assembly doğrulanır.",
+      "followUps": [
+        "iterators nedir",
+        "traits nedir"
+      ]
+    },
+    {
+      "id": "rust_linker_lto",
+      "title": "LTO ve Kod Boyutu",
+      "category": "Rust & Sistem Programlama",
+      "category_id": "rust",
+      "tags": [
+        "rust",
+        "lto",
+        "optimize"
+      ],
+      "body": "LTO çapraz crate optimizasyonu yapar; derleme uzar. `strip`, `panic=abort`, `opt-level=z` WASM/gömülü boyutu küçültür. `cargo-bloat` şişman crate’leri gösterir. Profile’da `release` ile day-to-day `dev` ayrılır.",
+      "followUps": [
+        "cargo nedir",
+        "wasm pack"
+      ]
+    },
+    {
+      "id": "rust_os_process",
+      "title": "Süreç ve Komut",
+      "category": "Rust & Sistem Programlama",
+      "category_id": "rust",
+      "tags": [
+        "rust",
+        "process",
+        "command"
+      ],
+      "body": "`std::process::Command` alt süreç çalıştırır; `stdin/stdout` boruları. Windows’ta `CREATE_NO_WINDOW` gibi bayraklar. Güvenlik: kullanıcı girdisini shell’e birleştirmeyin — argüman vektörü kullanın. Exit code’u `status` ile kontrol edin.",
+      "followUps": [
+        "error handling",
+        "linux process"
+      ]
+    },
+    {
+      "id": "rust_filesystem",
+      "title": "Dosya Sistemi API",
+      "category": "Rust & Sistem Programlama",
+      "category_id": "rust",
+      "tags": [
+        "rust",
+        "fs",
+        "path"
+      ],
+      "body": "`std::fs` okuma/yazma; `Path`/`PathBuf` platform yolları. Atomik yazım: temp + rename. `metadata` izin/zaman. Symlink dikkatli takip edilir. WASM’de FS yoktur — bellek / IDB kullanılır (TÜRK WASM yolu).",
+      "followUps": [
+        "error handling",
+        "wasm nedir"
+      ]
+    },
+    {
+      "id": "dl_backprop",
+      "title": "Geri Yayılım (Backpropagation)",
+      "category": "Derin Öğrenme & Yapay Zeka Matematiği",
+      "category_id": "dl",
+      "tags": [
+        "backprop",
+        "gradyan",
+        "zincir kuralı"
+      ],
+      "body": "Backprop, zincir kuralıyla `∂L/∂W`’yi katman katman hesaplar. Forward aktivasyonları saklar; backward δ’leri yayar. Dense için `dW = xᵀδ`. Vanishing/exploding: aktivasyon, init, residual, norm ile yönetilir. Otomatik türev (autograd) aynı grafiği işletir. ALPER/TÜRK Sequential `fit` bu döngüyü çalıştırır.",
+      "followUps": [
+        "gradient descent",
+        "mlp nedir"
+      ]
+    },
+    {
+      "id": "dl_gradient_descent",
+      "title": "Gradient Descent",
+      "category": "Derin Öğrenme & Yapay Zeka Matematiği",
+      "category_id": "dl",
+      "tags": [
+        "gd",
+        "optimizasyon",
+        "η"
+      ],
+      "body": "Loss yüzeyinde gradyanın tersine adım: `θ ← θ − η∇L`. Batch / mini-batch / stochastic gürültü-hız dengesi kurar. Çok büyük η salınım; çok küçük η yavaşlık. Momentum hızı biriktirir. Modern pratikte çoğu zaman Adam kullanılır; SGD+momentum hâlâ güçlü baseline’dır.",
+      "followUps": [
+        "adam",
+        "öğrenme oranı"
+      ]
+    },
+    {
+      "id": "dl_adam",
+      "title": "Adam Optimizer",
+      "category": "Derin Öğrenme & Yapay Zeka Matematiği",
+      "category_id": "dl",
+      "tags": [
+        "adam",
+        "optimizer",
+        "moment"
+      ],
+      "body": "Adam, 1. moment (momentum) + 2. moment (RMSprop) hibritidir. Tipik `β1=0.9`, `β2=0.999`, `ε=1e-8`. Bias düzeltmesi erken adımları dengeler. Seyrek gradyanda iyi ölçekler. AdamW weight decay’i doğru ayırır. Öğrenme oranı hâlâ kritik hiperparametredir.",
+      "followUps": [
+        "sgd",
+        "adamw"
+      ]
+    },
+    {
+      "id": "dl_adamw",
+      "title": "AdamW",
+      "category": "Derin Öğrenme & Yapay Zeka Matematiği",
+      "category_id": "dl",
+      "tags": [
+        "adamw",
+        "weight decay"
+      ],
+      "body": "AdamW, L2 regularizasyonu adaptif adımlardan ayırır (decoupled weight decay). Dil modellerinde Adam’dan genelde daha iyi genelleme verir. Decay katsayısı (ör. 0.01–0.1) görevle ayarlanır. Warmup + cosine schedule ile sık birlikte kullanılır.",
+      "followUps": [
+        "adam",
+        "overfitting"
+      ]
+    },
+    {
+      "id": "dl_sgd_mom",
+      "title": "SGD ve Momentum",
+      "category": "Derin Öğrenme & Yapay Zeka Matematiği",
+      "category_id": "dl",
+      "tags": [
+        "sgd",
+        "momentum"
+      ],
+      "body": "SGD mini-batch gradyanı kullanır. Momentum hız vektörü biriktirir; vadilerde salınımı azaltır. Nesterov bakış açısını bir adım öne alır. Büyük batch’te lr ölçekleme kuralları (linear scaling) uygulanır. Basitliği sayesinde teşhis kolaydır.",
+      "followUps": [
+        "adam",
+        "batch size"
+      ]
+    },
+    {
+      "id": "dl_mse",
+      "title": "MSE (Ortalama Kare Hata)",
+      "category": "Derin Öğrenme & Yapay Zeka Matematiği",
+      "category_id": "dl",
+      "tags": [
+        "mse",
+        "loss",
+        "regresyon"
+      ],
+      "body": "`L = (1/n) Σ(ŷ−y)²` regresyon klasiğidir. Aykırılara duyarlıdır; MAE daha dayanıklı olabilir. Sigmoid+ikili hedefte tarihsel olarak kullanıldı; olasılık için CE tercih edilir. Türevi `2(ŷ−y)` — büyük hatalar baskındır.",
+      "followUps": [
+        "mae",
+        "cross entropy"
+      ]
+    },
+    {
+      "id": "dl_mae",
+      "title": "MAE / L1 Loss",
+      "category": "Derin Öğrenme & Yapay Zeka Matematiği",
+      "category_id": "dl",
+      "tags": [
+        "mae",
+        "l1",
+        "loss"
+      ],
+      "body": "MAE mutlak sapmaların ortalamasıdır; medyanı çeker, aykırılara MSE’den az duyarlıdır. Gradyanı işarettir (0’da tanımsız — subgradyan). Huber loss ikisini birleştirir. Regresyon ve robust istatistikte yaygındır.",
+      "followUps": [
+        "mse",
+        "huber"
+      ]
+    },
+    {
+      "id": "dl_cross_entropy",
+      "title": "Cross-Entropy",
+      "category": "Derin Öğrenme & Yapay Zeka Matematiği",
+      "category_id": "dl",
+      "tags": [
+        "ce",
+        "softmax",
+        "sınıflandırma"
+      ],
+      "body": "CE, tahmin dağılımı ile etiket dağılımı arasındadır. Softmax+CE çok sınıflı standarttır. Logit taşması için log-sum-exp. Label smoothing aşırı güveni keser. ALPER niyet beyni Softmax+CE kullanır.",
+      "followUps": [
+        "softmax",
+        "kl divergence"
+      ]
+    },
+    {
+      "id": "dl_softmax",
+      "title": "Softmax",
+      "category": "Derin Öğrenme & Yapay Zeka Matematiği",
+      "category_id": "dl",
+      "tags": [
+        "softmax",
+        "olasılık"
+      ],
+      "body": "`softmax(z)_i = e^{z_i}/Σe^{z_j}` olasılığa çevirir. Sıcaklık (T) dağılımı keskinleştirir/yumuşatır. Numerics: max çıkarma. Softmax ilk-3 çubukları Kokpit’te canlı MLP çıktısını gösterir.",
+      "followUps": [
+        "cross entropy",
+        "logits"
+      ]
+    },
+    {
+      "id": "dl_relu",
+      "title": "ReLU",
+      "category": "Derin Öğrenme & Yapay Zeka Matematiği",
+      "category_id": "dl",
+      "tags": [
+        "relu",
+        "aktivasyon"
+      ],
+      "body": "`f(x)=max(0,x)` — ucuz, vanishing’i azaltır. Ölü nöron: uzun süre negatif kalan birim. He init ile iyi çift. Leaky/ELU/GELU varyantları negatif bölgeyi yumuşatır. CNN/MLP gizli katmanlarında varsayılan adaydır.",
+      "followUps": [
+        "leaky relu",
+        "gelu"
+      ]
+    },
+    {
+      "id": "dl_leaky_relu",
+      "title": "LeakyReLU",
+      "category": "Derin Öğrenme & Yapay Zeka Matematiği",
+      "category_id": "dl",
+      "tags": [
+        "leaky",
+        "aktivasyon"
+      ],
+      "body": "Negatif bölgede `αx` (α≈0.01) ile ölü ReLU riskini azaltır. α hiperparametredir. PReLU α’yı öğrenir. Anlamsal olarak ReLU ailesinin robust üyesidir.",
+      "followUps": [
+        "relu",
+        "elu"
+      ]
+    },
+    {
+      "id": "dl_gelu",
+      "title": "GELU",
+      "category": "Derin Öğrenme & Yapay Zeka Matematiği",
+      "category_id": "dl",
+      "tags": [
+        "gelu",
+        "transformer"
+      ],
+      "body": "GELU, Gaussian CDF ile yumuşak kapılamadır; Transformer’larda (BERT/GPT) yaygındır. ReLU’dan daha pahalı ama gradyan akışı daha pürüzsüz olabilir. Yaklaşık formüller hız için kullanılır.",
+      "followUps": [
+        "relu",
+        "swish"
+      ]
+    },
+    {
+      "id": "dl_sigmoid_tanh",
+      "title": "Sigmoid ve Tanh",
+      "category": "Derin Öğrenme & Yapay Zeka Matematiği",
+      "category_id": "dl",
+      "tags": [
+        "sigmoid",
+        "tanh"
+      ],
+      "body": "Sigmoid (0,1) kapı/olasılık; Tanh (−1,1) sıfır merkezli. İkisi de uçlarda doygun → vanishing. Modern derin gizli katmanlarda ReLU ailesi tercih; çıkışta sigmoid/ikili hâlâ geçerli.",
+      "followUps": [
+        "relu",
+        "vanishing gradient"
+      ]
+    },
+    {
+      "id": "dl_vanishing",
+      "title": "Vanishing / Exploding Gradient",
+      "category": "Derin Öğrenme & Yapay Zeka Matematiği",
+      "category_id": "dl",
+      "tags": [
+        "vanishing",
+        "exploding",
+        "clipping"
+      ],
+      "body": "Derin ağlarda çarpılan Jacobian’lar küçülür veya patlar. Çözüm: ReLU, residual, BatchNorm/LayerNorm, dikkatli init (Xavier/He), gradient clipping. LSTM kapıları vanishing’e karşı tarihsel çözümdü.",
+      "followUps": [
+        "residual",
+        "lstm"
+      ]
+    },
+    {
+      "id": "dl_init",
+      "title": "Ağırlık Başlatma",
+      "category": "Derin Öğrenme & Yapay Zeka Matematiği",
+      "category_id": "dl",
+      "tags": [
+        "init",
+        "xavier",
+        "he"
+      ],
+      "body": "Xavier/Glorot sigmoid-tanh; He/Kaiming ReLU için. Kötü init simetri kırılmaz veya patlar. Bias çoğu zaman 0. Embedding’ler küçük rastgele veya pretrained. Deterministik tohum tekrarlanabilirlik sağlar.",
+      "followUps": [
+        "relu",
+        "batchnorm"
+      ]
+    },
+    {
+      "id": "dl_batchnorm",
+      "title": "Batch Normalization",
+      "category": "Derin Öğrenme & Yapay Zeka Matematiği",
+      "category_id": "dl",
+      "tags": [
+        "batchnorm",
+        "normalize"
+      ],
+      "body": "Mini-batch ortalama/varyans ile normalize; γ,β öğrenilir. İç kovaryans kaymasını azaltır. Eğitimde batch ist.; çıkarımda running stats. Küçük batch’te Group/LayerNorm alternatif. Dropout sırası tartışmalıdır — ölçün.",
+      "followUps": [
+        "layernorm",
+        "dropout"
+      ]
+    },
+    {
+      "id": "dl_layernorm",
+      "title": "Layer Normalization",
+      "category": "Derin Öğrenme & Yapay Zeka Matematiği",
+      "category_id": "dl",
+      "tags": [
+        "layernorm",
+        "transformer"
+      ],
+      "body": "Örnek bazında özellikler boyunca normalize eder; batch boyutundan bağımsızdır. Transformer’da standarttır. Pre-LN / Post-LN kararlılık farkı yaratır. RNN’lerde de kullanılır.",
+      "followUps": [
+        "batchnorm",
+        "transformer"
+      ]
+    },
+    {
+      "id": "dl_dropout",
+      "title": "Dropout",
+      "category": "Derin Öğrenme & Yapay Zeka Matematiği",
+      "category_id": "dl",
+      "tags": [
+        "dropout",
+        "regularization"
+      ],
+      "body": "Eğitimde nöronları p ile kapatır; co-adaptation kırar. Inference’da kapanır / scale edilir. Tipik 0.1–0.5. Aşırı dropout underfitting. DropConnect / SpatialDropout varyantları vardır.",
+      "followUps": [
+        "overfitting",
+        "batchnorm"
+      ]
+    },
+    {
+      "id": "dl_overfitting",
+      "title": "Overfitting",
+      "category": "Derin Öğrenme & Yapay Zeka Matematiği",
+      "category_id": "dl",
+      "tags": [
+        "overfitting",
+        "genelleme"
+      ],
+      "body": "Train iyi, val/test kötü → ezber. Belirti: val loss↑ train loss↓. Çözüm: veri, augmentation, dropout, weight decay, early stopping, daha sade model. Bias-variance dengesi.",
+      "followUps": [
+        "dropout",
+        "early stopping"
+      ]
+    },
+    {
+      "id": "dl_underfitting",
+      "title": "Underfitting",
+      "category": "Derin Öğrenme & Yapay Zeka Matematiği",
+      "category_id": "dl",
+      "tags": [
+        "underfitting",
+        "bias"
+      ],
+      "body": "Hem train hem val zayıf → kapasite/öğrenme yetersiz. Model büyüt, daha uzun eğit, lr ayarla, özellikleri iyileştir. Aşırı regularizasyon da underfitting yaratır.",
+      "followUps": [
+        "overfitting",
+        "mlp"
+      ]
+    },
+    {
+      "id": "dl_early_stopping",
+      "title": "Early Stopping",
+      "category": "Derin Öğrenme & Yapay Zeka Matematiği",
+      "category_id": "dl",
+      "tags": [
+        "early stopping",
+        "validation"
+      ],
+      "body": "Val metrik iyileşmezse kes. Patience + min_delta. Ucuz anti-overfit. Çok agresif sabır underfitting riski. TÜRK DSL: `sabir`, `min_delta`.",
+      "followUps": [
+        "overfitting",
+        "epoch"
+      ]
+    },
+    {
+      "id": "dl_epoch_batch",
+      "title": "Epoch ve Batch Size",
+      "category": "Derin Öğrenme & Yapay Zeka Matematiği",
+      "category_id": "dl",
+      "tags": [
+        "epoch",
+        "batch"
+      ],
+      "body": "Epoch = veri seti turu. Batch = bir güncellemedeki örnek. Küçük batch gürültülü keşif; büyük batch düzgün gradyan + bellek. ALPER: batch 16, ~110 epoch hız hedefi.",
+      "followUps": [
+        "öğrenme oranı",
+        "sgd"
+      ]
+    },
+    {
+      "id": "dl_learning_rate",
+      "title": "Öğrenme Oranı",
+      "category": "Derin Öğrenme & Yapay Zeka Matematiği",
+      "category_id": "dl",
+      "tags": [
+        "lr",
+        "schedule",
+        "warmup"
+      ],
+      "body": "η adım büyüklüğü. Schedule: step, cosine, warmup. Plateau’da azaltma klasik. LR range test pratik aralık bulur. Adam’da da η kritik kalır.",
+      "followUps": [
+        "adam",
+        "gradient descent"
+      ]
+    },
+    {
+      "id": "dl_mlp",
+      "title": "MLP",
+      "category": "Derin Öğrenme & Yapay Zeka Matematiği",
+      "category_id": "dl",
+      "tags": [
+        "mlp",
+        "dense"
+      ],
+      "body": "Çok katmanlı algılayıcı: dense yığını. Evrensel yaklaştırıcı (yeterli genişlik). ALPER: TF-IDF → 64 → 32 → Softmax. XOR sığ; karmaşık ayrım derin+nonlineer ister.",
+      "followUps": [
+        "backprop",
+        "relu"
+      ]
+    },
+    {
+      "id": "dl_cnn",
+      "title": "CNN (Evrişimli Ağlar)",
+      "category": "Derin Öğrenme & Yapay Zeka Matematiği",
+      "category_id": "dl",
+      "tags": [
+        "cnn",
+        "conv",
+        "görüntü"
+      ],
+      "body": "Yerel alıcı alan + ağırlık paylaşımı. Conv → aktivasyon → pooling. Çeviriye kısmi eşdeğişkenlik. ResNet atlama bağlantıları. 1D conv metin/zaman serisinde de işe yarar (TÜRK Conv1D).",
+      "followUps": [
+        "resnet",
+        "pooling"
+      ]
+    },
+    {
+      "id": "dl_pooling",
+      "title": "Pooling",
+      "category": "Derin Öğrenme & Yapay Zeka Matematiği",
+      "category_id": "dl",
+      "tags": [
+        "pooling",
+        "cnn"
+      ],
+      "body": "Max/Average pooling uzamsal boyutu düşürür, değişmezlik kazandırır. Global average modern CNN başlarında yaygındır. Stride’lı conv pooling yerine geçebilir.",
+      "followUps": [
+        "cnn",
+        "resnet"
+      ]
+    },
+    {
+      "id": "dl_rnn",
+      "title": "RNN",
+      "category": "Derin Öğrenme & Yapay Zeka Matematiği",
+      "category_id": "dl",
+      "tags": [
+        "rnn",
+        "sequence"
+      ],
+      "body": "Dizilerde gizli durum taşır. Vanishing nedeniyle uzun bağımlılıkta zorlanır. BPTT ile eğitilir. Günümüzde çoğu görevde LSTM/GRU veya Transformer tercih edilir.",
+      "followUps": [
+        "lstm",
+        "gru"
+      ]
+    },
+    {
+      "id": "dl_lstm",
+      "title": "LSTM",
+      "category": "Derin Öğrenme & Yapay Zeka Matematiği",
+      "category_id": "dl",
+      "tags": [
+        "lstm",
+        "kapı"
+      ],
+      "body": "Forget/input/output kapıları uzun vadeli bellek sağlar. Hücre durumu c_t bilgi otoyolu. Konuşma/zaman serisi/tarihsel NLP. Hesap maliyeti GRU’dan yüksek olabilir.",
+      "followUps": [
+        "gru",
+        "attention"
+      ]
+    },
+    {
+      "id": "dl_gru",
+      "title": "GRU",
+      "category": "Derin Öğrenme & Yapay Zeka Matematiği",
+      "category_id": "dl",
+      "tags": [
+        "gru",
+        "rnn"
+      ],
+      "body": "LSTM’in sadeleşmiş hali: reset + update. Daha az parametre, çoğu görevde benzer başarı. Kaynak kısıtlı dizilerde iyi aday.",
+      "followUps": [
+        "lstm",
+        "transformer"
+      ]
+    },
+    {
+      "id": "dl_attention",
+      "title": "Attention",
+      "category": "Derin Öğrenme & Yapay Zeka Matematiği",
+      "category_id": "dl",
+      "tags": [
+        "attention",
+        "qkv"
+      ],
+      "body": "Sorgu-anahtar-değer ile ilgili konumlara ağırlık. Additive (Bahdanau) / dot-product (Luong). Self-attention aynı dizi içinde. Ölçekli dot-product Transformer’ın kalbi.",
+      "followUps": [
+        "transformer",
+        "self attention"
+      ]
+    },
+    {
+      "id": "dl_transformer",
+      "title": "Transformer",
+      "category": "Derin Öğrenme & Yapay Zeka Matematiği",
+      "category_id": "dl",
+      "tags": [
+        "transformer",
+        "llm"
+      ],
+      "body": "Self-attention + FFN + residual + norm. Paralelleşir; uzun bağlamda O(n²). Positional encoding sıra bilgisi verir. Encoder/decoder / decoder-only varyantları. Modern LLM omurgası.",
+      "followUps": [
+        "attention",
+        "layernorm"
+      ]
+    },
+    {
+      "id": "dl_self_attention",
+      "title": "Self-Attention",
+      "category": "Derin Öğrenme & Yapay Zeka Matematiği",
+      "category_id": "dl",
+      "tags": [
+        "self-attention",
+        "multi-head"
+      ],
+      "body": "Her token diğerlerine bakarak bağlam üretir. Multi-head farklı altuzaylar. Masked attention oto-regresif üretimde geleceği gizler. FlashAttention bellek/hız iyileştirir.",
+      "followUps": [
+        "transformer",
+        "positional encoding"
+      ]
+    },
+    {
+      "id": "dl_positional",
+      "title": "Positional Encoding",
+      "category": "Derin Öğrenme & Yapay Zeka Matematiği",
+      "category_id": "dl",
+      "tags": [
+        "position",
+        "rope"
+      ],
+      "body": "Sinüzoidal veya öğrenilmiş konum vektörleri. RoPE / ALiBi uzun bağlama geneller. Attention permutasyon-değişmez olduğu için konum şarttır.",
+      "followUps": [
+        "transformer",
+        "attention"
+      ]
+    },
+    {
+      "id": "dl_embedding",
+      "title": "Embedding",
+      "category": "Derin Öğrenme & Yapay Zeka Matematiği",
+      "category_id": "dl",
+      "tags": [
+        "embedding",
+        "vektör"
+      ],
+      "body": "Ayrık kimlikleri yoğun vektöre map’ler. Word2Vec/GloVe statik; bağlamsal modeller dinamik. Boyut (50–1024) görevle. TÜRK’te Embedding katmanı sözlük indekslerini taşır.",
+      "followUps": [
+        "word2vec",
+        "tfidf"
+      ]
+    },
+    {
+      "id": "dl_loss_landscape",
+      "title": "Loss Yüzeyi",
+      "category": "Derin Öğrenme & Yapay Zeka Matematiği",
+      "category_id": "dl",
+      "tags": [
+        "loss",
+        "saddle"
+      ],
+      "body": "Yüksek boyutlu non-konveks yüzey. Saddle noktaları yerel minimumdan daha sık. Batch gürültüsü kaçışa yardım eder. Keskin min genelleme ile ilişkili tartışılır (SAM vb.).",
+      "followUps": [
+        "gradient descent",
+        "overfitting"
+      ]
+    },
+    {
+      "id": "dl_regularization",
+      "title": "Düzenlileştirme",
+      "category": "Derin Öğrenme & Yapay Zeka Matematiği",
+      "category_id": "dl",
+      "tags": [
+        "l2",
+        "regularization"
+      ],
+      "body": "L2/L1, dropout, augmentation, early stop, label smoothing. Amaç variance düşürmek. Çok güçlü regularizasyon bias’ı yükseltir. Görev metrikine göre seçin.",
+      "followUps": [
+        "dropout",
+        "adamw"
+      ]
+    },
+    {
+      "id": "dl_metrics_clf",
+      "title": "Sınıflandırma Metrikleri",
+      "category": "Derin Öğrenme & Yapay Zeka Matematiği",
+      "category_id": "dl",
+      "tags": [
+        "f1",
+        "auc",
+        "precision"
+      ],
+      "body": "Accuracy dengesiz veride yanıltır. Precision/Recall/F1, ROC-AUC, PR-AUC. Confusion matrix hataları gösterir. Eşik (0.5) kalibrasyona göre kaydırılır.",
+      "followUps": [
+        "cross entropy",
+        "softmax"
+      ]
+    },
+    {
+      "id": "dl_train_val_test",
+      "title": "Train / Val / Test",
+      "category": "Derin Öğrenme & Yapay Zeka Matematiği",
+      "category_id": "dl",
+      "tags": [
+        "split",
+        "validation"
+      ],
+      "body": "Train öğrenir; val hiperparametre; test final. Test’i defalarca kullanmak sızıntıdır. Zaman serisinde ileriye dönük bölme. Stratify sınıf dengesini korur.",
+      "followUps": [
+        "early stopping",
+        "overfitting"
+      ]
+    },
+    {
+      "id": "dl_data_aug",
+      "title": "Veri Artırma",
+      "category": "Derin Öğrenme & Yapay Zeka Matematiği",
+      "category_id": "dl",
+      "tags": [
+        "augmentation",
+        "mixup"
+      ],
+      "body": "Görüntü: flip, crop, color jitter. Metin: back-translate, synonym (dikkatli). Mixup/CutMix etiket karıştırır. Augmentation ucuz regularizasyondur.",
+      "followUps": [
+        "overfitting",
+        "cnn"
+      ]
+    },
+    {
+      "id": "dl_autograd",
+      "title": "Otomatik Türev",
+      "category": "Derin Öğrenme & Yapay Zeka Matematiği",
+      "category_id": "dl",
+      "tags": [
+        "autograd",
+        "graf"
+      ],
+      "body": "Hesap grafiği forward’da kurulur; backward zincir kuralını uygular. Dinamik (PyTorch) / statik (tarihsel TF) grafikler. Bellek için checkpointing. Doğru `detach` / `no_grad` çıkarımı hızlandırır.",
+      "followUps": [
+        "backprop",
+        "gradient descent"
+      ]
+    },
+    {
+      "id": "dl_logits",
+      "title": "Logits",
+      "category": "Derin Öğrenme & Yapay Zeka Matematiği",
+      "category_id": "dl",
+      "tags": [
+        "logits",
+        "softmax"
+      ],
+      "body": "Softmax/sigmoid öncesi ham skorlar. Numerically CE logits üzerinden hesaplanır. Sıcaklık ölçekleme kalibrasyon yapar. ALPER `probabilities` Softmax sonrası gelir.",
+      "followUps": [
+        "cross entropy",
+        "kalibrasyon"
+      ]
+    },
+    {
+      "id": "dl_residual",
+      "title": "Residual Bağlantılar",
+      "category": "Derin Öğrenme & Yapay Zeka Matematiği",
+      "category_id": "dl",
+      "tags": [
+        "resnet",
+        "skip"
+      ],
+      "body": "`y = F(x) + x` gradyan otoyolu. ResNet derinliği mümkün kıldı. Transformer bloklarında da standart. Identity ekleme boyutu eşleşmeli (projeksiyon).",
+      "followUps": [
+        "vanishing",
+        "cnn"
+      ]
+    },
+    {
+      "id": "dl_optimizer_choice",
+      "title": "Optimizer Seçimi",
+      "category": "Derin Öğrenme & Yapay Zeka Matematiği",
+      "category_id": "dl",
+      "tags": [
+        "optimizer"
+      ],
+      "body": "Varsayılan: Adam/AdamW. Görüntüde SGD+momentum hâlâ rekabetçi. RMSProp RNN tarihinde. Learning rate her seçimde bir numaralı düğmedir. Ablation ile karar verin.",
+      "followUps": [
+        "adam",
+        "sgd"
+      ]
+    },
+    {
+      "id": "dl_numerical_stab",
+      "title": "Sayısal Kararlılık",
+      "category": "Derin Öğrenme & Yapay Zeka Matematiği",
+      "category_id": "dl",
+      "tags": [
+        "numerics",
+        "f16"
+      ],
+      "body": "log1p, log-sum-exp, epsilon. f16/f32 karışık kesinlik taşma/underflow riski. Gradient clipping patlamayı keser. Softmax max-subtract şarttır.",
+      "followUps": [
+        "softmax",
+        "f32 f64"
+      ]
+    },
+    {
+      "id": "dl_f32_f64_ml",
+      "title": "f32 / f64 ML’de",
+      "category": "Derin Öğrenme & Yapay Zeka Matematiği",
+      "category_id": "dl",
+      "tags": [
+        "f32",
+        "amp"
+      ],
+      "body": "Çoğu eğitim f32 yeterlidir; f64 pahalı. Karışık kesinlik (AMP) hız+bellek kazandırır. Loss scale underflow engeller. WASM’de f32 genelde daha iyi throughput.",
+      "followUps": [
+        "numerical stab",
+        "blas"
+      ]
+    },
+    {
+      "id": "nlp_tfidf",
+      "title": "TF-IDF",
+      "category": "Türkçe NLP & Dilbilimi",
+      "category_id": "nlp",
+      "tags": [
+        "tfidf",
+        "bilgi erişimi"
+      ],
+      "body": "Terim frekansı × ters belge frekansı. Sık ama ayırt etmeyen kelimeleri bastırır. ALPER unigram+bigram TF-IDF vektörünü MLP’ye verir. Basit, hızlı, şeffaf baseline — derin gömülere göre bağlamı kaçırır.",
+      "followUps": [
+        "bm25",
+        "bow"
+      ]
+    },
+    {
+      "id": "nlp_bow",
+      "title": "Bag of Words",
+      "category": "Türkçe NLP & Dilbilimi",
+      "category_id": "nlp",
+      "tags": [
+        "bow",
+        "n-gram"
+      ],
+      "body": "Sıra yok sayılır; yalnızca frekans. One-hot / sayım vektörleri. Yüksek boyut, seyreklik. n-gram ile kısmi sıra yakalanır. Modern NLP’de baseline veya özellik mühendisliği parçası.",
+      "followUps": [
+        "tfidf",
+        "n-gram"
+      ]
+    },
+    {
+      "id": "nlp_ngram",
+      "title": "n-gram",
+      "category": "Türkçe NLP & Dilbilimi",
+      "category_id": "nlp",
+      "tags": [
+        "bigram",
+        "trigram"
+      ],
+      "body": "Ardışık n token. Bigram/trigram morfoloji ve kalıp yakalar. ALPER bigram ekleyerek niyet ayrımını güçlendirir. Veri kıtlığında yüksek n patlar (seyreklik).",
+      "followUps": [
+        "tfidf",
+        "tokenize"
+      ]
+    },
+    {
+      "id": "nlp_tokenize_tr",
+      "title": "Türkçe Tokenizasyon",
+      "category": "Türkçe NLP & Dilbilimi",
+      "category_id": "nlp",
+      "tags": [
+        "tokenize",
+        "türkçe",
+        "ek"
+      ],
+      "body": "Türkçe aglütinatif: ekler anlam taşır. Kelime / altkelime (BPE, Unigram) / morfolojik çözümleme seçenekleri. Stemming agresif olabilir; lemmatization sözlük ister. ALPER hafif stem + normalize kullanır.",
+      "followUps": [
+        "stemming",
+        "bpe"
+      ]
+    },
+    {
+      "id": "nlp_stemming_tr",
+      "title": "Stemming ve Lemmatization",
+      "category": "Türkçe NLP & Dilbilimi",
+      "category_id": "nlp",
+      "tags": [
+        "stem",
+        "lemma",
+        "morfoloji"
+      ],
+      "body": "Stem kural tabanlı gövde; lemma sözlük+morfoloji. Türkçe’de yanlış kesme anlam kaybettirir. Arama motorlarında recall artırır, precision düşürebilir. ALPER Kokpit’te kısa suffix listesi kullanır.",
+      "followUps": [
+        "tokenize_tr",
+        "morphology"
+      ]
+    },
+    {
+      "id": "nlp_morphology",
+      "title": "Türkçe Morfoloji",
+      "category": "Türkçe NLP & Dilbilimi",
+      "category_id": "nlp",
+      "tags": [
+        "morfoloji",
+        "ek",
+        "uyum"
+      ],
+      "body": "Çok sayıda çekim/türetim eki. Ünlü uyumu. Morfolojik belirsizlik (eski/yazi). Analizörler (ITU, Zemberek, TrMorph) ayrıştırır. NLP boru hattında POS/NER’den önce gelir.",
+      "followUps": [
+        "tokenize_tr",
+        "pos tagging"
+      ]
+    },
+    {
+      "id": "nlp_pos_tagging",
+      "title": "POS Etiketleme",
+      "category": "Türkçe NLP & Dilbilimi",
+      "category_id": "nlp",
+      "tags": [
+        "pos",
+        "etiket"
+      ],
+      "body": "Sözcük türü (isim, fiil, sıfat…). HMM, CRF veya dönüştürücü tabanlı. Türkçe’de ekler ipucu verir. Downstream: parsing, NER. Hata yayılımı zinciri bozar.",
+      "followUps": [
+        "morphology",
+        "ner"
+      ]
+    },
+    {
+      "id": "nlp_ner",
+      "title": "NER (Varlık İsmi)",
+      "category": "Türkçe NLP & Dilbilimi",
+      "category_id": "nlp",
+      "tags": [
+        "ner",
+        "span"
+      ],
+      "body": "Kişi, yer, örgüt span’lerini bulur. BIO şeması. CRF / BiLSTM-CRF / Transformer token sınıflandırma. Alan uyarlaması şart (tıbbi ≠ genel). Veri kıtlığında weak supervision.",
+      "followUps": [
+        "pos tagging",
+        "transformer"
+      ]
+    },
+    {
+      "id": "nlp_word2vec",
+      "title": "Word2Vec",
+      "category": "Türkçe NLP & Dilbilimi",
+      "category_id": "nlp",
+      "tags": [
+        "word2vec",
+        "embedding"
+      ],
+      "body": "CBOW/Skip-gram ile dağılımsal anlambilim. Kozmetik cebir efsaneleri abartılı olsa da benzerlik işe yarar. Statik: bağlam yok. OOV sorunu. Hızlı baseline gömü.",
+      "followUps": [
+        "fasttext",
+        "glove"
+      ]
+    },
+    {
+      "id": "nlp_fasttext",
+      "title": "FastText",
+      "category": "Türkçe NLP & Dilbilimi",
+      "category_id": "nlp",
+      "tags": [
+        "fasttext",
+        "n-gram"
+      ],
+      "body": "Karakter n-gram altkelimeleri OOV’ye dayanıklı kılar — Türkçe için avantajlı. Sınıflandırma (`supervised`) çok hızlıdır. Büyük gömüler diskte tutulur.",
+      "followUps": [
+        "word2vec",
+        "tokenize_tr"
+      ]
+    },
+    {
+      "id": "nlp_glove",
+      "title": "GloVe",
+      "category": "Türkçe NLP & Dilbilimi",
+      "category_id": "nlp",
+      "tags": [
+        "glove",
+        "cooccurrence"
+      ],
+      "body": "Genel co-occurrence matrisi faktörizasyonu. Word2Vec’e alternatif istatistiksel gömü. Yine bağlamsız. Önceden eğitılmış vektörler transfer sağlar.",
+      "followUps": [
+        "word2vec",
+        "embedding"
+      ]
+    },
+    {
+      "id": "nlp_bm25",
+      "title": "BM25",
+      "category": "Türkçe NLP & Dilbilimi",
+      "category_id": "nlp",
+      "tags": [
+        "bm25",
+        "arama"
+      ],
+      "body": "Olasılıksal sıralama fonksiyonu; TF doygunluğu + doküman uzunluğu normalizasyonu. Arama motoru klasiği. TF-IDF’den genelde daha iyi IR. Hibrit: BM25 + vektör arama.",
+      "followUps": [
+        "tfidf",
+        "retrieval"
+      ]
+    },
+    {
+      "id": "nlp_cosine",
+      "title": "Kosinüs Benzerliği",
+      "category": "Türkçe NLP & Dilbilimi",
+      "category_id": "nlp",
+      "tags": [
+        "cosine",
+        "benzerlik"
+      ],
+      "body": "`cos(a,b)=a·b/(||a|| ||b||)` yön benzerliği; uzunluktan bağımsız. TF-IDF ve gömü aramada standart. ALPER bilgi bankası kosinüs ile en yakın kartı seçer.",
+      "followUps": [
+        "tfidf",
+        "retrieval"
+      ]
+    },
+    {
+      "id": "nlp_retrieval",
+      "title": "Bilgi Getirme (IR)",
+      "category": "Türkçe NLP & Dilbilimi",
+      "category_id": "nlp",
+      "tags": [
+        "ir",
+        "rag"
+      ],
+      "body": "Sorgu → aday dokümanlar → sıralama. Seyrek (BM25) + yoğun (embedding) hibrit. RAG, LLM’e bağlam enjekte eder. Kokpit yerel banka + Wikipedia köprüsü iki katmanlı getirmedir.",
+      "followUps": [
+        "bm25",
+        "cosine"
+      ]
+    },
+    {
+      "id": "nlp_bpe",
+      "title": "BPE / Alt Kelime",
+      "category": "Türkçe NLP & Dilbilimi",
+      "category_id": "nlp",
+      "tags": [
+        "bpe",
+        "sentencepiece"
+      ],
+      "body": "Byte-Pair Encoding sık çiftleri birleştirir. Sözlük boyutunu sabitler; nadir kelimeleri parçalar. Türkçe aglütinasyonda kök+ek parçaları oluşur. SentencePiece Unigram alternatiftir.",
+      "followUps": [
+        "tokenize_tr",
+        "transformer"
+      ]
+    },
+    {
+      "id": "nlp_language_model",
+      "title": "Dil Modeli",
+      "category": "Türkçe NLP & Dilbilimi",
+      "category_id": "nlp",
+      "tags": [
+        "lm",
+        "perplexity"
+      ],
+      "body": "P(token|bağlam) tahmin eder. n-gram → RNN → Transformer. Perplexity ölçer. ALPER bir LLM değildir; niyet sınıflandırıcısıdır — bilinçli tasarım farkı.",
+      "followUps": [
+        "transformer",
+        "alper farkı"
+      ]
+    },
+    {
+      "id": "nlp_alper_farki",
+      "title": "ALPER vs LLM",
+      "category": "Türkçe NLP & Dilbilimi",
+      "category_id": "nlp",
+      "tags": [
+        "alper",
+        "llm"
+      ],
+      "body": "ALPER: TF-IDF+MLP niyet, yerelde WASM, sıfır bulut çıkarım. LLM: üretici, büyük parametre, API/anahtar. Kokpit bilinçli olarak şeffaf sınıflandırıcı + araçlar sunar; öğretilebilir.",
+      "followUps": [
+        "tfidf",
+        "softmax"
+      ]
+    },
+    {
+      "id": "nlp_stopwords_tr",
+      "title": "Türkçe Stop-word",
+      "category": "Türkçe NLP & Dilbilimi",
+      "category_id": "nlp",
+      "tags": [
+        "stopword",
+        "ön işleme"
+      ],
+      "body": "ve, ile, bir, bu… ayırt ediciliği düşürür. TF-IDF zaten bastırır; yine de listeler faydalı. Aşırı stop-word önemli fiilleri kesebilir. Görev bazlı liste şart.",
+      "followUps": [
+        "tfidf",
+        "tokenize_tr"
+      ]
+    },
+    {
+      "id": "nlp_normalize_tr",
+      "title": "Türkçe Normalizasyon",
+      "category": "Türkçe NLP & Dilbilimi",
+      "category_id": "nlp",
+      "tags": [
+        "normalize",
+        "unicode"
+      ],
+      "body": "İ/ı, Unicode NFD, küçük harf, noktalama temizliği. Sosyal medya: karakter tekrarı, emoji. ALPER `normalizeTr` + stem zinciri niyet vektörünü kararlı kılar.",
+      "followUps": [
+        "tokenize_tr",
+        "stemming"
+      ]
+    },
+    {
+      "id": "nlp_intent_clf",
+      "title": "Niyet Sınıflandırma",
+      "category": "Türkçe NLP & Dilbilimi",
+      "category_id": "nlp",
+      "tags": [
+        "intent",
+        "sınıflandırma"
+      ],
+      "body": "Asistanlarda sorguyu eyleme map’ler. Özellik: TF-IDF/n-gram veya encoder. Çok sınıflı Softmax. Düşük güven → fallback / öğret. ALPER v0.4 araç niyetlerini (not, sayaç, birim) ekler.",
+      "followUps": [
+        "softmax",
+        "alper farkı"
+      ]
+    },
+    {
+      "id": "nlp_seq2seq",
+      "title": "Seq2Seq",
+      "category": "Türkçe NLP & Dilbilimi",
+      "category_id": "nlp",
+      "tags": [
+        "seq2seq",
+        "çeviri"
+      ],
+      "body": "Encoder-decoder çeviri/özetleme. Attention uzun cümlede kritik. Teacher forcing eğitimde. Inference’da beam search. Transformer seq2seq’i paralel hale getirdi.",
+      "followUps": [
+        "attention",
+        "transformer"
+      ]
+    },
+    {
+      "id": "nlp_evaluation_nlp",
+      "title": "NLP Değerlendirme",
+      "category": "Türkçe NLP & Dilbilimi",
+      "category_id": "nlp",
+      "tags": [
+        "bleu",
+        "rouge",
+        "f1"
+      ],
+      "body": "BLEU/ROUGE üretici görevler (kısıtlı). Exact match / F1 QA. İnsan değerlendirmesi altın standart. Türkçe için tokenizer uyumu skoru etkiler.",
+      "followUps": [
+        "metrics_clf",
+        "tokenize_tr"
+      ]
+    },
+    {
+      "id": "nlp_zemberek",
+      "title": "Zemberek ve Araçlar",
+      "category": "Türkçe NLP & Dilbilimi",
+      "category_id": "nlp",
+      "tags": [
+        "zemberek",
+        "araç"
+      ],
+      "body": "Zemberek Türkçe morfoloji/NLP araç seti. Alternatifler: ITU, Stanza modelleri, HuggingFace Türkçe checkpoint’ler. Üretimde lisans ve model boyutu seçilir.",
+      "followUps": [
+        "morphology",
+        "tokenize_tr"
+      ]
+    },
+    {
+      "id": "nlp_diacritics",
+      "title": "Diakritik ve ASCII Türkçe",
+      "category": "Türkçe NLP & Dilbilimi",
+      "category_id": "nlp",
+      "tags": [
+        "diacritic",
+        "ascii"
+      ],
+      "body": "ş→s, ı→i kaybı anlam değiştirir. Geri kazanım modelleri vardır. Arama sistemlerinde genişletme (fold) recall artırır. ALPER normalize’de aksanı dikkatli ele alır.",
+      "followUps": [
+        "normalize_tr",
+        "retrieval"
+      ]
+    },
+    {
+      "id": "nlp_code_switch",
+      "title": "Kod Değiştirme",
+      "category": "Türkçe NLP & Dilbilimi",
+      "category_id": "nlp",
+      "tags": [
+        "code-switch",
+        "çok dilli"
+      ],
+      "body": "TR-EN karışık cümleler asistanlarda sık. Ayrı tokenizer veya çok dilli encoder. Niyet sınıflandırmada İngilizce anahtar kelimeler (`lr`, `wasm`) bilinçli eklenir.",
+      "followUps": [
+        "intent_clf",
+        "tokenize_tr"
+      ]
+    },
+    {
+      "id": "nlp_chat_nlu",
+      "title": "Sohbet NLU Boru Hattı",
+      "category": "Türkçe NLP & Dilbilimi",
+      "category_id": "nlp",
+      "tags": [
+        "nlu",
+        "slot"
+      ],
+      "body": "Normalize → tokenize → niyet → slot doldurma → eylem. Slot: tarih, süre, miktar. ALPER regex+niyet hibriti araçlarda (sayaç, birim) kullanır. Güven eşiği kritik.",
+      "followUps": [
+        "intent_clf",
+        "sayac"
+      ]
+    },
+    {
+      "id": "nlp_semantic_sim",
+      "title": "Anlamsal Benzerlik",
+      "category": "Türkçe NLP & Dilbilimi",
+      "category_id": "nlp",
+      "tags": [
+        "benzerlik",
+        "paraphrase"
+      ],
+      "body": "Kosinüs gömü veya çapraz encoder. Parafrase tespiti. Bilgi bankasında kart seçimi için yeterli sinyal. Eşik altı → Wikipedia fallback.",
+      "followUps": [
+        "cosine",
+        "retrieval"
+      ]
+    },
+    {
+      "id": "nlp_corpus_tr",
+      "title": "Türkçe Derlemler",
+      "category": "Türkçe NLP & Dilbilimi",
+      "category_id": "nlp",
+      "tags": [
+        "derlem",
+        "wikipedia"
+      ],
+      "body": "Wikipedia TR, haber arşivleri, OSCAR, kenarli sosyal veri. Lisans ve yanlılık kontrolü. Alan derlemi (hukuk/tıp) genel modele üstün gelir.",
+      "followUps": [
+        "tfidf",
+        "language_model"
+      ]
+    },
+    {
+      "id": "nlp_spelling",
+      "title": "Yazım Düzeltme",
+      "category": "Türkçe NLP & Dilbilimi",
+      "category_id": "nlp",
+      "tags": [
+        "spell",
+        "edit distance"
+      ],
+      "body": "Edit distance, dil modeli, morfoloji. Türkçe ekler yanlış ‘düzeltilebilir’. Asistan girişinde agresif düzeltme niyeti bozabilir — temkinli olun.",
+      "followUps": [
+        "normalize_tr",
+        "morphology"
+      ]
+    },
+    {
+      "id": "nlp_prosody_asr",
+      "title": "ASR ve Türkçe",
+      "category": "Türkçe NLP & Dilbilimi",
+      "category_id": "nlp",
+      "tags": [
+        "asr",
+        "speech"
+      ],
+      "body": "Konuşma tanıma aglütinasyon+isimlerde zorlanır. Dil modeli yeniden skorlar. Kokpit Web Speech API `tr-TR` kullanır; gürültülü ortamda metin yedek şart.",
+      "followUps": [
+        "tokenize_tr",
+        "normalize_tr"
+      ]
+    },
+    {
+      "id": "linux_linux_kernel",
+      "title": "Linux Çekirdeği",
+      "category": "Linux & Donanım",
+      "category_id": "linux",
+      "tags": [
+        "linux",
+        "kernel",
+        "syscall"
+      ],
+      "body": "Monolitik modüler çekirdek: süreç, bellek, FS, sürücüler. Syscall kullanıcı-uzay köprüsü. Modüller (`insmod`) dinamik. Lisans GPLv2. Distro çekirdeği yapılandırır/yamalar.",
+      "followUps": [
+        "process",
+        "systemd"
+      ]
+    },
+    {
+      "id": "linux_process",
+      "title": "Süreç ve Thread",
+      "category": "Linux & Donanım",
+      "category_id": "linux",
+      "tags": [
+        "process",
+        "thread",
+        "pid"
+      ],
+      "body": "PID, adres alanı, dosya tanıtıcıları. Thread aynı alanı paylaşır. `fork`/`exec` modeli. Zombie/orphan. `nice` öncelik. Konteyner PID namespace izolasyonu.",
+      "followUps": [
+        "cgroups",
+        "scheduler"
+      ]
+    },
+    {
+      "id": "linux_scheduler",
+      "title": "Zamanlayıcı",
+      "category": "Linux & Donanım",
+      "category_id": "linux",
+      "tags": [
+        "scheduler",
+        "cfs"
+      ],
+      "body": "CFS adil CPU paylaşımı. Realtime politikalar (FIFO/RR). Bağlam değiştirme maliyeti. CPU affinity. Yük ortalaması (`load average`) teşhis sinyali.",
+      "followUps": [
+        "process",
+        "perf"
+      ]
+    },
+    {
+      "id": "linux_memory_mgmt",
+      "title": "Bellek Yönetimi",
+      "category": "Linux & Donanım",
+      "category_id": "linux",
+      "tags": [
+        "memory",
+        "virtual",
+        "oom"
+      ],
+      "body": "Sanal bellek, sayfa tablosu, TLB. RSS vs VSZ. Swap baskısı latency yaratır. OOM killer. Huge pages büyük iş yüklerinde. `mmap` dosya/anonim map.",
+      "followUps": [
+        "process",
+        "perf"
+      ]
+    },
+    {
+      "id": "linux_filesystems",
+      "title": "Dosya Sistemleri",
+      "category": "Linux & Donanım",
+      "category_id": "linux",
+      "tags": [
+        "ext4",
+        "inode",
+        "fs"
+      ],
+      "body": "ext4, XFS, Btrfs, ZFS. Journal bütünlük. inode metadata. `df`/`du` farkı. tmpfs RAM. NFS/ceph dağıtık. Fsync dayanıklılık maliyeti.",
+      "followUps": [
+        "linux_kernel",
+        "storage"
+      ]
+    },
+    {
+      "id": "linux_systemd",
+      "title": "systemd",
+      "category": "Linux & Donanım",
+      "category_id": "linux",
+      "tags": [
+        "systemd",
+        "init",
+        "journal"
+      ],
+      "body": "Modern init: unit dosyaları, bağımlılık, socket activation. `journalctl` log. Timer’lar cron alternatifi. Tartışmalı ama fiili standart. Konteynerde alternatif entrypoint.",
+      "followUps": [
+        "process",
+        "linux_kernel"
+      ]
+    },
+    {
+      "id": "linux_cgroups",
+      "title": "cgroups ve Namespaces",
+      "category": "Linux & Donanım",
+      "category_id": "linux",
+      "tags": [
+        "cgroup",
+        "namespace",
+        "container"
+      ],
+      "body": "Kaynak limitleri (CPU/mem/io) + izolasyon (pid/net/mnt). Konteynerlerin temeli. cgroup v2 birleşik hiyerarşi. Kubernetes bunları orkestra eder.",
+      "followUps": [
+        "docker",
+        "process"
+      ]
+    },
+    {
+      "id": "linux_docker",
+      "title": "Konteynerler / Docker",
+      "category": "Linux & Donanım",
+      "category_id": "linux",
+      "tags": [
+        "docker",
+        "image"
+      ],
+      "body": "İmaj katmanları + runtime. Host çekirdeğini paylaşır (VM değil). Dockerfile yeniden üretilebilirlik. Güvenlik: rootless, seccomp, read-only FS. Compose çok servis.",
+      "followUps": [
+        "cgroups",
+        "kubernetes"
+      ]
+    },
+    {
+      "id": "linux_kubernetes",
+      "title": "Kubernetes",
+      "category": "Linux & Donanım",
+      "category_id": "linux",
+      "tags": [
+        "k8s",
+        "pod"
+      ],
+      "body": "Pod/Deployment/Service. İstenen durum uzlaştırıcı. Kaynak request/limit. Rolling update. Gözlemlenebilirlik (metrics/logs/traces) şart. ALPER’den bağımsız infra bilgisi.",
+      "followUps": [
+        "docker",
+        "cgroups"
+      ]
+    },
+    {
+      "id": "linux_networking",
+      "title": "Linux Ağ Yığını",
+      "category": "Linux & Donanım",
+      "category_id": "linux",
+      "tags": [
+        "network",
+        "tcp",
+        "epoll"
+      ],
+      "body": "Netfilter/iptables/nftables. Routing tablosu. Socket API. epoll ölçekli I/O. TCP congestion. `ss`/`tcpdump` teşhis. CNI konteyner ağı.",
+      "followUps": [
+        "process",
+        "security_linux"
+      ]
+    },
+    {
+      "id": "linux_permissions",
+      "title": "İzinler ve Capabilities",
+      "category": "Linux & Donanım",
+      "category_id": "linux",
+      "tags": [
+        "chmod",
+        "capability"
+      ],
+      "body": "rwx + kullanıcı/grup. Capability root’u böler. ACL ince taneli. umask. SUID dikkat. Least privilege sertleştirme ilkesi.",
+      "followUps": [
+        "security_linux",
+        "process"
+      ]
+    },
+    {
+      "id": "linux_security_linux",
+      "title": "Linux Güvenliği",
+      "category": "Linux & Donanım",
+      "category_id": "linux",
+      "tags": [
+        "selinux",
+        "seccomp"
+      ],
+      "body": "SELinux/AppArmor MAC. seccomp syscall filtresi. ASLR, NX. Güncellemeler. SSH anahtar, fail2ban. Tedarik zinciri: imzalı paketler.",
+      "followUps": [
+        "permissions",
+        "docker"
+      ]
+    },
+    {
+      "id": "linux_shell",
+      "title": "Kabuk ve Boru Hattı",
+      "category": "Linux & Donanım",
+      "category_id": "linux",
+      "tags": [
+        "bash",
+        "pipe"
+      ],
+      "body": "bash/zsh/fish. Boru `|` süreçleri birleştirir. Glob, yönlendirme, exit kodları. `set -euo pipefail` güvenli script. Güçlü alıntılama enjeksiyonu önler.",
+      "followUps": [
+        "process",
+        "permissions"
+      ]
+    },
+    {
+      "id": "linux_perf",
+      "title": "perf ve Profilleme",
+      "category": "Linux & Donanım",
+      "category_id": "linux",
+      "tags": [
+        "perf",
+        "flamegraph",
+        "ebpf"
+      ],
+      "body": "`perf top/record/report` CPU örnekler. Flamegraph görselleştirir. Cache miss, syscall. eBPF derin gözlem. Rust’ta `perf` + debug sembolleri.",
+      "followUps": [
+        "scheduler",
+        "cpu"
+      ]
+    },
+    {
+      "id": "linux_cpu_arch",
+      "title": "CPU Mimarisi",
+      "category": "Linux & Donanım",
+      "category_id": "linux",
+      "tags": [
+        "cpu",
+        "simd",
+        "cache"
+      ],
+      "body": "x86_64 / aarch64. Pipeline, superscalar, SIMD. Cache hiyerarşisi L1–L3. NUMA. Bağlam: f32 GEMM SIMD ile uçar. Termal throttle uzun yükte.",
+      "followUps": [
+        "blas",
+        "memory_mgmt"
+      ]
+    },
+    {
+      "id": "linux_gpu",
+      "title": "GPU Hesaplama",
+      "category": "Linux & Donanım",
+      "category_id": "linux",
+      "tags": [
+        "gpu",
+        "cuda"
+      ],
+      "body": "Binlerce çekirdek; bellek bant genişliği kritik. CUDA/ROCm/Vulkan compute. Veri kopyası PCIe darboğazı. ML eğitimi GPU’da; ALPER WASM CPU’da bilinçli hafif.",
+      "followUps": [
+        "cpu_arch",
+        "dl_backprop"
+      ]
+    },
+    {
+      "id": "linux_storage",
+      "title": "Depolama ve SSD",
+      "category": "Linux & Donanım",
+      "category_id": "linux",
+      "tags": [
+        "ssd",
+        "nvme",
+        "iops"
+      ],
+      "body": "HDD vs NVMe gecikme. TRIM, wear leveling. RAID. IOPS vs throughput. Veritabanı fsync politikası dayanıklılık/ hız trade-off’u.",
+      "followUps": [
+        "filesystems",
+        "memory_mgmt"
+      ]
+    },
+    {
+      "id": "linux_raspi",
+      "title": "Gömülü / Raspberry Pi",
+      "category": "Linux & Donanım",
+      "category_id": "linux",
+      "tags": [
+        "raspberry",
+        "gpio",
+        "arm"
+      ],
+      "body": "ARM SBC’ler prototipleme. GPIO, I2C, SPI. Güç ve termal sınır. Rust `no_std`/embedded-hal. Eğitim ve edge çıkarım deneyleri.",
+      "followUps": [
+        "no_std",
+        "cpu_arch"
+      ]
+    },
+    {
+      "id": "linux_compilers",
+      "title": "Derleyici Zinciri",
+      "category": "Linux & Donanım",
+      "category_id": "linux",
+      "tags": [
+        "llvm",
+        "linker"
+      ],
+      "body": "Ön işlemci-derleyici-asm-linker. LLVM IR ortak orta uç. LTO, PGO. Cross-compile. Rustc LLVM tabanlı; hedef üçlüsü kritik.",
+      "followUps": [
+        "lto",
+        "cargo"
+      ]
+    },
+    {
+      "id": "linux_virtualization",
+      "title": "Sanallaştırma",
+      "category": "Linux & Donanım",
+      "category_id": "linux",
+      "tags": [
+        "kvm",
+        "vm"
+      ],
+      "body": "Hipervizör Tip1/2. KVM. Konteyner vs VM izolasyon farkı. Snapshot. Bulut instance tipleri CPU/mem oranları. Nested virt maliyetli.",
+      "followUps": [
+        "docker",
+        "cpu_arch"
+      ]
+    },
+    {
+      "id": "linux_systemd_timer",
+      "title": "Zamanlanmış Görevler",
+      "category": "Linux & Donanım",
+      "category_id": "linux",
+      "tags": [
+        "cron",
+        "timer"
+      ],
+      "body": "cron vs systemd timer. Takvim/monotonic. Log journal’da. Idempotent işler yazın. Dağıtık sistemde tek seferlik için kilit/lease.",
+      "followUps": [
+        "systemd",
+        "shell"
+      ]
+    },
+    {
+      "id": "linux_logs",
+      "title": "Loglama",
+      "category": "Linux & Donanım",
+      "category_id": "linux",
+      "tags": [
+        "log",
+        "observability"
+      ],
+      "body": "stdout/err + yapılandırılmış log (JSON). Seviyeler. Korelasyon ID. journald / ELK / Loki. PII maskeleme. ALPER tarayıcıda `console` + sohbet.",
+      "followUps": [
+        "systemd",
+        "security_linux"
+      ]
+    },
+    {
+      "id": "linux_networking_dns",
+      "title": "DNS ve TLS",
+      "category": "Linux & Donanım",
+      "category_id": "linux",
+      "tags": [
+        "dns",
+        "tls"
+      ],
+      "body": "Çözümleme zinciri, TTL, DoH. TLS el sıkışma, sertifika. Let’s Encrypt. HSTS. Yanlış saat TLS’i bozar.",
+      "followUps": [
+        "networking",
+        "security_linux"
+      ]
+    },
+    {
+      "id": "linux_package_managers",
+      "title": "Paket Yöneticileri",
+      "category": "Linux & Donanım",
+      "category_id": "linux",
+      "tags": [
+        "apt",
+        "paket"
+      ],
+      "body": "apt/dnf/pacman/zypper. Semver + imza. Flatpak/Snap sandbox. Kaynak derleme vs paket. Tedarik zinciri saldırılarına karşı pin ve SBOM.",
+      "followUps": [
+        "security_linux",
+        "linux_kernel"
+      ]
+    },
+    {
+      "id": "linux_hardware_bus",
+      "title": "Donanım Bus’ları",
+      "category": "Linux & Donanım",
+      "category_id": "linux",
+      "tags": [
+        "pcie",
+        "i2c",
+        "uart"
+      ],
+      "body": "PCIe, USB, SATA, I2C, SPI, UART. Kesme vs polling. Sürücü yığını çekirdekte. Kullanıcı-uzay: libusb. Gömülü hata ayıklama mantık analizörü.",
+      "followUps": [
+        "raspi",
+        "linux_kernel"
+      ]
+    },
+    {
+      "id": "sci_quantum_computing",
+      "title": "Kuantum Bilgisayar",
+      "category": "Bilim & Teknoloji",
+      "category_id": "science",
+      "tags": [
+        "kuantum",
+        "kübit",
+        "nisq"
+      ],
+      "body": "Kübit süperpozisyon ve dolanıklık ile klasik bitlerden farklı durum uzayı sunar. Kapı modeli + ölçüm. NISQ dönemi gürültülü. Shor/Grover belirli problemlerde avantaj vaat eder; genel amaçlı üstünlük sınırlıdır. Kriyojenik denetim ve hata düzeltme aktif araştırma.",
+      "followUps": [
+        "quantum entanglement",
+        "algoritma"
+      ]
+    },
+    {
+      "id": "sci_quantum_entanglement",
+      "title": "Dolanıklık",
+      "category": "Bilim & Teknoloji",
+      "category_id": "science",
+      "tags": [
+        "dolanıklık",
+        "bell"
+      ],
+      "body": "Paylaşılan kuantum durumda ölçümler korele. Yerel gizli değişkenlerle (Bell) açıklanamaz. Kuantum anahtar dağıtımı ve teleporasyon protokollerinin temeli. Dekoherans kırılganlıktır.",
+      "followUps": [
+        "quantum_computing",
+        "physics"
+      ]
+    },
+    {
+      "id": "sci_relativity",
+      "title": "Görelilik (Özet)",
+      "category": "Bilim & Teknoloji",
+      "category_id": "science",
+      "tags": [
+        "görelilik",
+        "einstein"
+      ],
+      "body": "Özel: ışık hızı sabit, zaman genleşmesi, E=mc². Genel: kütleçekim = uzay-zaman eğriliği. GPS saat düzeltmesi pratik uygulamadır. Kuantum alan teorisiyle birleşim açık problem.",
+      "followUps": [
+        "physics",
+        "gps"
+      ]
+    },
+    {
+      "id": "sci_thermodynamics",
+      "title": "Termodinamik",
+      "category": "Bilim & Teknoloji",
+      "category_id": "science",
+      "tags": [
+        "entropi",
+        "enerji"
+      ],
+      "body": "Enerji korunumu; entropi artışı. Isı makineleri verim sınırı (Carnot). Bilgi teorisiyle köprü (Landauer). Veri merkezi soğutması pratik termodinamiktir.",
+      "followUps": [
+        "physics",
+        "data_center"
+      ]
+    },
+    {
+      "id": "sci_information_theory",
+      "title": "Bilgi Teorisi",
+      "category": "Bilim & Teknoloji",
+      "category_id": "science",
+      "tags": [
+        "shannon",
+        "entropy",
+        "kl"
+      ],
+      "body": "Shannon entropisi belirsizliği ölçer. Kanal kapasitesi. KL sapması dağılım mesafesi — ML’de CE ile bağlantılı. Sıkıştırma limitu entropiye dayanır.",
+      "followUps": [
+        "cross entropy",
+        "compression"
+      ]
+    },
+    {
+      "id": "sci_complexity",
+      "title": "Hesaplama Karmaşıklığı",
+      "category": "Bilim & Teknoloji",
+      "category_id": "science",
+      "tags": [
+        "np",
+        "big-o"
+      ],
+      "body": "P vs NP. Big-O zaman/uzay. Ortalama vs en kötü durum. ML’de eğitim maliyeti veri×parametre×epoch. Yaklaşık algoritmalar pratikte şart.",
+      "followUps": [
+        "algoritma",
+        "crypto"
+      ]
+    },
+    {
+      "id": "sci_algoritma",
+      "title": "Algoritma Tasarımı",
+      "category": "Bilim & Teknoloji",
+      "category_id": "science",
+      "tags": [
+        "algoritma",
+        "veri yapısı"
+      ],
+      "body": "Böl-yönet, dinamik programlama, açgözlü, grafik. Doğruluk + karmaşıklık + kararlılık. Rastgeleleştirme. Veri yapısı seçimi çoğu hız kazancıdır.",
+      "followUps": [
+        "complexity",
+        "hashing"
+      ]
+    },
+    {
+      "id": "sci_hashing",
+      "title": "Hash Fonksiyonları",
+      "category": "Bilim & Teknoloji",
+      "category_id": "science",
+      "tags": [
+        "hash",
+        "sha"
+      ],
+      "body": "Belirleyici özet; çakışma direnci kriptoda şart. Hash tablosu ortalama O(1). Blake3/SHA-2. Bloom filter üyelik. Bütünlük ve içerik adresleme.",
+      "followUps": [
+        "crypto",
+        "algoritma"
+      ]
+    },
+    {
+      "id": "sci_crypto",
+      "title": "Kriptografi Temelleri",
+      "category": "Bilim & Teknoloji",
+      "category_id": "science",
+      "tags": [
+        "aes",
+        "tls",
+        "rsa"
+      ],
+      "body": "Simetrik (AES) / asimetrik (RSA, eğriler). TLS hibrit. Anahtar yönetimi en zayıf halka. Yan kanal. Post-kuantum adayları standardizasyonda.",
+      "followUps": [
+        "hashing",
+        "security_linux"
+      ]
+    },
+    {
+      "id": "sci_networking_osi",
+      "title": "Ağ Katmanları",
+      "category": "Bilim & Teknoloji",
+      "category_id": "science",
+      "tags": [
+        "tcp",
+        "http3"
+      ],
+      "body": "OSI/TCP-IP modeli. Uçtan uca ilke. Congestion control. CDN gecikmeyi düşürür. QUIC/HTTP3. Ölçüm: RTT, kayıp, jitter.",
+      "followUps": [
+        "networking",
+        "cdn"
+      ]
+    },
+    {
+      "id": "sci_cdn",
+      "title": "CDN",
+      "category": "Bilim & Teknoloji",
+      "category_id": "science",
+      "tags": [
+        "cdn",
+        "cache"
+      ],
+      "body": "İçeriği kenara kopyalar. Cache-Control. Ankete dayalı yönlendirme. Dinamik içerik için edge compute. GitHub Pages statik CDN benzeri dağıtım.",
+      "followUps": [
+        "networking_osi",
+        "http"
+      ]
+    },
+    {
+      "id": "sci_http",
+      "title": "HTTP/HTTPS",
+      "category": "Bilim & Teknoloji",
+      "category_id": "science",
+      "tags": [
+        "http",
+        "rest",
+        "cors"
+      ],
+      "body": "İstek-yanıt, yöntemler, durum kodları. İdempotentluk. REST vs RPC. HTTPS = HTTP+TLS. CORS tarayıcı politikası — Kokpit API seçiminde kritik.",
+      "followUps": [
+        "cdn",
+        "crypto"
+      ]
+    },
+    {
+      "id": "sci_databases",
+      "title": "Veritabanı Türleri",
+      "category": "Bilim & Teknoloji",
+      "category_id": "science",
+      "tags": [
+        "sql",
+        "vector db"
+      ],
+      "body": "İlişkisel ACID; belge/anahtar-değer; grafik; vektör DB (embedding arama). CAP trade-off. İndeks seçimi. WAL dayanıklılık. RAG vektör + SQL hibriti.",
+      "followUps": [
+        "retrieval",
+        "hashing"
+      ]
+    },
+    {
+      "id": "sci_distributed",
+      "title": "Dağıtık Sistemler",
+      "category": "Bilim & Teknoloji",
+      "category_id": "science",
+      "tags": [
+        "raft",
+        "consensus"
+      ],
+      "body": "Kısmi hata, gecikme, saat kayması. Consensus (Paxos/Raft). Exactly-once zordur — en az bir kez + idempotency. Observability şart.",
+      "followUps": [
+        "kubernetes",
+        "databases"
+      ]
+    },
+    {
+      "id": "sci_compilers_theory",
+      "title": "Derleyici Teorisi",
+      "category": "Bilim & Teknoloji",
+      "category_id": "science",
+      "tags": [
+        "compiler",
+        "ir"
+      ],
+      "body": "Lexical → parse → IR → optimize → codegen. Tip sistemleri hataları erken yakalar. JIT vs AOT. Rust’ın borrow checker’ı tip sisteminin parçası gibi davranır.",
+      "followUps": [
+        "compilers",
+        "rust_ownership"
+      ]
+    },
+    {
+      "id": "sci_physics",
+      "title": "Modern Fizik Notu",
+      "category": "Bilim & Teknoloji",
+      "category_id": "science",
+      "tags": [
+        "fizik",
+        "standart model"
+      ],
+      "body": "Kuantum + görelilik 20. yy omurgası. Standart Model parçacıklar. Karanlık madde/enerji açık. Deney (LHC) + teori diyaloğu. Teknoloji yarıiletken fiziğine dayanır.",
+      "followUps": [
+        "quantum_computing",
+        "semiconductor"
+      ]
+    },
+    {
+      "id": "sci_semiconductor",
+      "title": "Yarıiletkenler",
+      "category": "Bilim & Teknoloji",
+      "category_id": "science",
+      "tags": [
+        "silikon",
+        "transistor"
+      ],
+      "body": "Silikon bant aralığı. Transistor anahtar/yükselteç. Moore yasası yavaşladı — chiplet, 3D stacking. EUV litografi. Tedarik jeopolitiği.",
+      "followUps": [
+        "cpu_arch",
+        "gpu"
+      ]
+    },
+    {
+      "id": "sci_energy",
+      "title": "Enerji ve İklim Teknolojisi",
+      "category": "Bilim & Teknoloji",
+      "category_id": "science",
+      "tags": [
+        "enerji",
+        "iklim"
+      ],
+      "body": "Güneş/rüzgar + depolama. Şebeke kararlılığı. Veri merkezleri tüketici. Verimlilik yazılım+donanım ortak işi. Ölç-iyileştir döngüsü.",
+      "followUps": [
+        "data_center",
+        "thermodynamics"
+      ]
+    },
+    {
+      "id": "sci_data_center",
+      "title": "Veri Merkezi",
+      "category": "Bilim & Teknoloji",
+      "category_id": "science",
+      "tags": [
+        "pue",
+        "edge"
+      ],
+      "body": "Güç kullanımı etkinliği (PUE). Soğutma. Coğrafi yedeklilik. Yazılım ölçeği donanım seçimini belirler. Kenar (edge) gecikme için yakın konum.",
+      "followUps": [
+        "energy",
+        "networking"
+      ]
+    },
+    {
+      "id": "sci_gps",
+      "title": "GPS ve Konum",
+      "category": "Bilim & Teknoloji",
+      "category_id": "science",
+      "tags": [
+        "gps",
+        "gnss"
+      ],
+      "body": "Uydu zaman sinyali + görelilik düzeltmesi. RTK hassasiyet. Kapalı alanda zayıf — IMU/wifi hibrit. Gizlilik: konum izni minimal olmalı.",
+      "followUps": [
+        "relativity",
+        "sensors"
+      ]
+    },
+    {
+      "id": "sci_sensors",
+      "title": "Sensörler",
+      "category": "Bilim & Teknoloji",
+      "category_id": "science",
+      "tags": [
+        "imu",
+        "kalman"
+      ],
+      "body": "IMU, kamera, lidar, mikrofon. Kalibrasyon + füzyon (Kalman). Örnekleme hızı Nyquist. Gömülü ML tiny models. Gürültü modeli şart.",
+      "followUps": [
+        "raspi",
+        "signal"
+      ]
+    },
+    {
+      "id": "sci_signal",
+      "title": "Sinyal İşleme",
+      "category": "Bilim & Teknoloji",
+      "category_id": "science",
+      "tags": [
+        "fft",
+        "filtre"
+      ],
+      "body": "Örnekleme, FFT, filtre. SNR. Konuşma/görüntü ön işleme. CNN’ler sinyal özelliklerini öğrenir; klasik DSP hâlâ güçlü baseline.",
+      "followUps": [
+        "sensors",
+        "cnn"
+      ]
+    },
+    {
+      "id": "sci_biology_dna",
+      "title": "DNA ve Biyoinformatik",
+      "category": "Bilim & Teknoloji",
+      "category_id": "science",
+      "tags": [
+        "dna",
+        "crispr"
+      ],
+      "body": "Dizi hizalama, varyant çağırma. CRISPR düzenleme. Büyük veri boru hatları. Etik ve gizlilik. Hesaplama maliyeti hizalamada kritik.",
+      "followUps": [
+        "algoritma",
+        "databases"
+      ]
+    },
+    {
+      "id": "sci_space",
+      "title": "Uzay Teknolojisi",
+      "category": "Bilim & Teknoloji",
+      "category_id": "science",
+      "tags": [
+        "uydu",
+        "yörünge"
+      ],
+      "body": "Yörünge mekaniği, cubesat, yeniden kullanılabilir fırlatma. Radyasyon sertleştirme. Yer istasyonu bağlantısı. Açık veri (NASA/ESA) araştırma yakıtı.",
+      "followUps": [
+        "physics",
+        "sensors"
+      ]
+    },
+    {
+      "id": "sci_battery",
+      "title": "Batarya Teknolojisi",
+      "category": "Bilim & Teknoloji",
+      "category_id": "science",
+      "tags": [
+        "li-ion",
+        "enerji"
+      ],
+      "body": "Li-ion enerji yoğunluğu / güvenlik trade-off. Şarj döngüsü ömrü. Katı hal araştırma. Elektrikli ulaşım + şebeke depolama. Isıl yönetim.",
+      "followUps": [
+        "energy",
+        "thermodynamics"
+      ]
+    },
+    {
+      "id": "sci_materials",
+      "title": "Malzeme Bilimi",
+      "category": "Bilim & Teknoloji",
+      "category_id": "science",
+      "tags": [
+        "malzeme",
+        "grafen"
+      ],
+      "body": "Kristal yapı, kusur, alaşım. Grafen/2D malzemeler. Yarıiletken katkılama. Simülasyon (DFT) + deney. Üretim ölçeği laboratuvardan zor.",
+      "followUps": [
+        "semiconductor",
+        "physics"
+      ]
+    },
+    {
+      "id": "sci_hci",
+      "title": "İnsan-Bilgisayar Etkileşimi",
+      "category": "Bilim & Teknoloji",
+      "category_id": "science",
+      "tags": [
+        "ux",
+        "erişilebilirlik"
+      ],
+      "body": "Geri bildirim süresi, erişilebilirlik, bilişsel yük. Asistan UX: düşük güveni gizleme. Kokpit Softmax çubukları şeffaflık için. Karanlık desenlerden kaçın.",
+      "followUps": [
+        "alper farkı",
+        "http"
+      ]
+    },
+    {
+      "id": "sci_ethics_ai",
+      "title": "YZ Etiği",
+      "category": "Bilim & Teknoloji",
+      "category_id": "science",
+      "tags": [
+        "etik",
+        "bias"
+      ],
+      "body": "Yanlılık, şeffaflık, hesap verebilirlik. Veri rızası. Enerji maliyeti. Açık ağırlık vs kapalı API. ALPER yerellik ve öğretilebilirlik ile farklı bir etik duruş dener.",
+      "followUps": [
+        "alper farkı",
+        "energy"
+      ]
+    },
+    {
+      "id": "sci_open_source",
+      "title": "Açık Kaynak",
+      "category": "Bilim & Teknoloji",
+      "category_id": "science",
+      "tags": [
+        "lisans",
+        "mit"
+      ],
+      "body": "Lisanslar (MIT, Apache, GPL). Yönetişim. SBOM ve tedarik güvenliği. Katkı süreci (PR, CI). TÜRK/SphereX Labs bu modelde gelişir.",
+      "followUps": [
+        "cargo",
+        "ci_cd"
+      ]
+    },
+    {
+      "id": "sci_ci_cd",
+      "title": "CI/CD",
+      "category": "Bilim & Teknoloji",
+      "category_id": "science",
+      "tags": [
+        "ci",
+        "github actions"
+      ],
+      "body": "Her commit’te test/lint. Artifact, imza, deploy. Flaky test düşmanı. Cache. Matrix OS. Kokpit `docs.yml` ile GitHub Pages’e düşer.",
+      "followUps": [
+        "testing",
+        "open_source"
+      ]
+    }
+  ]
+}

@@ -7,7 +7,7 @@
 
 TÜRK, Türkçe kullanarak yapay sinir ağları oluşturmanızı, eğitmenizi ve değerlendirmenizi sağlayan açık kaynaklı bir yapay zeka kütüphanesi ve DSL (Domain Specific Language) projesidir.
 
-> **v0.3.0 — Göktürk Kokpit:** Yerel semantik hafıza, otonom araç zinciri, sistem paneli (`turk_sistem`), WASM tarayıcı playground (canlı tahmin), `f32` / BLAS hızlandırma ve modernize CI/CD dahildir.
+> **v0.4.0 — ALPER Kokpit:** 150+ kartlık Türkçe bilgi bankası (TF-IDF + kosinüs), Wikipedia köprüsü, not defteri / geri sayım / birim çevirici, Softmax vitrin, WASM playground karar sınırı; `f32` / BLAS ve modernize CI/CD dahildir.
 
 > [!IMPORTANT]
 > ### Canlı Tarayıcı Demosu
@@ -20,12 +20,13 @@ TÜRK, Türkçe kullanarak yapay sinir ağları oluşturmanızı, eğitmenizi ve
 
 | | Canlı deneyim |
 |---|----------------|
-| **[Göktürk Kokpit](https://spherexlabs.github.io/turk-ml-framework/kokpit/)** | Tarayıcı içi **ALPER** niyet beyni (TF-IDF → Sequential MLP). Softmax ilk-3 çubukları, tek tıkla `.turk` eğitimi, kalıcı öğretme (`localStorage`), canlı döviz/gündem. Harici LLM yok. |
-| **[WASM Playground](https://spherexlabs.github.io/turk-ml-framework/playground/)** | Türkçe DSL ile XOR/MLP eğitimi · loss/accuracy telemetrisi · canlı çıkarım · eğitim bitince **2D karar sınırı** ısı haritası (`x0,x1 ∈ [0,1]`). |
+| **[Göktürk Kokpit](https://spherexlabs.github.io/turk-ml-framework/kokpit/)** | **ALPER v0.4** — TF-IDF→MLP niyet, Softmax çubukları, `bilgi_bankasi.json` (≥150 kart) + Wikipedia, not/sayaç/birim araçları, canlı döviz. Harici LLM yok. |
+| **[WASM Playground](https://spherexlabs.github.io/turk-ml-framework/playground/)** | Türkçe DSL ile XOR/MLP eğitimi · loss/accuracy telemetrisi · canlı çıkarım · **2D karar sınırı** ısı haritası (`x0,x1 ∈ [0,1]`). |
 
 ```text
-kokpit/          →  sohbet + Softmax vitrin + WASM motor paneli
-playground/      →  .turk editör + grafik + decision boundary canvas
+kokpit/                 →  ALPER sohbet + Softmax + araçlar + WASM panel
+kokpit/bilgi_bankasi.json →  asenkron teknik bilgi kartları
+playground/             →  .turk editör + grafik + decision boundary
 ```
 
 Yerel deneme: `kokpit/index.html` ve `playground/index.html` (WASM için `playground/pkg/` gerekir).

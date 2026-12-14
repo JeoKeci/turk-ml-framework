@@ -1351,10 +1351,16 @@ impl Yorumlayici<'_, '_> {
                         ))
                     }
                 };
+                if indeks.fract() != 0.0 {
+                    return Err(deger_hatasi(
+                        satir,
+                        format!("İndeks tam sayı olmalı, gelen {}", sayi_yaz(indeks)),
+                    ));
+                }
                 let n = ogeler.len() as i64;
                 let k = indeks as i64;
                 let gercek = if k < 0 { n + k } else { k };
-                if indeks.fract() != 0.0 || gercek < 0 || gercek >= n {
+                if gercek < 0 || gercek >= n {
                     return Err(deger_hatasi(
                         satir,
                         format!("İndeks {} sınır dışında (uzunluk {n})", sayi_yaz(indeks)),
@@ -1843,6 +1849,14 @@ mod tests {
             }
         })?;
         Ok(cikti)
+    }
+
+    #[test]
+    fn kesirli_indeks_acik_hata() {
+        let hata = calistir_yakala("x = [1, 2]\nyazdir(x[1.5])")
+            .unwrap_err()
+            .to_string();
+        assert!(hata.contains("tam sayı"), "{hata}");
     }
 
     #[test]

@@ -1,3 +1,4 @@
+use crate::dtype::Float;
 use crate::error::{Result, TurkError};
 use ndarray::{Array2, Axis};
 use serde::{Deserialize, Serialize};
@@ -5,13 +6,13 @@ use std::ops::Range;
 
 /// Veri önişleme trait'i
 pub trait Preprocessor: Send + Sync {
-    fn fit(&mut self, data: &Array2<f32>) -> Result<()>;
-    fn transform(&self, data: &Array2<f32>) -> Result<Array2<f32>>;
-    fn fit_transform(&mut self, data: &Array2<f32>) -> Result<Array2<f32>> {
+    fn fit(&mut self, data: &Array2<Float>) -> Result<()>;
+    fn transform(&self, data: &Array2<Float>) -> Result<Array2<Float>>;
+    fn fit_transform(&mut self, data: &Array2<Float>) -> Result<Array2<Float>> {
         self.fit(data)?;
         self.transform(data)
     }
-    fn inverse_transform(&self, data: &Array2<f32>) -> Result<Array2<f32>>;
+    fn inverse_transform(&self, data: &Array2<Float>) -> Result<Array2<Float>>;
     fn name(&self) -> &'static str;
 }
 
@@ -19,9 +20,9 @@ pub trait Preprocessor: Send + Sync {
 /// Veriyi ortalama 0, standart sapma 1 olacak şekilde dönüştürür
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct StandardScaler {
-    pub means: Option<Vec<f32>>,
-    pub std_devs: Option<Vec<f32>>,
-    pub epsilon: f32,
+    pub means: Option<Vec<Float>>,
+    pub std_devs: Option<Vec<Float>>,
+    pub epsilon: Float,
 }
 
 impl Default for StandardScaler {
@@ -35,25 +36,25 @@ impl Default for StandardScaler {
 }
 
 impl Preprocessor for StandardScaler {
-    fn fit(&mut self, data: &Array2<f32>) -> Result<()> {
+    fn fit(&mut self, data: &Array2<Float>) -> Result<()> {
         let n_features = data.shape()[1];
         let mut means = vec![0.0; n_features];
         let mut std_devs = vec![0.0; n_features];
 
         // Önce ortalamalarını hesaplayalım
         for (i, feature) in data.axis_iter(Axis(1)).enumerate() {
-            let n_samples = feature.len() as f32;
-            let sum: f32 = feature.iter().sum();
+            let n_samples = feature.len() as Float;
+            let sum: Float = feature.iter().sum();
             means[i] = sum / n_samples;
         }
 
         // Şimdi varyansı ve standart sapmayı hesaplayalım
         for (i, feature) in data.axis_iter(Axis(1)).enumerate() {
-            let n_samples = feature.len() as f32;
-            let variance: f32 = feature
+            let n_samples = feature.len() as Float;
+            let variance: Float = feature
                 .iter()
                 .map(|&value| (value - means[i]).powi(2))
-                .sum::<f32>()
+                .sum::<Float>()
                 / n_samples;
 
             let std_dev = variance.sqrt();
@@ -66,7 +67,7 @@ impl Preprocessor for StandardScaler {
         Ok(())
     }
 
-    fn transform(&self, data: &Array2<f32>) -> Result<Array2<f32>> {
+    fn transform(&self, data: &Array2<Float>) -> Result<Array2<Float>> {
         let means = self.means.as_ref().ok_or_else(|| {
             TurkError::ValueError("StandardScaler önce fit() ile eğitilmelidir".to_string())
         })?;
@@ -96,7 +97,7 @@ impl Preprocessor for StandardScaler {
         Ok(result)
     }
 
-    fn inverse_transform(&self, data: &Array2<f32>) -> Result<Array2<f32>> {
+    fn inverse_transform(&self, data: &Array2<Float>) -> Result<Array2<Float>> {
         let means = self.means.as_ref().ok_or_else(|| {
             TurkError::ValueError("StandardScaler önce fit() ile eğitilmelidir".to_string())
         })?;
@@ -135,9 +136,9 @@ impl Preprocessor for StandardScaler {
 /// Veriyi belirtilen min-max aralığına ölçeklendirir (varsayılan: 0-1)
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct MinMaxScaler {
-    pub min_vals: Option<Vec<f32>>,
-    pub max_vals: Option<Vec<f32>>,
-    pub feature_range: Range<f32>,
+    pub min_vals: Option<Vec<Float>>,
+    pub max_vals: Option<Vec<Float>>,
+    pub feature_range: Range<Float>,
 }
 
 impl Default for MinMaxScaler {
@@ -151,7 +152,7 @@ impl Default for MinMaxScaler {
 }
 
 impl MinMaxScaler {
-    pub fn new(feature_range: Range<f32>) -> Self {
+    pub fn new(feature_range: Range<Float>) -> Self {
         Self {
             min_vals: None,
             max_vals: None,
@@ -161,10 +162,10 @@ impl MinMaxScaler {
 }
 
 impl Preprocessor for MinMaxScaler {
-    fn fit(&mut self, data: &Array2<f32>) -> Result<()> {
+    fn fit(&mut self, data: &Array2<Float>) -> Result<()> {
         let n_features = data.shape()[1];
-        let mut min_vals = vec![f32::MAX; n_features];
-        let mut max_vals = vec![f32::MIN; n_features];
+        let mut min_vals = vec![Float::MAX; n_features];
+        let mut max_vals = vec![Float::MIN; n_features];
 
         for (i, feature) in data.axis_iter(Axis(1)).enumerate() {
             for &value in feature.iter() {
@@ -183,7 +184,7 @@ impl Preprocessor for MinMaxScaler {
         Ok(())
     }
 
-    fn transform(&self, data: &Array2<f32>) -> Result<Array2<f32>> {
+    fn transform(&self, data: &Array2<Float>) -> Result<Array2<Float>> {
         let min_vals = self.min_vals.as_ref().ok_or_else(|| {
             TurkError::ValueError("MinMaxScaler önce fit() ile eğitilmelidir".to_string())
         })?;
@@ -220,7 +221,7 @@ impl Preprocessor for MinMaxScaler {
         Ok(result)
     }
 
-    fn inverse_transform(&self, data: &Array2<f32>) -> Result<Array2<f32>> {
+    fn inverse_transform(&self, data: &Array2<Float>) -> Result<Array2<Float>> {
         let min_vals = self.min_vals.as_ref().ok_or_else(|| {
             TurkError::ValueError("MinMaxScaler önce fit() ile eğitilmelidir".to_string())
         })?;
@@ -288,12 +289,12 @@ impl Normalizer {
 }
 
 impl Preprocessor for Normalizer {
-    fn fit(&mut self, _data: &Array2<f32>) -> Result<()> {
+    fn fit(&mut self, _data: &Array2<Float>) -> Result<()> {
         // Normalizer eğitim gerektirmez, her örneği bağımsız olarak işler
         Ok(())
     }
 
-    fn transform(&self, data: &Array2<f32>) -> Result<Array2<f32>> {
+    fn transform(&self, data: &Array2<Float>) -> Result<Array2<Float>> {
         let n_samples = data.shape()[0];
         let n_features = data.shape()[1];
         let mut result = data.clone();
@@ -342,7 +343,7 @@ impl Preprocessor for Normalizer {
         Ok(result)
     }
 
-    fn inverse_transform(&self, _data: &Array2<f32>) -> Result<Array2<f32>> {
+    fn inverse_transform(&self, _data: &Array2<Float>) -> Result<Array2<Float>> {
         Err(TurkError::ValueError(
             "Normalizer ters dönüşüm desteklemez çünkü işlem tersinir değildir".to_string(),
         ))
@@ -372,7 +373,7 @@ mod tests {
         // Varyansın yaklaşık olarak 1 olduğunu kontrol et,
         // daha geniş bir tolerans kullanarak
         let var = transformed.map_axis(Axis(0), |view| {
-            view.iter().map(|&x| x.powi(2)).sum::<f32>() / view.len() as f32
+            view.iter().map(|&x| x.powi(2)).sum::<Float>() / view.len() as Float
         });
 
         for i in 0..var.len() {

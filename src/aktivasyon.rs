@@ -5,7 +5,7 @@
 //! hesaplamaları burada tanımlanmıştır.
 
 use crate::error::{Result, TurkError};
-use ndarray::{Array2, Axis};
+use ndarray::{Array2, ArrayView2, Axis};
 use serde::{Deserialize, Serialize};
 use std::fmt;
 
@@ -76,14 +76,35 @@ impl Activation {
                     scale * alpha * (v.exp() - 1.0)
                 }
             }),
-            Self::Swish => {
-                let sigmoid = x.mapv(|v| 1.0 / (1.0 + (-v).exp()));
-                sigmoid.clone() + x * &sigmoid.mapv(|v| v * (1.0 - v))
-            }
+            // swish(x) = x · σ(x) (önceden burada türevi hesaplanıyordu)
+            Self::Swish => x.mapv(|v| v / (1.0 + (-v).exp())),
         }
     }
 
-    /// Geri hesaplama (türev)
+    /// Geri yayılım: `z` aktivasyon girdisi, `grad` çıkışa göre gradyan;
+    /// girdiye göre gradyanı döndürür. Softmax için tam Jacobian–vektör
+    /// çarpımı yapılır: `s ⊙ (g − Σ g·s)` (eleman bazlı türevle ifade edilemez).
+    pub fn geri_yay(&self, z: &Array2<Float>, grad: &ArrayView2<Float>) -> Array2<Float> {
+        if let Self::Softmax = self {
+            let s = self.forward(z);
+            let mut sonuc = Array2::zeros(z.dim());
+            for ((mut satir, s_satir), g_satir) in sonuc
+                .axis_iter_mut(Axis(0))
+                .zip(s.axis_iter(Axis(0)))
+                .zip(grad.axis_iter(Axis(0)))
+            {
+                let nokta: Float = s_satir.iter().zip(g_satir.iter()).map(|(a, b)| a * b).sum();
+                for ((o, &si), &gi) in satir.iter_mut().zip(s_satir.iter()).zip(g_satir.iter()) {
+                    *o = si * (gi - nokta);
+                }
+            }
+            return sonuc;
+        }
+        self.backward(z) * grad
+    }
+
+    /// Eleman bazlı türev. Softmax için tanımlı değildir (Jacobian köşegen
+    /// değil); geri yayılımda [`Activation::geri_yay`] kullanın.
     pub fn backward(&self, x: &Array2<Float>) -> Array2<Float> {
         match self {
             Self::Relu => x.mapv(|v| if v > 0.0 { 1.0 } else { 0.0 }),

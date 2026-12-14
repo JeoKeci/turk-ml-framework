@@ -162,8 +162,7 @@ impl Layer for Conv2D {
             .as_ref()
             .ok_or_else(|| TurkError::LayerError("Conv2D: pre_activation kaydedilmemiş".into()))?;
 
-        let act_grad = self.activation.backward(pre);
-        let dz = &act_grad * grad_output;
+        let dz = self.activation.geri_yay(pre, grad_output);
 
         let (batch, _) = dz.dim();
         let mut grad_input = Array2::zeros(input.dim());
@@ -724,8 +723,7 @@ impl Layer for Conv1D {
             .last_pre_activation
             .as_ref()
             .ok_or_else(|| TurkError::LayerError("Conv1D: pre_activation kaydedilmemiş".into()))?;
-        let act_grad = self.activation.backward(pre);
-        let dz = &act_grad * grad_output;
+        let dz = self.activation.geri_yay(pre, grad_output);
         let batch = dz.nrows();
         let mut grad_input = Array2::zeros(input.dim());
         let mut grad_weights = Array2::zeros(self.weights.dim());

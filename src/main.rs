@@ -45,6 +45,7 @@ const KULLANIM: &str = r#"
     turk check  <dosya.turk>              — katman/veri uyumunu eğitimsiz doğrula
     turk export <model.json> [cikti]      — ONNX JSON dışa aktar
     turk cihaz                            — hesaplama cihazlarını listele
+    turk cihaz olc [boyut]                — cihazlarda matris çarpımı hızı ve doğruluğu
     turk zoo list                         — Model Zoo listesi
     turk zoo bilgi <id>                   — model detayı
     turk zoo indir <id> [hedef]           — model dosyalarını indir/kopyala
@@ -141,6 +142,16 @@ fn run() -> Result<()> {
         Some("cihaz") => {
             println!("{BANNER}");
             println!("{}", cihaz_listesi_metin());
+            if args.get(2).map(String::as_str) == Some("olc") {
+                let boyut = match args.get(3) {
+                    Some(b) => b.parse::<usize>().map_err(|_| {
+                        TurkError::SyntaxError(format!("Geçersiz boyut: '{b}' (ör. 1024)"))
+                    })?,
+                    None => 1024,
+                };
+                let satirlar = turk::hesap::cihaz_olcumu(boyut, 5)?;
+                println!("{}", turk::hesap::olcum_metni(boyut, &satirlar));
+            }
             Ok(())
         }
 

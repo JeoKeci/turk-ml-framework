@@ -242,6 +242,8 @@ impl OnnxModel {
         })
     }
 
+    // f32 derlemesinde Float = f32 olduğundan Float::from orada etkisizdir
+    #[allow(clippy::useless_conversion)]
     fn to_sequential(&self) -> Result<Sequential> {
         let mut model = Sequential::new();
         let kayit = KatmanKayit::varsayilan();
@@ -382,6 +384,8 @@ impl OnnxModel {
             .ok_or_else(|| TurkError::onnx_error(format!("Initializer bulunamadı: {name}")))
     }
 
+    // f32 derlemesinde Float = f32 olduğundan Float::from orada etkisizdir
+    #[allow(clippy::useless_conversion)]
     fn activation_after(&self, tensor: &str) -> Activation {
         for node in &self.graph.node {
             if node.input.first().map(String::as_str) == Some(tensor) {

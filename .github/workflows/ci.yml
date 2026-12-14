@@ -73,6 +73,30 @@ jobs:
           done < <(find examples model_zoo -name '*.turk' -not -path 'examples/taslak/*' | sort)
           exit $hata
 
+  # GPU arka ucu (cuBLAS, çalışma anında dinamik yüklenir) her işletim
+  # sisteminde CUDA kurulmadan derlenir. CI makinelerinde NVIDIA GPU yoktur:
+  # burada GPU'suz davranış (cihaz=gpu açık hata verir, CPU'ya düşmez) test
+  # edilir. GPU üzerindeki eşdeğerlik ve hız testleri `#[ignore]` ile işaretli;
+  # GPU'lu makinede: cargo test --features cuda --test cihaz_esdegerligi -- --ignored
+  cuda:
+    name: CUDA (${{ matrix.os }}, GPU'suz)
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo clippy --all-targets --features cuda -- -D warnings
+      - run: cargo test --features cuda --lib
+      - run: cargo test --features cuda --test cihaz_esdegerligi
+      - run: cargo run -p turk-cli --features cuda -- cihaz olc 256
+
   wasm:
     name: WASM check
     runs-on: ubuntu-latest

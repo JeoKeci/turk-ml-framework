@@ -935,6 +935,10 @@ impl Sequential {
     /// - `Result<Array2<Float>>`: Modelin çıktısı, hata durumunda ilgili hata
     pub fn forward<'a>(&mut self, input: &'a ArrayView2<'a, Float>) -> Result<Array2<Float>> {
         self.ensure_compiled()?;
+        if self.cihaz == Cihaz::Gpu {
+            self.cihaz.hazirla()?;
+        }
+        let _cihaz = crate::hesap::kapsam(self.cihaz);
 
         self.inputs = Some(input.to_owned());
         self.ara_girdiler.clear();
@@ -959,6 +963,7 @@ impl Sequential {
         // Son ileri yayılımın ara girdileri kullanılır; ileri geçiş
         // tekrarlanmaz (aksi halde Dropout farklı maske üretir, BatchNorm
         // hareketli ortalamaları iki kez güncellenirdi).
+        let _cihaz = crate::hesap::kapsam(self.cihaz);
         let n_layers = self.layers.len();
         if self.ara_girdiler.len() != n_layers {
             return Err(TurkError::ModelError(
@@ -1108,9 +1113,22 @@ impl Sequential {
         self.loss = None;
         self.compiled = false;
         self.cihaz = match model_data.cihaz.as_str() {
-            "gpu" if Cihaz::paralel_secilebilir() => {
-                warn!("{}", crate::cihaz::GPU_UYARISI);
-                Cihaz::Paralel
+            "gpu" if Cihaz::gpu_secilebilir() => Cihaz::Gpu,
+            "gpu" => {
+                warn!(
+                    "Model cihaz=gpu ile kaydedilmiş ama bu makinede GPU kullanılamıyor; \
+                     {} ile devam ediliyor",
+                    if Cihaz::paralel_secilebilir() {
+                        "paralel CPU"
+                    } else {
+                        "CPU"
+                    }
+                );
+                if Cihaz::paralel_secilebilir() {
+                    Cihaz::Paralel
+                } else {
+                    Cihaz::Cpu
+                }
             }
             "paralel" if Cihaz::paralel_secilebilir() => Cihaz::Paralel,
             _ => Cihaz::Cpu,

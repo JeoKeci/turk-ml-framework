@@ -1,37 +1,38 @@
-//! Hesaplama cihazı soyutlaması (CPU / Paralel CPU).
+//! Hesaplama cihazı seçimi: `cpu`, `paralel` ve `gpu`.
 //!
-//! `--features parallel` (varsayılan) ile `cihaz=paralel` seçilebilir; bu mod
-//! Rayon ile çok çekirdekli CPU matris işlemlerini etkinleştirir.
-//!
-//! **TÜRK bugün GPU kullanmaz.** `cihaz=gpu` yalnızca eski betikler kırılmasın
-//! diye paralel CPU'ya yönlendirilir ve her seferinde uyarı verir; cihaz
-//! adı her yerde "Paralel CPU" olarak görünür. Gerçek GPU (CUDA) Aşama 2
-//! (0.6.x) hedefidir.
+//! - `cpu`: tek iş parçacığı, SIMD (AVX/FMA) matris çekirdekleri.
+//! - `paralel`: matris çarpımları Rayon ile bütün çekirdeklere dağıtılır;
+//!   sonuç `cpu` ile bit bit aynıdır (`--features parallel`, varsayılan).
+//! - `gpu`: **yalnızca gerçek bir NVIDIA GPU**. TÜRK `--features cuda` ile
+//!   derlenmiş ve makinede NVIDIA sürücüsü + CUDA 12 cuBLAS bulunuyor olmalı.
+//!   Aksi halde `cihaz=gpu` sessizce CPU'ya düşmez, sebebini söyleyen bir hata
+//!   verir. Hesabın nasıl dağıtıldığı için bkz. [`crate::hesap`].
 
 use crate::error::{Result, TurkError};
+use crate::hesap::{gpu_durumu, GpuDurumu};
 use serde::{Deserialize, Serialize};
 use std::fmt;
 
-/// `cihaz=gpu` seçildiğinde gösterilen uyarı.
-pub const GPU_UYARISI: &str = "cihaz=gpu GPU kullanmaz: TÜRK'te henüz gerçek GPU desteği yok. \
-     Çok çekirdekli CPU (Rayon) seçildi; açıkça yazmak için cihaz=paralel kullanın.";
+/// TÜRK `cuda` özelliği olmadan derlendiğinde `cihaz=gpu` hatası.
+pub const GPU_DERLENMEDI: &str = "Bu TÜRK derlemesinde GPU desteği yok. NVIDIA GPU için \
+     `--features cuda` ile derleyin; çok çekirdekli CPU için cihaz=paralel kullanın.";
 
 /// Hesaplama cihazı
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub enum Cihaz {
     #[default]
     Cpu,
-    /// Rayon ile çok çekirdekli CPU (varsayılan derlemede etkin). Eski
-    /// dosyalardaki "gpu" değeri de buna okunur; GPU değildir.
-    #[serde(alias = "gpu")]
+    /// Rayon ile çok çekirdekli CPU.
     Paralel,
+    /// Gerçek NVIDIA GPU (cuBLAS). Yalnızca `cuda` derlemesinde seçilebilir.
+    Gpu,
 }
 
 impl Cihaz {
     pub fn from_str(s: &str) -> Result<Self> {
         match s.trim().to_lowercase().as_str() {
             "cpu" | "islemci" | "işlemci" => Ok(Cihaz::Cpu),
-            ad @ ("paralel" | "parallel" | "multi-thread" | "gpu") => {
+            "paralel" | "parallel" | "multi-thread" => {
                 if !paralel_secilebilir() {
                     return Err(TurkError::RuntimeError(
                         "Paralel mod bu derlemede yok. Derleyin: cargo build \
@@ -39,17 +40,14 @@ impl Cihaz {
                             .into(),
                     ));
                 }
-                if ad == "gpu" {
-                    log::warn!("{GPU_UYARISI}");
-                }
                 Ok(Cihaz::Paralel)
             }
-            "cuda" | "ekran_karti" | "ekran_kartı" => Err(TurkError::RuntimeError(
-                "Gerçek GPU (CUDA) henüz desteklenmiyor. Çok çekirdekli CPU için: cihaz=paralel"
-                    .into(),
-            )),
+            "gpu" | "cuda" | "ekran_karti" | "ekran_kartı" => {
+                gpu_hazir()?;
+                Ok(Cihaz::Gpu)
+            }
             other => Err(TurkError::SyntaxError(format!(
-                "Bilinmeyen cihaz: '{other}'. Geçerli: cpu, paralel"
+                "Bilinmeyen cihaz: '{other}'. Geçerli: cpu, paralel, gpu"
             ))),
         }
     }
@@ -58,6 +56,7 @@ impl Cihaz {
         match self {
             Cihaz::Cpu => "CPU",
             Cihaz::Paralel => "Paralel CPU",
+            Cihaz::Gpu => "GPU (CUDA)",
         }
     }
 
@@ -65,6 +64,7 @@ impl Cihaz {
         match self {
             Cihaz::Cpu => "cpu",
             Cihaz::Paralel => "paralel",
+            Cihaz::Gpu => "gpu",
         }
     }
 
@@ -73,36 +73,55 @@ impl Cihaz {
         paralel_secilebilir()
     }
 
-    /// Eski ad; GPU değil, paralel CPU'nun seçilebilirliğini döndürür.
-    #[deprecated(note = "GPU desteği yok; Cihaz::paralel_secilebilir kullanın")]
+    /// Gerçek bir GPU'nun kullanılabilir olup olmadığı (`cuda` derlemesi ve
+    /// NVIDIA GPU + sürücü gerekir).
     pub fn gpu_secilebilir() -> bool {
-        paralel_secilebilir()
+        matches!(gpu_durumu(), GpuDurumu::Var(_))
     }
 
-    /// Cihazı eğitim öncesi hazırlar
+    /// Cihazı eğitim öncesi hazırlar; GPU kullanılamıyorsa hata döner.
     pub fn hazirla(self) -> Result<()> {
         match self {
             Cihaz::Cpu => Ok(()),
             Cihaz::Paralel => {
-                #[cfg(feature = "parallel")]
-                {
-                    let threads = std::thread::available_parallelism()
-                        .map(|n| n.get())
-                        .unwrap_or(4);
-                    let _ = rayon::ThreadPoolBuilder::new()
-                        .num_threads(threads)
-                        .build_global();
-                    log::info!("Paralel CPU modu etkin — {threads} iş parçacığı (GPU değil)");
+                if paralel_secilebilir() {
+                    log::info!(
+                        "Paralel CPU modu: matris çarpımları {} iş parçacığına dağıtılır",
+                        paralel_is_parcacigi()
+                    );
                     Ok(())
-                }
-                #[cfg(not(feature = "parallel"))]
-                {
+                } else {
                     Err(TurkError::RuntimeError(
                         "Paralel mod derlenmemiş (--features parallel)".into(),
                     ))
                 }
             }
+            Cihaz::Gpu => gpu_hazir(),
         }
+    }
+}
+
+fn gpu_hazir() -> Result<()> {
+    match gpu_durumu() {
+        GpuDurumu::Var(ad) => {
+            log::info!("GPU modu: {ad} (cuBLAS)");
+            Ok(())
+        }
+        GpuDurumu::Yok(sebep) => Err(TurkError::RuntimeError(format!(
+            "GPU kullanılamıyor (cihaz=gpu): {sebep}. Çok çekirdekli CPU için cihaz=paralel kullanın."
+        ))),
+        GpuDurumu::Derlenmedi => Err(TurkError::RuntimeError(GPU_DERLENMEDI.into())),
+    }
+}
+
+fn paralel_is_parcacigi() -> usize {
+    #[cfg(all(feature = "parallel", not(target_arch = "wasm32")))]
+    {
+        rayon::current_num_threads()
+    }
+    #[cfg(not(all(feature = "parallel", not(target_arch = "wasm32"))))]
+    {
+        1
     }
 }
 
@@ -122,15 +141,30 @@ pub fn mevcut_cihazlar() -> Vec<CihazDurumu> {
             ad: "paralel",
             mevcut: paralel_secilebilir(),
             aciklama: if paralel_secilebilir() {
-                "Çok çekirdekli CPU (Rayon)".into()
+                format!(
+                    "Çok çekirdekli CPU, {} iş parçacığı",
+                    paralel_is_parcacigi()
+                )
             } else {
                 "Bu derlemede yok (--no-default-features)".into()
             },
         },
-        CihazDurumu {
-            ad: "gpu",
-            mevcut: false,
-            aciklama: "Yok: gerçek GPU desteği henüz yok".into(),
+        match gpu_durumu() {
+            GpuDurumu::Var(ad) => CihazDurumu {
+                ad: "gpu",
+                mevcut: true,
+                aciklama: format!("NVIDIA {ad}").replace("NVIDIA NVIDIA", "NVIDIA"),
+            },
+            GpuDurumu::Yok(sebep) => CihazDurumu {
+                ad: "gpu",
+                mevcut: false,
+                aciklama: format!("Yok: {sebep}"),
+            },
+            GpuDurumu::Derlenmedi => CihazDurumu {
+                ad: "gpu",
+                mevcut: false,
+                aciklama: "Yok: CUDA'sız derleme (--features cuda)".into(),
+            },
         },
     ]
 }
@@ -191,30 +225,34 @@ mod tests {
     }
 
     #[test]
-    fn test_gpu_alias_parse() {
-        let r = Cihaz::from_str("gpu");
-        #[cfg(feature = "parallel")]
-        assert_eq!(r.unwrap(), Cihaz::Paralel);
-        #[cfg(not(feature = "parallel"))]
-        assert!(r.is_err());
+    fn gpu_yalnizca_gercek_gpu_demek() {
+        for ad in ["gpu", "cuda", "ekran_karti"] {
+            match Cihaz::from_str(ad) {
+                Ok(c) => {
+                    assert_eq!(c, Cihaz::Gpu);
+                    assert!(Cihaz::gpu_secilebilir());
+                }
+                Err(e) => {
+                    // GPU yoksa paralel CPU'ya sessizce düşülmez
+                    assert!(!Cihaz::gpu_secilebilir());
+                    assert!(e.to_string().contains("GPU"), "{e}");
+                    assert!(Cihaz::Gpu.hazirla().is_err());
+                }
+            }
+        }
     }
 
     #[test]
     fn test_cihaz_listesi() {
         let t = cihaz_listesi_metin();
         assert!(t.contains("CPU"));
-        // GPU açıkça "yok" olarak listelenir; satırlar aynı genişlikte
-        assert!(t.contains("[—] gpu"));
+        // GPU yalnızca gerçekten varsa ✓ ile listelenir; satırlar aynı genişlikte
+        if Cihaz::gpu_secilebilir() {
+            assert!(t.contains("[✓] gpu"));
+        } else {
+            assert!(t.contains("[—] gpu"));
+        }
         let genislikler: Vec<usize> = t.lines().map(|s| s.chars().count()).collect();
         assert!(genislikler.windows(2).all(|w| w[0] == w[1]), "{t}");
-    }
-
-    #[test]
-    fn gpu_hicbir_yerde_gpu_olarak_gorunmez() {
-        if let Ok(c) = Cihaz::from_str("gpu") {
-            assert!(!c.ad().to_lowercase().contains("gpu"));
-            assert_eq!(c.kisa(), "paralel");
-        }
-        assert!(Cihaz::from_str("cuda").is_err());
     }
 }

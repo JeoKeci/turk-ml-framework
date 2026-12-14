@@ -9,6 +9,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Gerçek GPU arka ucu (deneysel)** — `--features cuda` ile `cihaz=gpu`, büyük matris
+  çarpımlarını NVIDIA GPU'da cuBLAS ile yapar. Kütüphaneler çalışma anında yüklenir,
+  derlemek için CUDA gerekmez. GPU yoksa `cihaz=gpu` sebebini yazan bir hata verir.
+  **Gerçek bir GPU'da henüz çalıştırılmadı**: GPU eşdeğerlik ve hız testleri
+  `cargo test --features cuda --test cihaz_esdegerligi -- --ignored` ile GPU'lu makinede
+  koşulmalı
+- `turk cihaz olc [boyut]` — her cihazda matris çarpımı süresi ve CPU sonucundan fark
+- `turk::hesap` modülü: matris çarpımını etkin cihazda yapan tek giriş noktası
+- `benches/hesap_benchmarks.rs` ve `tests/cihaz_esdegerligi.rs` (paralel eğitim CPU ile
+  bit bit aynı: MLP, CNN, öz-dikkat)
+
 - **Gradyan kırpma** — `egit(..., kirp=1.0)` / `Sequential::set_gradyan_kirpma`: bütün
   katmanların gradyanları tek global L2 normuyla ölçeklenir; gradyan normu NaN olursa eğitim
   "Eğitim ıraksadı" hatasıyla durur
@@ -45,6 +56,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Intel macOS (x86_64) PyPI wheel'i
 
 ### Changed
+
+- **`cihaz=paralel` artık gerçekten paralel** — önceden yalnızca Rayon havuzu kuruluyor,
+  matris çarpımı tek iş parçacığında kalıyordu (ölçüm: paralel 300 ms, cpu 282 ms). Artık
+  çarpımın satır blokları çekirdeklere dağıtılır; sonuç `cpu` ile bit bit aynıdır.
+  1024³ çarpım 4 çekirdekte 49.7 → 15.3 ms
+- **Conv1D ve Conv2D im2col ile** — yamalar tek matris çarpımına toplanır: Conv2D
+  ileri+geri 30.7 → 3.4 ms, Conv1D 6.82 → 1.49 ms. Büyük batch'ler bellek sınırı için
+  parçalanır
+- Dense geri yayılımı ileri geçişteki `x·W + b` değerini yeniden kullanır (bir matris
+  çarpımı daha az): 5.64 → 3.82 ms
+- **`cihaz=gpu` yalnızca gerçek GPU demektir** — 0.5'te uyarıyla paralel CPU'ya
+  düşüyordu, artık hata verir. GPU ile kaydedilmiş model GPU'suz makinede uyarıyla
+  `paralel` açılır
+- `README_PERF.md`'deki ölçülmemiş yüzdeler ve "dot otomatik paralel" iddiası kaldırıldı
 
 - **Sınıf kimliği etiketleri** — son katman `k` çıkışlıysa CSV'deki tek etiket sütunu (0..k−1)
   otomatik one-hot'a çevrilir; MNIST örnekleri artık gerçekten sınıflandırma öğrenir

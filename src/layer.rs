@@ -113,6 +113,12 @@ pub struct Dense {
     pub dropout_rate: Float,
     pub trainable: bool,
     pub batch_norm: bool,
+    /// Son ileri geçişin girdisi ve aktivasyon öncesi değeri. Geri yayılım
+    /// aynı girdiyle çağrılırsa `x·W + b` yeniden hesaplanmaz. Ağırlıklar
+    /// `set_weights`, `set_biases` ya da `update` ile değişince silinir;
+    /// `weights` alanını doğrudan değiştiren kod `forward`'ı yeniden çağırmalı.
+    #[serde(skip)]
+    onbellek: Option<(Array2<Float>, Array2<Float>)>,
 }
 
 impl Dense {
@@ -148,6 +154,7 @@ impl Dense {
             dropout_rate: 0.0,
             trainable: true,
             batch_norm: false,
+            onbellek: None,
         })
     }
 }
@@ -163,11 +170,10 @@ impl Layer for Dense {
             )));
         }
 
-        // X * W + b - ndarray-rayon özelliği etkinleştirildiğinde, dot işlemi otomatik olarak paralelleştirilir
-        let output = input.dot(&self.weights) + &self.biases;
-
-        // Aktivasyon
-        let activated = self.activation.forward(&output);
+        // X·W + b, etkin cihazda (bkz. crate::hesap)
+        let z = crate::hesap::carp(input, &self.weights.view())? + &self.biases;
+        let activated = self.activation.forward(&z);
+        self.onbellek = Some((input.to_owned(), z));
 
         Ok(activated)
     }
@@ -177,8 +183,16 @@ impl Layer for Dense {
         input: &ArrayView2<Float>,
         grad_output: &ArrayView2<Float>,
     ) -> Result<(Array2<Float>, Array2<Float>, Array2<Float>)> {
-        // Aktivasyon girdisi hesapla - paralel dot
-        let z = input.dot(&self.weights) + &self.biases;
+        // Aktivasyon girdisi: son ileri geçiş aynı girdiyle yapıldıysa oradan
+        // alınır (bir matris çarpımı tasarrufu), yoksa yeniden hesaplanır.
+        let yeniden;
+        let z = match &self.onbellek {
+            Some((x, z)) if x.view() == *input && z.nrows() == input.nrows() => z,
+            _ => {
+                yeniden = crate::hesap::carp(input, &self.weights.view())? + &self.biases;
+                &yeniden
+            }
+        };
 
         // Aktivasyon türevi - paralelleştirelim
         let mut dz = Array2::zeros(z.dim());
@@ -186,27 +200,30 @@ impl Layer for Dense {
         match self.activation {
             // Basit aktivasyonlar için doğrudan paralelleştirilmiş hesaplama
             Activation::Relu => {
-                Zip::from(&mut dz).and(&z).and(grad_output).for_each(
-                    |dz_val, &z_val, &grad_val| {
+                Zip::from(&mut dz)
+                    .and(z)
+                    .and(grad_output)
+                    .for_each(|dz_val, &z_val, &grad_val| {
                         *dz_val = if z_val > 0.0 { grad_val } else { 0.0 };
-                    },
-                );
+                    });
             }
             Activation::Sigmoid => {
-                Zip::from(&mut dz).and(&z).and(grad_output).for_each(
-                    |dz_val, &z_val, &grad_val| {
+                Zip::from(&mut dz)
+                    .and(z)
+                    .and(grad_output)
+                    .for_each(|dz_val, &z_val, &grad_val| {
                         let sigmoid = 1.0 / (1.0 + (-z_val).exp());
                         *dz_val = sigmoid * (1.0 - sigmoid) * grad_val;
-                    },
-                );
+                    });
             }
             Activation::Tanh => {
-                Zip::from(&mut dz).and(&z).and(grad_output).for_each(
-                    |dz_val, &z_val, &grad_val| {
+                Zip::from(&mut dz)
+                    .and(z)
+                    .and(grad_output)
+                    .for_each(|dz_val, &z_val, &grad_val| {
                         let tanh_val = z_val.tanh();
                         *dz_val = (1.0 - tanh_val * tanh_val) * grad_val;
-                    },
-                );
+                    });
             }
             Activation::Linear => {
                 dz.assign(grad_output);
@@ -214,16 +231,14 @@ impl Layer for Dense {
             // Diğer aktivasyonlar için normal hesaplayıp sonra çarpalım
             // Diğerleri (softmax'ın tam Jacobian'ı dahil)
             _ => {
-                dz = self.activation.geri_yay(&z, grad_output);
+                dz = self.activation.geri_yay(z, grad_output);
             }
         }
 
-        // Gradyanlar - paralel dot işlemleri
-        let grad_weights = input.t().dot(&dz);
+        // Gradyanlar, etkin cihazda
+        let grad_weights = crate::hesap::carp(&input.t(), &dz.view())?;
         let grad_biases = dz.sum_axis(Axis(0)).insert_axis(Axis(0));
-
-        // Giriş gradyanı - paralel dot
-        let grad_input = dz.dot(&self.weights.t());
+        let grad_input = crate::hesap::carp(&dz.view(), &self.weights.t())?;
 
         Ok((grad_input, grad_weights, grad_biases))
     }
@@ -255,6 +270,7 @@ impl Layer for Dense {
             )));
         }
 
+        self.onbellek = None;
         // Güncelleme (SGD)
         self.weights -= &(learning_rate * grad_weights);
         self.biases -= &(learning_rate * grad_biases);
@@ -346,6 +362,7 @@ impl Layer for Dense {
                 self.weights.dim()
             )));
         }
+        self.onbellek = None;
 
         self.weights.assign(weights);
         Ok(())
@@ -359,6 +376,7 @@ impl Layer for Dense {
                 self.biases.dim()
             )));
         }
+        self.onbellek = None;
 
         self.biases.assign(biases);
         Ok(())

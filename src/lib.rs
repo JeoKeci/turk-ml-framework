@@ -51,6 +51,9 @@ pub mod veri;
 // Evrişimli katmanlar
 pub mod cnn;
 
+// Tekrarlayan katmanlar (RNN / LSTM / GRU)
+pub mod rnn;
+
 // Kaynak konumu ve resmi DSL ayrıştırıcı
 pub mod dsl_parser;
 pub mod source_position;

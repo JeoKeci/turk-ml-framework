@@ -149,7 +149,7 @@ fn run() -> Result<()> {
             Some("mnist") => {
                 let cikti = args.get(3).map(String::as_str).unwrap_or("mnist_train.csv");
                 let satir = match args.get(4) {
-                    Some(s) => s.parse::<usize>().map_err(|_| {
+                    Some(s) => s.parse::<usize>().ok().filter(|&n| n > 0).ok_or_else(|| {
                         TurkError::SyntaxError(format!(
                             "Satır sayısı pozitif tamsayı olmalı, gelen: '{s}'"
                         ))

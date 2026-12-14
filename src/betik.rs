@@ -46,6 +46,8 @@ pub const DSL_KOMUTLARI: &[&str] = &[
     "modeli_ikili_yukle",
     "ikili_yukle",
     "onnx_disa_aktar",
+    "onnx_ice_aktar",
+    "tohum",
     "tahmin",
     "tahmin_et",
     "tahmin_metin",

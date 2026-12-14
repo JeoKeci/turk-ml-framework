@@ -279,7 +279,7 @@ pub fn shuffle_data(
 
     // Indeksleri oluştur ve karıştır
     let mut indices: Vec<usize> = (0..n_samples).collect();
-    let mut rng = rand::thread_rng();
+    let mut rng = crate::rastgele::uretec();
     indices.shuffle(&mut rng);
 
     // Karıştırılmış dizileri oluştur
@@ -371,7 +371,7 @@ pub fn bootstrap_sample(
 
     // Karıştırılmış indeksleri oluştur
     let mut indices: Vec<usize> = (0..n_samples).collect();
-    let mut rng = rand::thread_rng();
+    let mut rng = crate::rastgele::uretec();
     indices.shuffle(&mut rng);
 
     // Test ve train indekslerini ayır

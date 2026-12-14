@@ -430,7 +430,11 @@ impl Layer for Dropout {
         use ndarray_rand::{rand_distr::Uniform, RandomExt};
 
         // Rastgele maske oluştur
-        let mut mask = Array2::random(input.dim(), Uniform::new(0.0, 1.0));
+        let mut mask = Array2::random_using(
+            input.dim(),
+            Uniform::new(0.0, 1.0),
+            &mut crate::rastgele::uretec(),
+        );
 
         mask.mapv_inplace(|v| if v > self.rate { 1.0 } else { 0.0 });
 

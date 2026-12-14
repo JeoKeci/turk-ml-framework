@@ -175,7 +175,7 @@ Bilinmeyen bir ad yazıldığında yorumlayıcı en yakın adı önerir:
 | `model_olustur()` | Boş bir sıralı (Sequential) model başlatır | `model_olustur()` |
 | `katman_ekle(katman)` | Modele katman ekler — bkz. [Katmanlar](#katmanlar) | `katman_ekle(yogun(2, 8, "relu"))` |
 | `derle(optimizer [, kayip] [, anahtarlar])` | Optimizer ve kayıp fonksiyonunu seçer | `derle(adam(0.01), ikili_capraz_entropi())` |
-| `veri_yukle("kaynak" [, anahtarlar])` | CSV ya da yerleşik veri setini yükler | `veri_yukle("veri.csv", bolme=0.2)` |
+| `veri_yukle("kaynak" [, anahtarlar])` | CSV ya da yerleşik veri setini yükler (göreli yollar çalışma dizinine göredir; `NaN`/`inf` hücreler reddedilir) | `veri_yukle("veri.csv", bolme=0.2)` |
 | `egit(epoch, batch [, anahtarlar])` | Modeli eğitir | `egit(200, 4, sabir=15)` |
 | `tahmin([[...], ...])` | Her satırı bir örnek olarak tahmin eder (`tahmin_et` de olur) | `tahmin([[0.0, 1.0], [1.0, 1.0]])` |
 | `degerlendir()` | Doğrulama (yoksa eğitim) kümesinde MSE kaybını döndürür | `k = degerlendir()` |
@@ -187,6 +187,8 @@ Bilinmeyen bir ad yazıldığında yorumlayıcı en yakın adı önerir:
 | `kaydet("dosya.json")` / `yukle("dosya.json")` | Modeli JSON olarak kaydeder / yükler | `kaydet("xor_model.json")` |
 | `ikili_kaydet("dosya.bin")` / `ikili_yukle("dosya.bin")` | Bincode ikili checkpoint (`modeli_ikili_kaydet/yukle` de olur) | `ikili_kaydet("model.bin")` |
 | `onnx_disa_aktar("dosya.onnx.json")` | ONNX uyumlu JSON tanımı yazar (tüm katmanlar, ağırlıklarıyla) | `onnx_disa_aktar("model.onnx.json")` |
+| `onnx_ice_aktar("dosya.onnx.json")` | `onnx_disa_aktar` çıktısından modeli geri yükler; tahmin/eğitim öncesi `derle(...)` gerekir | `onnx_ice_aktar("model.onnx.json")` |
+| `tohum(sayi)` | Ağırlık başlatma, karıştırma ve dropout'u sabitler; aynı betik her çalıştırmada aynı sonucu verir | `tohum(42)` |
 | `cihaz_bilgisi()` | Kullanılabilir hesaplama cihazlarını listeler (`cihazlar()` de olur) | `cihaz_bilgisi()` |
 | `model_zoo()` | Model Zoo listesini gösterir | `model_zoo()` |
 | `model_indir("id" [, "hedef"])` | Model Zoo'dan model betiğini indirir | `model_indir("xor")` |

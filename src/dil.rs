@@ -402,17 +402,27 @@ impl TurkDil {
                     self.onnx_disa_aktar_komutu(dosya.as_str())
                 }
             }
-            crate::dsl_parser::DslKomut::CihazBilgisi => {
-                let metin = cihaz_listesi_metin();
-                println!("{metin}");
-                Ok(Value::Text(metin))
+            crate::dsl_parser::DslKomut::Tohum { icerik } => {
+                let tohum = icerik.trim().parse::<u64>().map_err(|_| {
+                    TurkError::ValueError(format!(
+                        "tohum: negatif olmayan bir tam sayı bekleniyordu, gelen '{}'",
+                        icerik.trim()
+                    ))
+                })?;
+                if !kontrol_modu {
+                    crate::rastgele::tohum_ayarla(Some(tohum));
+                    info!("Rastgele tohum ayarlandı: {tohum}");
+                }
+                Ok(Value::None)
             }
+            crate::dsl_parser::DslKomut::OnnxIceAktar { icerik } => {
+                self.onnx_ice_aktar_komutu(icerik.as_str(), kontrol_modu)
+            }
+            crate::dsl_parser::DslKomut::CihazBilgisi => Ok(Value::Text(cihaz_listesi_metin())),
             crate::dsl_parser::DslKomut::ModelZoo => {
                 #[cfg(not(target_arch = "wasm32"))]
                 {
-                    let metin = zoo_listesi_metin();
-                    println!("{metin}");
-                    Ok(Value::Text(metin))
+                    Ok(Value::Text(zoo_listesi_metin()))
                 }
                 #[cfg(target_arch = "wasm32")]
                 {
@@ -1000,9 +1010,8 @@ impl TurkDil {
             .as_ref()
             .ok_or_else(|| TurkError::RuntimeError("Önce model oluşturmalısınız".into()))?;
 
-        let bilgi = model.summary();
-        println!("{bilgi}");
-        Ok(Value::Text(bilgi))
+        // Yazdırma çağırana bırakılır (CLI, REPL, WASM); burada basmak çift çıktı verirdi.
+        Ok(Value::Text(model.summary()))
     }
 
     /// Eğitim komutunu işler.
@@ -1119,6 +1128,12 @@ impl TurkDil {
             None => None,
         };
 
+        // Doğrulama yoksa geçici en iyi model hiç geri yüklenmez; her iyileşmede
+        // tüm modeli diske yazmak boşa I/O olur (büyük modellerde eğitimi yavaşlatır).
+        #[cfg(not(target_arch = "wasm32"))]
+        let checkpoint =
+            (!checkpoint_gecici || validation_data.is_some()).then_some(checkpoint_yolu.as_str());
+
         let mut early_stopping = p.sabir.map(|patience| {
             EarlyStopping::new(patience, dtype::from_f64(p.min_delta.unwrap_or(0.0)))
         });
@@ -1165,7 +1180,7 @@ impl TurkDil {
                     p.epochs,
                     validation_data,
                     early_stopping.as_mut(),
-                    Some(&checkpoint_yolu),
+                    checkpoint,
                     epoch_cb,
                 )
             }
@@ -1422,6 +1437,38 @@ impl TurkDil {
             crate::onnx::export_onnx(model, dosya)?;
             let mesaj = format!("ONNX dışa aktarıldı: {dosya}");
             Ok(Value::Text(mesaj))
+        }
+    }
+
+    /// `onnx_ice_aktar("model.onnx.json")`: ONNX JSON dosyasından model yükler.
+    fn onnx_ice_aktar_komutu(&mut self, icerik: &str, kontrol_modu: bool) -> Result<Value> {
+        let dosya = dosya_yolu_icerikten(icerik)?;
+        #[cfg(target_arch = "wasm32")]
+        {
+            let _ = (dosya, kontrol_modu);
+            return Err(TurkError::RuntimeError(
+                "ONNX içe aktarma WASM ortamında desteklenmiyor.".into(),
+            ));
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            if kontrol_modu && !std::path::Path::new(&dosya).exists() {
+                warn!("⚠ '{dosya}' bulunamadı — model boyut kontrolleri atlanacak");
+                self.model = None;
+                self.harici_model_bekleniyor = true;
+                return Ok(Value::None);
+            }
+            let model = crate::onnx::import_onnx(&dosya)?;
+            let katman = model.layers.len();
+            self.model = Some(model);
+            self.harici_model_bekleniyor = false;
+            if kontrol_modu {
+                return Ok(Value::None);
+            }
+            Ok(Value::Text(format!(
+                "ONNX'ten yüklendi: {dosya} ({katman} katman). \
+                 Tahmin ya da eğitim için önce derle(...) çağırın."
+            )))
         }
     }
 
@@ -2603,6 +2650,63 @@ mod tests {
         k.kontrol_et(&format!("yukle(\"{yol}\")")).unwrap();
         k.kontrol_et("tahmin([[0.0, 1.0]])").unwrap();
         assert!(k.kontrol_et("tahmin([[0.0, 1.0, 2.0]])").is_err());
+    }
+
+    #[test]
+    fn tohum_ayni_sonucu_verir() {
+        let _kilit = crate::rastgele::TEST_KILIDI
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let calistir = || {
+            let mut dil = TurkDil::new();
+            for k in [
+                "tohum(5)",
+                "model_olustur()",
+                "katman_ekle(yogun(2, 4, \"relu\"))",
+                "katman_ekle(dropout(0.2))",
+                "katman_ekle(yogun(4, 1, \"sigmoid\"))",
+                "derle(adam(0.05), ikili_capraz_entropi())",
+                "veri_yukle(\"xor\")",
+                "egit(5, 2)",
+            ] {
+                dil.calistir(k).unwrap();
+            }
+            match dil.calistir("tahmin([[0.0, 1.0]])").unwrap() {
+                Value::Text(t) => t,
+                diger => panic!("metin bekleniyordu: {diger:?}"),
+            }
+        };
+        let a = calistir();
+        let b = calistir();
+        crate::rastgele::tohum_ayarla(None);
+        assert_eq!(a, b);
+        assert!(TurkDil::new().calistir("tohum(-1)").is_err());
+    }
+
+    #[test]
+    fn onnx_ice_aktar_komutu_modeli_geri_yukler() {
+        let dizin = tempfile::tempdir().unwrap();
+        let yol = dizin.path().join("m.onnx.json");
+        let yol = yol.to_string_lossy();
+        let mut dil = TurkDil::new();
+        for k in [
+            "model_olustur()",
+            "katman_ekle(yogun(2, 3, \"tanh\"))",
+            "katman_ekle(yogun(3, 1, \"sigmoid\"))",
+            "derle(adam)",
+        ] {
+            dil.calistir(k).unwrap();
+        }
+        let once = dil.calistir("tahmin([[0.5, -0.5]])").unwrap();
+        dil.calistir(&format!("onnx_disa_aktar(\"{yol}\")"))
+            .unwrap();
+
+        let mut yeni = TurkDil::new();
+        yeni.calistir(&format!("onnx_ice_aktar(\"{yol}\")"))
+            .unwrap();
+        yeni.calistir("derle(adam)").unwrap();
+        let sonra = yeni.calistir("tahmin([[0.5, -0.5]])").unwrap();
+        assert_eq!(format!("{once:?}"), format!("{sonra:?}"));
     }
 
     #[test]

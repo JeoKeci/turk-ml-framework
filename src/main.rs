@@ -41,44 +41,46 @@ const BANNER: &str = r#"
 
 const KULLANIM: &str = r#"
   Kullanım:
-    turk run   <dosya.turk>    — .turk dosyasını çalıştır
-    turk check <dosya.turk>    — katman/veri uyumunu eğitimsiz doğrula
-    turk export <model.json> [cikti.onnx.json] — ONNX JSON dışa aktar
-    turk cihaz                  — kullanılabilir hesaplama cihazlarını listele
-    turk zoo list               — Model Zoo listesi
-    turk zoo bilgi <id>         — model detayı
-    turk zoo indir <id> [hedef] — model dosyalarını indir/kopyala
-    turk zoo calistir <id>      — Model Zoo betiğini çalıştır
-    turk veri mnist [csv] [n]   — MNIST'i indirip CSV'ye çevir (varsayılan 10000 örnek)
-    turk repl                  — etkileşimli REPL modu başlat
-    turk -y  | --yardim       — bu yardım ekranını göster
-    turk -V  | --surum        — sürümü yazdır
+    turk run    <dosya.turk>              — .turk dosyasını çalıştır
+    turk check  <dosya.turk>              — katman/veri uyumunu eğitimsiz doğrula
+    turk export <model.json> [cikti]      — ONNX JSON dışa aktar
+    turk cihaz                            — hesaplama cihazlarını listele
+    turk zoo list                         — Model Zoo listesi
+    turk zoo bilgi <id>                   — model detayı
+    turk zoo indir <id> [hedef]           — model dosyalarını indir/kopyala
+    turk zoo calistir <id>                — Model Zoo betiğini çalıştır
+    turk veri mnist [csv] [n]             — MNIST'i CSV'ye çevir (varsayılan 10000)
+    turk repl                             — etkileşimli REPL modu
+    turk -y | --yardim                    — bu yardım ekranı
+    turk -V | --surum                     — sürümü yazdır
 
   Örnekler:
-    cargo run -- run examples/proje.turk
-    cargo run -- check examples/proje.turk
-    cargo run -- repl
-    cargo run -- run egitimler/mnist.turk
+    turk run examples/xor.turk
+    turk check examples/proje.turk
+    turk veri mnist mnist_train.csv && turk run examples/turk_mnist.turk
+    turk repl
 
   Desteklenen Komutlar (.turk içinde):
     model_olustur()
     katman_ekle(yogun(girdi, cikti, "aktivasyon"))
     katman_ekle(gommeli(kelime=1000, boyut=32))
     katman_ekle(evrisim1d(giris=1, cikis=8, cekirdek=3))
-    katman_ekle(dropout(oran))
-    katman_ekle(batch_norm(ozellik_sayisi))
+    katman_ekle(dropout(oran))  |  katman_ekle(batch_norm(ozellik_sayisi))
     derle(adam)  |  derle(sgd)  |  derle(adamw, cihaz=paralel)
+    tohum(42)                              — sonuçları tekrarlanabilir yap
+    veri_yukle("veri.csv", bolme=0.2)  |  veri_yukle("xor")
+    metin_veri_yukle("yorumlar.csv", metin="metin", etiket="etiket")
     egit(epoch, batch_boyutu)
-    kaydet("model.json")
-    yukle("model.json")
-    modeli_ikili_kaydet("model.bin")
-    modeli_ikili_yukle("model.bin")
-    onnx_disa_aktar("model.onnx.json")
-    model_bilgisi()
-    cihaz_bilgisi()
-    model_zoo()
-    model_indir("xor")
-    model_calistir("xor")
+    degerlendir()  |  dogruluk()
+    tahmin([[0.0, 1.0]])  |  tahmin_metin("çok güzel")
+    kaydet("model.json")  |  yukle("model.json")
+    modeli_ikili_kaydet("model.bin")  |  modeli_ikili_yukle("model.bin")
+    onnx_disa_aktar("model.onnx.json")  |  onnx_ice_aktar("model.onnx.json")
+    sozluk_kaydet("sozluk.json")  |  sozluk_yukle("sozluk.json")
+    model_bilgisi()  |  cihaz_bilgisi()
+    model_zoo()  |  model_indir("xor")  |  model_calistir("xor")
+
+  Ayrıntılı başvuru: docs/dil_referansi.md
 "#;
 
 // ─── Ana Giriş ─────────────────────────────────────────────────────────────
@@ -89,10 +91,16 @@ fn main() {
         .init();
 
     if let Err(e) = run() {
-        eprintln!("\n  \x1b[31m✗ Hata:\x1b[0m {e}\n");
+        // Betik hataları kaynak satırıyla birlikte zaten gösterildi; ikinci kez basma
+        if !HATA_GOSTERILDI.load(std::sync::atomic::Ordering::Relaxed) {
+            eprintln!("\n  \x1b[31m✗ Hata:\x1b[0m {e}\n");
+        }
         process::exit(1);
     }
 }
+
+/// `betik_hatasini_goster` çalıştıysa true olur.
+static HATA_GOSTERILDI: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 fn run() -> Result<()> {
     let args: Vec<String> = env::args().collect();
@@ -101,7 +109,6 @@ fn run() -> Result<()> {
         // ── turk run <dosya> ───────────────────────────────────────────────
         Some("run") | Some("calistir") => {
             let dosya = args.get(2).ok_or_else(|| {
-                eprintln!("{KULLANIM}");
                 TurkError::SyntaxError(
                     "Dosya yolu belirtilmedi. Örnek: turk run examples/proje.turk".into(),
                 )
@@ -112,7 +119,6 @@ fn run() -> Result<()> {
         // ── turk check <dosya> ─────────────────────────────────────────────
         Some("check") | Some("denetle") => {
             let dosya = args.get(2).ok_or_else(|| {
-                eprintln!("{KULLANIM}");
                 TurkError::SyntaxError(
                     "Dosya yolu belirtilmedi. Örnek: turk check examples/proje.turk".into(),
                 )
@@ -123,7 +129,6 @@ fn run() -> Result<()> {
         // ── turk export <model.json> [out.onnx.json] ───────────────────────
         Some("export") => {
             let json = args.get(2).ok_or_else(|| {
-                eprintln!("{KULLANIM}");
                 TurkError::SyntaxError(
                     "Model JSON yolu belirtilmedi. Örnek: turk export model.json".into(),
                 )
@@ -211,7 +216,7 @@ fn run() -> Result<()> {
         Some("repl") => {
             println!("{BANNER}");
             println!("  Sürüm: {VERSIYON}  |  Etkileşimli Mod");
-            println!("  Çıkmak için: çıkış  ya da  exit\n");
+            println!("  Yardım: yardim   Çıkmak için: cikis  ya da  exit\n");
             etkisesimli_mod()
         }
 
@@ -234,12 +239,12 @@ fn run() -> Result<()> {
 
         // ── bilinmeyen / argümansız ────────────────────────────────────────
         _ => {
-            println!("{BANNER}");
-            eprintln!("{KULLANIM}");
             if args.len() <= 1 {
+                println!("{BANNER}");
+                println!("{KULLANIM}");
                 // Argüman yoksa REPL'i aç
                 println!("  (Argüman verilmedi — etkileşimli mod başlatılıyor)");
-                println!("  Çıkmak için: çıkış  ya da  exit\n");
+                println!("  Yardım: yardim   Çıkmak için: cikis  ya da  exit\n");
                 etkisesimli_mod()
             } else {
                 Err(TurkError::SyntaxError(format!(
@@ -252,6 +257,31 @@ fn run() -> Result<()> {
 }
 
 // ─── Dosya Çalıştırıcı ─────────────────────────────────────────────────────
+/// Komut sonucunu yazdırır. Çok satırlı metinler (model özeti, tahminler)
+/// ilk satır "→" ile, sonrakiler aynı girintiyle hizalı basılır; kutu
+/// biçimli çıktılar okun önünde değil kendi satırlarında başlar.
+fn deger_yazdir(deger: &Value) {
+    let metin = match deger {
+        Value::None => return,
+        Value::Number(n) => n.to_string(),
+        Value::Text(t) => t.clone(),
+        diger => format!("{diger:?}"),
+    };
+    let mut satirlar = metin.lines();
+    if metin.starts_with('╔') {
+        for satir in satirlar {
+            println!("  {satir}");
+        }
+        return;
+    }
+    if let Some(ilk) = satirlar.next() {
+        println!("  \x1b[32m→\x1b[0m {ilk}");
+    }
+    for satir in satirlar {
+        println!("    {satir}");
+    }
+}
+
 fn dosyayi_calistir(dosya_yolu: &str) -> Result<()> {
     let yol = Path::new(dosya_yolu);
 
@@ -272,12 +302,7 @@ fn dosyayi_calistir(dosya_yolu: &str) -> Result<()> {
     let mut dil = TurkDil::new();
     let sonuc = betik::calistir(&mut dil, &icerik, false, &mut |olay| match olay {
         BetikOlay::KomutBasliyor { satir, kaynak } => info!("[{satir:>3}] {kaynak}"),
-        BetikOlay::KomutSonucu { deger, .. } => match deger {
-            Value::Number(n) => println!("  \x1b[32m→\x1b[0m {n}"),
-            Value::Text(t) => println!("  \x1b[32m→\x1b[0m {t}"),
-            Value::None => {}
-            other => println!("  \x1b[32m→\x1b[0m {other:?}"),
-        },
+        BetikOlay::KomutSonucu { deger, .. } => deger_yazdir(deger),
         BetikOlay::Yazdir(metin) => println!("  {metin}"),
     });
 
@@ -317,7 +342,8 @@ fn betik_hatasini_goster(kaynak: &str, e: &TurkError) {
             }
         }
     }
-    eprintln!("  \x1b[31m✗\x1b[0m {e}");
+    eprintln!("  \x1b[31m✗\x1b[0m {e}\n");
+    HATA_GOSTERILDI.store(true, std::sync::atomic::Ordering::Relaxed);
 }
 
 // ─── Statik Analiz (check) ─────────────────────────────────────────────────
@@ -416,7 +442,17 @@ fn etkisesimli_mod() -> Result<()> {
         {
             continue;
         }
-        if matches!(komut, "çıkış" | "exit" | "quit" | "q") {
+        if bekleyen.is_empty() && matches!(komut, "yardim" | "yardım" | "help" | "?") {
+            println!("{KULLANIM}");
+            println!("  REPL: çıkmak için `cikis` (ya da `çıkış`, `exit`).\n");
+            continue;
+        }
+        if bekleyen.is_empty()
+            && matches!(
+                komut,
+                "çıkış" | "cikis" | "çık" | "cik" | "exit" | "quit" | "q"
+            )
+        {
             println!("\n  \x1b[35m◈\x1b[0m TÜRK kapanıyor. Görüşürüz!\n");
             break;
         }
@@ -451,12 +487,7 @@ fn etkisesimli_mod() -> Result<()> {
                 &kaynak,
                 false,
                 &mut |olay| match olay {
-                    BetikOlay::KomutSonucu { deger, .. } => match deger {
-                        Value::None => {}
-                        Value::Number(n) => println!("  \x1b[32m→\x1b[0m {n}"),
-                        Value::Text(t) => println!("  \x1b[32m→\x1b[0m {t}"),
-                        diger => println!("  \x1b[32m→\x1b[0m {diger:?}"),
-                    },
+                    BetikOlay::KomutSonucu { deger, .. } => deger_yazdir(deger),
                     BetikOlay::Yazdir(metin) => println!("  {metin}"),
                     BetikOlay::KomutBasliyor { .. } => {}
                 },

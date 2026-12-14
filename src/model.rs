@@ -8,13 +8,13 @@ use crate::layer::{BatchNormalization, Dense, Dropout, Layer};
 use crate::loss::{Loss, MSE};
 use crate::metrics::Metric;
 use crate::optimizer::{Adam, AdamW, Optimizer, RMSProp, SGD};
+use crate::rastgele::uretec;
 use crate::utils::stack_selected_rows;
 use crate::utils::tensor_ops;
 use crate::utils::validate_tensor_shapes;
 use log::{debug, info, warn};
 use ndarray::{Array2, ArrayView2};
 use rand::seq::SliceRandom;
-use rand::thread_rng;
 use serde::{Deserialize, Serialize};
 use std::fmt;
 use std::fs;
@@ -630,13 +630,14 @@ impl Sequential {
     }
 
     /// Model mimarisi özetini metin olarak döndürür.
+    ///
+    /// Kutu genişliği en uzun satıra göre ayarlanır; böylece uzun katman
+    /// adları ya da büyük parametre sayıları çerçeveyi bozmaz.
     pub fn summary(&self) -> String {
-        let mut out = String::from("╔══════════════════════════════════════════════════╗\n");
-        out.push_str("║              TÜRK Model Özeti                    ║\n");
-        out.push_str("╠══════════════════════════════════════════════════╣\n");
-
+        // None: ara çizgi
+        let mut satirlar: Vec<Option<String>> = Vec::new();
         if self.layers.is_empty() {
-            out.push_str("║  (Henüz katman eklenmemiş)                       ║\n");
+            satirlar.push(Some("(Henüz katman eklenmemiş)".into()));
         } else {
             let mut toplam_param = 0usize;
             let mut egitilebilir = 0usize;
@@ -646,40 +647,74 @@ impl Sequential {
                 if katman.is_trainable() {
                     egitilebilir += param;
                 }
-                out.push_str(&format!(
-                    "║  {:>2}. {:<20} girdi={:<4} cikti={:<4} param={:<6} ║\n",
+                satirlar.push(Some(format!(
+                    "{:>2}. {:<18} girdi={:<5} cikti={:<5} param={}",
                     i + 1,
                     katman.layer_type(),
                     katman.input_size(),
                     katman.output_size(),
                     param,
-                ));
+                )));
             }
             if let (Some(ilk), Some(son)) = (self.layers.first(), self.layers.last()) {
-                out.push_str("╠══════════════════════════════════════════════════╣\n");
-                out.push_str(&format!("║  Giriş boyutu  : {:<32} ║\n", ilk.input_size()));
-                out.push_str(&format!("║  Çıkış boyutu  : {:<32} ║\n", son.output_size()));
-                out.push_str(&format!("║  Toplam param  : {:<32} ║\n", toplam_param));
-                out.push_str(&format!("║  Eğitilebilir  : {:<32} ║\n", egitilebilir));
+                satirlar.push(None);
+                satirlar.push(Some(format!("Giriş boyutu  : {}", ilk.input_size())));
+                satirlar.push(Some(format!("Çıkış boyutu  : {}", son.output_size())));
+                satirlar.push(Some(format!("Toplam param  : {toplam_param}")));
+                satirlar.push(Some(format!("Eğitilebilir  : {egitilebilir}")));
             }
         }
-
-        out.push_str("╠══════════════════════════════════════════════════╣\n");
-        out.push_str(&format!(
-            "║  Derlenmiş     : {:<32} ║\n",
+        satirlar.push(None);
+        satirlar.push(Some(format!(
+            "Derlenmiş     : {}",
             if self.compiled { "evet" } else { "hayır" }
-        ));
-        out.push_str(&format!(
-            "║  Optimizer     : {:<32} ║\n",
+        )));
+        satirlar.push(Some(format!(
+            "Optimizer     : {}",
             self.optimizer
                 .as_ref()
                 .map(|o| o.optimizer_type())
                 .unwrap_or("-")
+        )));
+        satirlar.push(Some(format!("Kayıp         : {}", self.loss_name())));
+        satirlar.push(Some(format!("Cihaz         : {}", self.cihaz.ad())));
+
+        let baslik = "TÜRK Model Özeti";
+        let ic = satirlar
+            .iter()
+            .flatten()
+            .map(|s| s.chars().count())
+            .max()
+            .unwrap_or(0)
+            .max(46);
+        let genislik = ic + 4; // iki yanda ikişer boşluk
+        let cizgi = "═".repeat(genislik);
+        let mut out = format!("╔{cizgi}╗\n");
+        let bas_bosluk = (genislik - baslik.chars().count()) / 2;
+        out.push_str(&format!(
+            "║{}{baslik}{}║\n",
+            " ".repeat(bas_bosluk),
+            " ".repeat(genislik - bas_bosluk - baslik.chars().count())
         ));
-        out.push_str(&format!("║  Kayıp         : {:<32} ║\n", self.loss_name()));
-        out.push_str(&format!("║  Cihaz         : {:<32} ║\n", self.cihaz.ad()));
-        out.push_str("╚══════════════════════════════════════════════════╝\n");
+        out.push_str(&format!("╠{cizgi}╣\n"));
+        for satir in &satirlar {
+            match satir {
+                Some(m) => out.push_str(&format!(
+                    "║  {m}{}  ║\n",
+                    " ".repeat(ic - m.chars().count())
+                )),
+                None => out.push_str(&format!("╠{cizgi}╣\n")),
+            }
+        }
+        out.push_str(&format!("╚{cizgi}╝\n"));
         out
+    }
+
+    #[cfg(test)]
+    fn ozet_hizali_mi(ozet: &str) -> bool {
+        let mut genislikler = ozet.lines().map(|l| l.chars().count());
+        let ilk = genislikler.next().unwrap_or(0);
+        genislikler.all(|g| g == ilk)
     }
 
     fn loss_fn(&self) -> Result<&dyn Loss> {
@@ -1052,7 +1087,7 @@ impl Sequential {
         // Mini batch'ler oluştur
         let n_samples = x_train.nrows();
         let mut indices: Vec<usize> = (0..n_samples).collect();
-        indices.shuffle(&mut thread_rng());
+        indices.shuffle(&mut uretec());
 
         let batch_count = n_samples.div_ceil(batch_size);
 
@@ -2166,6 +2201,27 @@ mod tests {
             }
         }
         assert!(en_iyi < 0.15, "kayıp yeterince düşmeli: {en_iyi}");
+    }
+
+    #[test]
+    fn model_ozeti_hizali() {
+        let mut m = Sequential::new();
+        let yogun = |i, o| {
+            Dense::new(
+                i,
+                o,
+                Activation::Relu,
+                Box::new(GlorotUniform::new()),
+                Box::new(Zeros::new()),
+                true,
+            )
+            .unwrap()
+        };
+        m.add(yogun(784, 1280));
+        m.add(yogun(1280, 10));
+        let ozet = m.summary();
+        assert!(Sequential::ozet_hizali_mi(&ozet), "{ozet}");
+        assert!(Sequential::ozet_hizali_mi(&Sequential::new().summary()));
     }
 
     #[test]

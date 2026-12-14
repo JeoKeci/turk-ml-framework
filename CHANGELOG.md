@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `tohum(42)` — ağırlık başlatma, veri karıştırma ve dropout'u tekrarlanabilir yapar
+  (`turk::rastgele::tohum_ayarla`); `examples/xor.turk` artık her çalıştırmada aynı sonucu verir
+- `onnx_ice_aktar("model.onnx.json")` — ONNX JSON dosyasından modeli DSL içinde geri yükler
+- REPL'de `yardim` ve ASCII `cikis` komutları
 - **ONNX JSON dışa aktarma bütün katmanları kapsar** — Embedding, SimpleRNN/LSTM/GRU, öz-dikkat
   ve Conv1D artık hata vermez; Conv2D/BatchNorm dahil tüm katmanların ağırlıkları taşınır, içe
   aktarılan model aynı tahminleri verir (`Yogun` dışındakiler `TurkCustom` düğümüdür)
@@ -33,6 +37,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- CSV'deki `NaN` / `inf` hücreleri satır ve sütun bilgisiyle reddedilir; kayıp fonksiyonları
+  NaN tahmini artık epsilon'a kırpıp gizlemez, böylece ıraksama koruması devreye girer
+  (önceden ağırlıklar sessizce NaN oluyor, kaydedilen model geri yüklenemiyordu)
+- CSV hata mesajları satır/sütun numarası verir; kısa doğrulama satırı panik yerine hata döner
+- Boş MNIST IDX dosyası reddedilir; f32 derlemesinde temsil edilemeyen öğrenme oranı ve sonlu
+  olmayan doğrulama kaybı eğitimi durdurur
+- Doğrulama verisi olmadan `egit`, her iyileşmede modeli geçici dizine yazmaz (hiç geri
+  yüklenmiyordu; büyük modellerde boşa disk yazımıydı)
+- `model_bilgisi()`, `cihaz_bilgisi()`, `model_zoo()` çıktısı bir kez basılır; model özeti
+  kutusu uzun katman adlarında hizalı kalır; çok satırlı sonuçlar girintili yazılır
+- `turk run/check` hataları bir kez gösterilir; yardım ekranı güncel komutları listeler,
+  eksik/bilinmeyen argümanda tüm yardım dökülmez
+- Göreli CSV yolu bulunamadığında hata, çalışma dizinini ipucu olarak gösterir
 - BatchNorm hareketli ortalama/varyansı `kaydet` / `yukle` ve ONNX ile kaydedilir; önceden
   yüklenen modelin tahminleri değişiyordu
 - BatchNorm, tek örnekli eğitim batch'inde (veri sayısı batch'e bölünmeyince son batch) önceki

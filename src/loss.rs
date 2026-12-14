@@ -91,7 +91,7 @@ impl Loss for CrossEntropy {
         };
 
         // Epsilon ile clipping
-        let predictions = predictions.mapv(|p| p.max(self.epsilon).min(1.0 - self.epsilon));
+        let predictions = predictions.mapv(|p| p.clamp(self.epsilon, 1.0 - self.epsilon));
 
         // Cross entropy hesapla: -sum(y_true * log(y_pred))
         let mut loss = 0.0;
@@ -357,7 +357,7 @@ pub struct CategoricalCrossEntropy;
 impl Loss for CategoricalCrossEntropy {
     fn loss(&self, y_true: &ArrayView2<Float>, y_pred: &ArrayView2<Float>) -> Result<Float> {
         let epsilon = 1e-7;
-        let y_pred = y_pred.mapv(|v| v.max(epsilon).min(1.0 - epsilon));
+        let y_pred = y_pred.mapv(|v| v.clamp(epsilon, 1.0 - epsilon));
         Ok(-(y_true * y_pred.mapv(|v| v.ln())).sum() / y_true.len() as Float)
     }
 
@@ -367,7 +367,7 @@ impl Loss for CategoricalCrossEntropy {
         y_pred: &ArrayView2<Float>,
     ) -> Result<Array2<Float>> {
         let epsilon = 1e-7;
-        let y_pred = y_pred.mapv(|v| v.max(epsilon).min(1.0 - epsilon));
+        let y_pred = y_pred.mapv(|v| v.clamp(epsilon, 1.0 - epsilon));
         Ok((y_pred - y_true) / y_true.len() as Float)
     }
 
@@ -387,7 +387,7 @@ pub struct BinaryCrossentropy;
 impl Loss for BinaryCrossentropy {
     fn loss(&self, y_true: &ArrayView2<Float>, y_pred: &ArrayView2<Float>) -> Result<Float> {
         let epsilon = 1e-7;
-        let y_pred = y_pred.mapv(|v| v.max(epsilon).min(1.0 - epsilon));
+        let y_pred = y_pred.mapv(|v| v.clamp(epsilon, 1.0 - epsilon));
         Ok(
             -(y_true * y_pred.mapv(|v| v.ln()) + (1.0 - y_true) * y_pred.mapv(|v| (1.0 - v).ln()))
                 .mean()
@@ -401,8 +401,8 @@ impl Loss for BinaryCrossentropy {
         y_pred: &ArrayView2<Float>,
     ) -> Result<Array2<Float>> {
         let epsilon = 1e-7;
-        let y_pred = y_pred.mapv(|v| v.max(epsilon).min(1.0 - epsilon));
-        let y_pred_clone = y_pred.mapv(|v| v.max(epsilon).min(1.0 - epsilon));
+        let y_pred = y_pred.mapv(|v| v.clamp(epsilon, 1.0 - epsilon));
+        let y_pred_clone = y_pred.mapv(|v| v.clamp(epsilon, 1.0 - epsilon));
         Ok((y_pred_clone.clone() - y_true)
             / (y_pred_clone.clone() * (1.0 - y_pred_clone))
             / y_true.len() as Float)
@@ -437,7 +437,7 @@ pub struct SparseCategoricalCrossentropy;
 impl Loss for SparseCategoricalCrossentropy {
     fn loss(&self, y_true: &ArrayView2<Float>, y_pred: &ArrayView2<Float>) -> Result<Float> {
         let epsilon = 1e-7;
-        let y_pred = y_pred.mapv(|v| v.max(epsilon).min(1.0 - epsilon));
+        let y_pred = y_pred.mapv(|v| v.clamp(epsilon, 1.0 - epsilon));
         let mut loss = 0.0;
         for i in 0..y_true.nrows() {
             let class = seyrek_sinif(y_true[[i, 0]], y_pred.ncols())?;
@@ -452,7 +452,7 @@ impl Loss for SparseCategoricalCrossentropy {
         y_pred: &ArrayView2<Float>,
     ) -> Result<Array2<Float>> {
         let epsilon = 1e-7;
-        let y_pred = y_pred.mapv(|v| v.max(epsilon).min(1.0 - epsilon));
+        let y_pred = y_pred.mapv(|v| v.clamp(epsilon, 1.0 - epsilon));
         let mut grad = Array2::zeros(y_pred.raw_dim());
         for i in 0..y_true.nrows() {
             let class = seyrek_sinif(y_true[[i, 0]], y_pred.ncols())?;
@@ -498,6 +498,15 @@ pub fn create_loss(loss: &str) -> Result<Box<dyn Loss>> {
 mod tests {
     use super::*;
     use ndarray::Array;
+
+    #[test]
+    fn nan_tahmin_kaybi_gizlemez() {
+        // Kırpma NaN'ı epsilon'a çevirmemeli; aksi halde ıraksama koruması kaçırır.
+        let y = Array::from_shape_vec((1, 1), vec![1.0]).unwrap();
+        let p = Array::from_shape_vec((1, 1), vec![Float::NAN]).unwrap();
+        let k = BinaryCrossentropy.loss(&y.view(), &p.view()).unwrap();
+        assert!(k.is_nan());
+    }
 
     #[test]
     fn test_mse_loss() {

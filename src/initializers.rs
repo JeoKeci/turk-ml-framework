@@ -1,7 +1,7 @@
 use crate::error::{Result, TurkError};
+use crate::rastgele::uretec;
 use ndarray::Array2;
 use rand::distributions::Distribution;
-use rand::thread_rng;
 use rand_distr::{Normal, Uniform};
 use serde::{Deserialize, Serialize};
 use std::fmt;
@@ -38,7 +38,7 @@ impl Initializer for Xavier {
             TurkError::InvalidValue(format!("Normal dağılım oluşturulurken hata: {}", e))
         })?;
 
-        let mut rng = thread_rng();
+        let mut rng = uretec();
         let values: Vec<Float> = (0..shape.0 * shape.1)
             .map(|_| normal.sample(&mut rng))
             .collect();
@@ -70,7 +70,7 @@ impl Initializer for GlorotUniform {
         let fan_out = shape.1 as Float;
         let limit = (6.0 / (fan_in + fan_out)).sqrt();
 
-        let mut rng = thread_rng();
+        let mut rng = uretec();
         let dist = Uniform::new(-limit, limit);
 
         let values: Vec<Float> = (0..shape.0 * shape.1)
@@ -111,7 +111,7 @@ impl Initializer for GlorotNormal {
             TurkError::InvalidValue(format!("Normal dağılım oluşturulurken hata: {}", e))
         })?;
 
-        let mut rng = thread_rng();
+        let mut rng = uretec();
         let values: Vec<Float> = (0..shape.0 * shape.1)
             .map(|_| normal.sample(&mut rng))
             .collect();
@@ -157,7 +157,7 @@ impl Initializer for HeNormal {
             TurkError::InvalidValue(format!("Normal dağılım oluşturulurken hata: {}", e))
         })?;
 
-        let mut rng = thread_rng();
+        let mut rng = uretec();
         let values: Vec<Float> = (0..shape.0 * shape.1)
             .map(|_| normal.sample(&mut rng))
             .collect();
@@ -188,7 +188,7 @@ impl Initializer for HeUniform {
         let fan_in = shape.0 as Float;
         let limit = (6.0 / fan_in).sqrt();
 
-        let mut rng = thread_rng();
+        let mut rng = uretec();
         let dist = Uniform::new(-limit, limit);
 
         let values: Vec<Float> = (0..shape.0 * shape.1)
@@ -281,7 +281,7 @@ impl Initializer for RandomNormal {
             TurkError::InvalidValue(format!("Normal dağılım oluşturulurken hata: {}", e))
         })?;
 
-        let mut rng = thread_rng();
+        let mut rng = uretec();
         let values: Vec<Float> = (0..shape.0 * shape.1)
             .map(|_| normal.sample(&mut rng))
             .collect();

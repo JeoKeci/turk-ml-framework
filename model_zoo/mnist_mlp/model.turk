@@ -9,6 +9,7 @@ katman_ekle(yogun(128, 10, sigmoid))
 derle(adam, loss=mse, ogrenme_orani=0.001)
 model_bilgisi()
 
-# veri_yukle GUI/CLI tarafindan enjekte edilir
+# GUI/CLI kendi CSV yolunu verirse bu satir atlanir
+veri_yukle("mnist_train.csv", bolme=0.1)
 egit(10, 64, sabir=3)
 kaydet("mnist_mlp_model.json")

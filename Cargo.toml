@@ -1,6 +1,6 @@
 [package]
 name = "turk"
-version = "0.3.0"
+version = "0.4.0"
 edition = "2021"
 authors = ["SphereXLabs <turkdilmodeli@gmail.com>"]
 description = "Türkçe DSL ve sinir ağı kütüphanesi — Sequential MLP, Embedding/Conv1D, WASM playground ve ALPER asistanı"
@@ -38,7 +38,8 @@ required-features = ["turk_sistem"]
 
 # Özellikleri (Features) yeniden düzenleyelim
 [features]
-default = ["csv"]
+# parallel: Rayon ile cihaz=paralel (yalnızca native; WASM --no-default-features kullanır)
+default = ["csv", "parallel"]
 # full: CLI/GUI ortak yardımcı (chrono). Örnek-only crates → [dev-dependencies].
 full = ["chrono"]
 cli = ["full"]
@@ -48,10 +49,10 @@ gui = ["full", "eframe", "egui_plot", "rfd"]
 turk_sistem = ["gui", "dep:sysinfo", "dep:tokio", "dep:reqwest", "dep:windows-sys", "chrono", "turk_ses"]
 turk_ses = ["dep:cpal", "dep:hound"]
 parallel = []
-gpu = []
 # Hassasiyet: varsayılan f64; --features f32 ile yarı bellek / daha hızlı SIMD
 f32 = []
-# BLAS iskeleti — `ndarray/blas` varsayılan olarak açılmaz (--all-features Windows/CI
+# BLAS iskeleti — ŞU AN ETKİSİZ: bu bayrak tek başına hiçbir kodu değiştirmez.
+# `ndarray/blas` varsayılan olarak açılmaz (--all-features Windows/CI
 # link kırılmasın diye). Hızlandırma için kendi Cargo.toml'unuzda:
 #   turk = { path = "...", features = ["blas"] }
 #   blas-src = { version = "0.10", default-features = false, features = ["openblas"] }

@@ -52,6 +52,21 @@ jobs:
         run: cargo build --verbose
       - name: Test
         run: cargo test --verbose
+      # Repodaki her .turk dosyası denetlenir; examples/taslak/ planlanan sözdizimidir
+      - name: Check .turk examples
+        shell: bash
+        run: |
+          set -euo pipefail
+          hata=0
+          while IFS= read -r f; do
+            echo "::group::turk check $f"
+            if ! cargo run --quiet -- check "$f"; then
+              echo "::error file=$f::turk check başarısız"
+              hata=1
+            fi
+            echo "::endgroup::"
+          done < <(find examples model_zoo -name '*.turk' -not -path 'examples/taslak/*' | sort)
+          exit $hata
 
   wasm:
     name: WASM check

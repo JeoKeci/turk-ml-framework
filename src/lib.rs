@@ -39,6 +39,9 @@ pub mod ast;
 // TÜRK DSL modülü
 pub mod dil;
 
+// Betik katmanı: değişken, koşul, döngü, işlev
+pub mod betik;
+
 // Katman kayıt sistemi (Katman trait + KatmanKayit fabrikası)
 pub mod katman_kayit;
 

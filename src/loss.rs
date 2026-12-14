@@ -460,16 +460,20 @@ impl Loss for SparseCategoricalCrossentropy {
 /// Kayıp fonksiyonu oluştur
 pub fn create_loss(loss: &str) -> Result<Box<dyn Loss>> {
     match loss.to_lowercase().as_str() {
-        "mse" => Ok(Box::new(MSE)),
-        "mae" => Ok(Box::new(MAE)),
+        "mse" | "ortalama_kare_hata" => Ok(Box::new(MSE)),
+        "mae" | "ortalama_mutlak_hata" => Ok(Box::new(MAE)),
         "huber" => Ok(Box::new(Huber::default())),
-        "binary_crossentropy" | "binarycrossentropy" => Ok(Box::new(BinaryCrossentropy)),
-        "categorical_crossentropy" | "categoricalcrossentropy" => {
-            Ok(Box::new(CategoricalCrossEntropy))
+        "binary_crossentropy" | "binarycrossentropy" | "ikili_capraz_entropi" => {
+            Ok(Box::new(BinaryCrossentropy))
         }
-        "sparse_categorical_crossentropy" | "sparsecategoricalcrossentropy" => {
-            Ok(Box::new(SparseCategoricalCrossentropy))
-        }
+        "categorical_crossentropy"
+        | "categoricalcrossentropy"
+        | "crossentropy"
+        | "cross_entropy"
+        | "capraz_entropi" => Ok(Box::new(CategoricalCrossEntropy)),
+        "sparse_categorical_crossentropy"
+        | "sparsecategoricalcrossentropy"
+        | "seyrek_capraz_entropi" => Ok(Box::new(SparseCategoricalCrossentropy)),
         _ => Err(TurkError::LossError(format!(
             "Geçersiz kayıp fonksiyonu: {}",
             loss

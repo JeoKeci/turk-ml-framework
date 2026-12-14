@@ -1,0 +1,41 @@
+# TÜRK — Hiperparametre taraması: değişkenler, döngüler, koşullar ve işlevler
+# Çalıştır: cargo run -- calistir examples/hiperparametre_taramasi.turk
+#
+# Farklı öğrenme oranları ve gizli katman boyutlarıyla aynı modeli eğitir,
+# XOR üzerinde en iyi doğruluğu veren ayarı bulur.
+
+oranlar = [0.1, 0.01]
+gizli_boyutlar = [2, 8]
+
+işlev model_kur(gizli, oran) {
+    model_olustur()
+    katman_ekle(yogun(2, gizli, "relu"))
+    katman_ekle(yogun(gizli, 1, "sigmoid"))
+    derle(adam(oran), ikili_capraz_entropi())
+}
+
+en_iyi = 0
+en_iyi_ayar = "yok"
+
+veri_yukle("xor")
+
+her gizli için gizli_boyutlar {
+    her oran için oranlar {
+        model_kur(gizli, oran)
+        egit(150, 4)
+        d = dogruluk()
+        yazdir("gizli =", gizli, "oran =", oran, "→ doğruluk:", yuvarla(d * 100, 1), "%")
+        eğer d > en_iyi {
+            en_iyi = d
+            en_iyi_ayar = "gizli=" + gizli + ", oran=" + oran
+        }
+    }
+}
+
+yazdir("En iyi ayar:", en_iyi_ayar, "— doğruluk:", yuvarla(en_iyi * 100, 1), "%")
+
+eğer en_iyi < 0.9 {
+    yazdir("Uyarı: hiçbir ayar %90 doğruluğa ulaşmadı")
+} değilse {
+    yazdir("Model hazır.")
+}

@@ -6,6 +6,7 @@
 //! - `turk repl` — etkileşimli mod
 //! - `turk --yardim | -y` — yardım ekranı
 
+use turk::betik::{self, BetikOlay};
 use turk::dil::Value;
 use turk::error::{Result, TurkError};
 use turk::hata_satirini_goster;
@@ -96,7 +97,7 @@ fn run() -> Result<()> {
 
     match args.get(1).map(String::as_str) {
         // ── turk run <dosya> ───────────────────────────────────────────────
-        Some("run") => {
+        Some("run") | Some("calistir") => {
             let dosya = args.get(2).ok_or_else(|| {
                 eprintln!("{KULLANIM}");
                 TurkError::SyntaxError(
@@ -107,7 +108,7 @@ fn run() -> Result<()> {
         }
 
         // ── turk check <dosya> ─────────────────────────────────────────────
-        Some("check") => {
+        Some("check") | Some("denetle") => {
             let dosya = args.get(2).ok_or_else(|| {
                 eprintln!("{KULLANIM}");
                 TurkError::SyntaxError(
@@ -237,58 +238,54 @@ fn dosyayi_calistir(dosya_yolu: &str) -> Result<()> {
     println!("  \x1b[90m{}\x1b[0m", "─".repeat(54));
 
     let mut dil = TurkDil::new();
-    let mut satir_no = 0usize;
+    let sonuc = betik::calistir(&mut dil, &icerik, false, &mut |olay| match olay {
+        BetikOlay::KomutBasliyor { satir, kaynak } => info!("[{satir:>3}] {kaynak}"),
+        BetikOlay::KomutSonucu { deger, .. } => match deger {
+            Value::Number(n) => println!("  \x1b[32m→\x1b[0m {n}"),
+            Value::Text(t) => println!("  \x1b[32m→\x1b[0m {t}"),
+            Value::None => {}
+            other => println!("  \x1b[32m→\x1b[0m {other:?}"),
+        },
+        BetikOlay::Yazdir(metin) => println!("  {metin}"),
+    });
 
-    for satir in icerik.lines() {
-        satir_no += 1;
-        let satir = satir.trim();
-
-        // Boş satır ve yorum satırlarını atla
-        if satir.is_empty() || satir.starts_with('#') || satir.starts_with("//") {
-            continue;
+    match sonuc {
+        Ok(ozet) => {
+            println!("  \x1b[90m{}\x1b[0m", "─".repeat(54));
+            println!(
+                "  \x1b[32m✓\x1b[0m Tamamlandı — {} komut, {} satır.\n",
+                ozet.komut_sayisi,
+                icerik.lines().count()
+            );
+            Ok(())
         }
+        Err(e) => {
+            betik_hatasini_goster(&icerik, &e);
+            Err(e)
+        }
+    }
+}
 
-        info!("[{satir_no:>3}] {satir}");
-
-        match dil.calistir_satir(satir, satir_no) {
-            Ok(sonuc) => {
-                // Anlamlı çıktı varsa göster
-                match &sonuc {
-                    Value::Number(n) => {
-                        println!("  \x1b[32m→\x1b[0m {n}");
-                    }
-                    Value::Text(t) => {
-                        println!("  \x1b[32m→\x1b[0m {t}");
-                    }
-                    Value::None => {} // sessiz
-                    other => {
-                        println!("  \x1b[32m→\x1b[0m {other:?}");
-                    }
-                }
-            }
-            Err(e) => {
-                if let TurkError::SyntaxError(msg) = &e {
-                    if let Some(col_part) = msg.split("sütun ").nth(1) {
-                        if let Some(col_str) = col_part.split(':').next() {
-                            if let Ok(col) = col_str.trim().parse::<usize>() {
-                                eprintln!(
-                                    "{}",
-                                    hata_satirini_goster(satir, col, &msg.replace('\n', " "))
-                                );
-                            }
-                        }
-                    }
-                }
-                eprintln!("  \x1b[31m✗\x1b[0m Satır {satir_no}: {e}");
-                return Err(e);
+/// Hata mesajındaki "Satır N" / "sütun M" bilgisinden kaynak satırını işaretler.
+fn betik_hatasini_goster(kaynak: &str, e: &TurkError) {
+    let mesaj = e.to_string();
+    let sayi_sonrasi = |etiket: &str| -> Option<usize> {
+        let parca = mesaj.split(etiket).nth(1)?;
+        let rakamlar: String = parca.chars().take_while(char::is_ascii_digit).collect();
+        rakamlar.parse().ok()
+    };
+    if let Some(satir_no) = sayi_sonrasi("Satır ") {
+        if let Some(satir) = kaynak.lines().nth(satir_no.saturating_sub(1)) {
+            match sayi_sonrasi("sütun ") {
+                Some(sutun) => eprintln!(
+                    "{}",
+                    hata_satirini_goster(satir.trim(), sutun, &mesaj.replace('\n', " "))
+                ),
+                None => eprintln!("  \x1b[90m{satir_no:>4} │\x1b[0m {}", satir.trim()),
             }
         }
     }
-
-    println!("  \x1b[90m{}\x1b[0m", "─".repeat(54));
-    println!("  \x1b[32m✓\x1b[0m Tamamlandı — {satir_no} satır işlendi.\n");
-
-    Ok(())
+    eprintln!("  \x1b[31m✗\x1b[0m {e}");
 }
 
 // ─── Statik Analiz (check) ─────────────────────────────────────────────────
@@ -305,30 +302,28 @@ fn dosyayi_kontrol_et(dosya_yolu: &str) -> Result<()> {
     println!("  \x1b[90m{}\x1b[0m", "─".repeat(54));
 
     let mut dil = TurkDil::new();
-    let mut satir_no = 0usize;
-    let mut komut_sayisi = 0usize;
-
-    for satir in icerik.lines() {
-        satir_no += 1;
-        let satir = satir.trim();
-        if satir.is_empty() || satir.starts_with('#') || satir.starts_with("//") {
-            continue;
+    let sonuc = betik::calistir(&mut dil, &icerik, true, &mut |olay| {
+        if let BetikOlay::KomutBasliyor { satir, kaynak } = olay {
+            info!("[{satir:>3}] ✓ {kaynak}");
         }
+    });
 
-        komut_sayisi += 1;
-        match dil.kontrol_et_satir(satir, satir_no) {
-            Ok(()) => info!("[{satir_no:>3}] ✓ {satir}"),
-            Err(e) => {
-                eprintln!("  \x1b[31m✗ STATİK HATA\x1b[0m Satır {satir_no}: {e}");
-                return Err(e);
-            }
+    match sonuc {
+        Ok(ozet) => {
+            println!("  \x1b[90m{}\x1b[0m", "─".repeat(54));
+            println!(
+                "  \x1b[32m✓\x1b[0m Statik analiz geçti — {} komut, {} satır.\n",
+                ozet.komut_sayisi,
+                icerik.lines().count()
+            );
+            Ok(())
+        }
+        Err(e) => {
+            eprint!("  \x1b[31m✗ STATİK HATA\x1b[0m ");
+            betik_hatasini_goster(&icerik, &e);
+            Err(e)
         }
     }
-
-    println!("  \x1b[90m{}\x1b[0m", "─".repeat(54));
-    println!("  \x1b[32m✓\x1b[0m Statik analiz geçti — {komut_sayisi} komut, {satir_no} satır.\n");
-
-    Ok(())
 }
 
 fn model_json_onnx_aktar(json_yolu: &str, onnx_yolu: &str) -> Result<()> {
@@ -359,12 +354,18 @@ fn zoo_model_calistir(id: &str) -> Result<()> {
 // ─── REPL (Etkileşimli Mod) ────────────────────────────────────────────────
 fn etkisesimli_mod() -> Result<()> {
     let mut dil = TurkDil::new();
+    let mut oturum = betik::Oturum::default();
+    let mut bekleyen = String::new();
     let stdin = io::stdin();
     let mut reader = stdin.lock();
     let mut giris = String::new();
 
     loop {
-        print!("\x1b[35m  turk>\x1b[0m ");
+        if bekleyen.is_empty() {
+            print!("\x1b[35m  turk>\x1b[0m ");
+        } else {
+            print!("\x1b[35m   ...>\x1b[0m ");
+        }
         io::stdout().flush().ok();
 
         giris.clear();
@@ -378,7 +379,9 @@ fn etkisesimli_mod() -> Result<()> {
         }
 
         let komut = giris.trim();
-        if komut.is_empty() || komut.starts_with('#') || komut.starts_with("//") {
+        if bekleyen.is_empty()
+            && (komut.is_empty() || komut.starts_with('#') || komut.starts_with("//"))
+        {
             continue;
         }
         if matches!(komut, "çıkış" | "exit" | "quit" | "q") {
@@ -402,10 +405,32 @@ fn etkisesimli_mod() -> Result<()> {
             continue;
         }
 
-        match dil.calistir(komut) {
-            Ok(Value::None) => {}
-            Ok(sonuc) => println!("  \x1b[32m→\x1b[0m {sonuc:?}"),
-            Err(e) => eprintln!("  \x1b[31m✗\x1b[0m {e}"),
+        // Çok satırlı blok: `{` kapanana kadar satır topla
+        bekleyen.push_str(&giris);
+        if betik::blok_acik_mi(&bekleyen) {
+            continue;
+        }
+        let kaynak = std::mem::take(&mut bekleyen);
+
+        let sonuc =
+            betik::oturumda_calistir(
+                &mut dil,
+                &mut oturum,
+                &kaynak,
+                false,
+                &mut |olay| match olay {
+                    BetikOlay::KomutSonucu { deger, .. } => match deger {
+                        Value::None => {}
+                        Value::Number(n) => println!("  \x1b[32m→\x1b[0m {n}"),
+                        Value::Text(t) => println!("  \x1b[32m→\x1b[0m {t}"),
+                        diger => println!("  \x1b[32m→\x1b[0m {diger:?}"),
+                    },
+                    BetikOlay::Yazdir(metin) => println!("  {metin}"),
+                    BetikOlay::KomutBasliyor { .. } => {}
+                },
+            );
+        if let Err(e) = sonuc {
+            eprintln!("  \x1b[31m✗\x1b[0m {e}");
         }
     }
 

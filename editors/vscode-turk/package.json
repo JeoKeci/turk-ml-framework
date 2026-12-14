@@ -1,0 +1,33 @@
+{
+  "name": "turk-dili",
+  "displayName": "TÜRK Dili",
+  "description": "TÜRK yapay zeka dili (.turk) için sözdizimi renklendirme",
+  "version": "0.1.0",
+  "publisher": "spherexlabs",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/SphereXLabs/turk-ml-framework"
+  },
+  "engines": {
+    "vscode": "^1.75.0"
+  },
+  "categories": ["Programming Languages"],
+  "contributes": {
+    "languages": [
+      {
+        "id": "turk",
+        "aliases": ["TÜRK", "turk"],
+        "extensions": [".turk"],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "turk",
+        "scopeName": "source.turk",
+        "path": "./syntaxes/turk.tmLanguage.json"
+      }
+    ]
+  }
+}

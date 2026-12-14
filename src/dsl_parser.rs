@@ -48,6 +48,14 @@ pub enum DslKomut {
     ModelCalistir {
         id: String,
     },
+    /// `tahmin([[0.0, 1.0], ...])` — eğitilmiş modelle çıkarım
+    Tahmin {
+        icerik: String,
+    },
+    /// `degerlendir()` — doğrulama (yoksa eğitim) kümesinde MSE kaybı
+    Degerlendir,
+    /// `dogruluk()` — doğrulama (yoksa eğitim) kümesinde doğruluk oranı
+    Dogruluk,
 }
 
 /// Tek satırlık komutu ayrıştırır.
@@ -72,6 +80,12 @@ pub fn komut_ayristir(komut: &str, satir_no: usize) -> Result<DslKomut> {
     }
     if ham == "model_zoo()" {
         return Ok(DslKomut::ModelZoo);
+    }
+    if ham == "degerlendir()" {
+        return Ok(DslKomut::Degerlendir);
+    }
+    if ham == "dogruluk()" {
+        return Ok(DslKomut::Dogruluk);
     }
 
     if let Some(icerik) = fonksiyon_ici(ham, "katman_ekle", satir_no)? {
@@ -109,6 +123,13 @@ pub fn komut_ayristir(komut: &str, satir_no: usize) -> Result<DslKomut> {
     }
     if let Some(icerik) = fonksiyon_ici(ham, "ikili_yukle", satir_no)? {
         return Ok(DslKomut::ModeliIkiliYukle { icerik });
+    }
+
+    if let Some(icerik) = fonksiyon_ici(ham, "tahmin", satir_no)? {
+        return Ok(DslKomut::Tahmin { icerik });
+    }
+    if let Some(icerik) = fonksiyon_ici(ham, "tahmin_et", satir_no)? {
+        return Ok(DslKomut::Tahmin { icerik });
     }
 
     if let Some(icerik) = fonksiyon_ici(ham, "veri_yukle", satir_no)? {

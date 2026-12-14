@@ -416,16 +416,32 @@
     }
 
     let pendingSoftmax = null;
-    function topKSoftmax(probabilities, k = 3) {
+    let pendingResolvedIntent = null;
+    function topKSoftmax(probabilities, k = 3, resolvedIntent = null) {
       const arr = (probabilities || []).map((p, i) => ({
         intent: INTENTS[i] || `i${i}`,
         p: Number(p) || 0,
+        i,
       }));
+      // Üstteki niyet rozeti ile 1. Softmax barı her zaman aynı kaynaktan gelsin
+      if (resolvedIntent && INTENTS.includes(resolvedIntent)) {
+        const primary = arr.find((x) => x.intent === resolvedIntent);
+        const rest = arr
+          .filter((x) => x.intent !== resolvedIntent)
+          .sort((a, b) => b.p - a.p);
+        const out = [];
+        if (primary) out.push(primary);
+        for (const row of rest) {
+          if (out.length >= k) break;
+          out.push(row);
+        }
+        return out;
+      }
       arr.sort((a, b) => b.p - a.p);
       return arr.slice(0, k);
     }
-    function appendSoftmaxBars(parent, probabilities) {
-      const top = topKSoftmax(probabilities, 3);
+    function appendSoftmaxBars(parent, probabilities, resolvedIntent = null) {
+      const top = topKSoftmax(probabilities, 3, resolvedIntent);
       if (!top.length) return;
       const wrap = document.createElement("div");
       wrap.className = "softmax";
@@ -495,9 +511,11 @@
       }
       if (who === "bot" && !opts.interim) {
         const probs = opts.probs || pendingSoftmax;
+        const resolved = opts.resolvedIntent || pendingResolvedIntent;
         if (probs?.length) {
-          appendSoftmaxBars(div, probs);
+          appendSoftmaxBars(div, probs, resolved);
           pendingSoftmax = null;
+          pendingResolvedIntent = null;
         }
       }
       if (opts.htmlExtra) {
@@ -854,33 +872,50 @@
       };
     }
 
+    async function wikipediaSearchTitles(query, limit = 5) {
+      const q = String(query || "").trim();
+      if (!q) return [];
+      const url =
+        "https://tr.wikipedia.org/w/api.php?action=query&list=search&utf8=&format=json&origin=*" +
+        `&srlimit=${limit}&srsearch=${encodeURIComponent(q)}`;
+      const data = await (await fetch(url)).json();
+      return (data?.query?.search || []).map((h) => ({
+        title: h.title,
+        snippet: String(h.snippet || "").replace(/<[^>]+>/g, ""),
+        pageid: h.pageid,
+      }));
+    }
+
     async function fetchWikipediaSummary(rawQuery) {
-      let q = sanitizeWebQuery(rawQuery)
-        .replace(/\b(kimdir|nedir|ne demek|hakkinda bilgi|hakkında bilgi|bilgi ver|ansiklopedi|anlat|acikla|açıkla)\b/gi, " ")
-        .replace(/\s+/g, " ").trim();
-      if (!q) q = String(rawQuery || "").trim();
-      // Başlık: ilk harfler büyük (TR wiki)
-      const title = q.split(/\s+/).map((w) => w.charAt(0).toLocaleUpperCase("tr-TR") + w.slice(1)).join("_");
-      const url = "https://tr.wikipedia.org/api/rest_v1/page/summary/" + encodeURIComponent(title.replace(/\s+/g, "_"));
+      const q = sanitizeWebQuery(rawQuery) || String(rawQuery || "").trim();
+      if (!q) return { ok: false, query: "", reason: "bos_sorgu" };
       try {
+        // Önce Search API ile en yakın başlığı bul (samsung / dünya doğru makaleye gider)
+        const hits = await wikipediaSearchTitles(q, 5);
+        if (!hits.length) return { ok: false, query: q, reason: "arama_yok" };
+        const bestTitle = hits[0].title;
+        const url = "https://tr.wikipedia.org/api/rest_v1/page/summary/" +
+          encodeURIComponent(bestTitle.replace(/\s+/g, "_"));
         const res = await fetch(url, { headers: { Accept: "application/json" } });
-        if (res.status === 404) return { ok: false, query: q, reason: "sayfa_yok" };
+        if (res.status === 404) return { ok: false, query: q, reason: "sayfa_yok", title: bestTitle };
         if (!res.ok) return { ok: false, query: q, reason: `http_${res.status}` };
         const data = await res.json();
         if (data.type === "disambiguation") {
           return {
             ok: true, query: q, title: data.title,
-            extract: data.extract || "Bu başlık bir anlam ayrımı sayfası. Daha spesifik bir terim deneyin.",
+            extract: data.extract || hits[0].snippet || "Bu başlık bir anlam ayrımı sayfası. Daha spesifik bir terim deneyin.",
             url: data.content_urls?.desktop?.page || `https://tr.wikipedia.org/wiki/${encodeURIComponent(data.title)}`,
             disambiguation: true,
+            searchHits: hits,
           };
         }
-        if (!data.extract) return { ok: false, query: q, reason: "ozet_yok" };
+        if (!data.extract) return { ok: false, query: q, reason: "ozet_yok", title: bestTitle };
         return {
-          ok: true, query: q, title: data.title || q,
+          ok: true, query: q, title: data.title || bestTitle,
           extract: data.extract,
-          url: data.content_urls?.desktop?.page || `https://tr.wikipedia.org/wiki/${encodeURIComponent(data.title || q)}`,
+          url: data.content_urls?.desktop?.page || `https://tr.wikipedia.org/wiki/${encodeURIComponent(data.title || bestTitle)}`,
           thumbnail: data.thumbnail?.source || null,
+          searchHits: hits,
         };
       } catch (e) {
         return { ok: false, query: q, reason: e?.message || "ag_hatasi" };
@@ -1052,27 +1087,44 @@
       return false;
     }
 
-    /** Strip research verbs, github markers, Turkish case/possessive suffixes before wiki/GH query. */
+    /**
+     * Araştırma tetikleyicilerini Unicode-güvenli tam jeton sınırlarıyla temizle.
+     * JS `\b` ş/ı/ğ gibi harfleri "kelime dışı" saydığı için "araştırma"→"ştırma",
+     * "dünya" sonundan "ya" soymak gibi bozulmalara yol açıyordu — kullanılmaz.
+     */
+    function escapeRegExp(s) {
+      return String(s).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    }
+    function stripWholeTokens(text, phrases) {
+      let q = String(text || "");
+      // Uzun ifadeler önce (web araştırma > araştırma > ara)
+      const ordered = [...phrases].sort((a, b) => b.length - a.length);
+      for (const phrase of ordered) {
+        const parts = phrase.trim().split(/\s+/).map(escapeRegExp);
+        if (!parts.length) continue;
+        const body = parts.join(String.raw`\s+`);
+        const re = new RegExp(String.raw`(^|[^\p{L}\p{N}_])${body}(?=[^\p{L}\p{N}_]|$)`, "giu");
+        q = q.replace(re, "$1 ");
+      }
+      return q;
+    }
     function sanitizeWebQuery(text) {
       let q = String(text || "");
-      q = q.replace(/github['’]?da/gi, " ");
-      q = q.replace(/\bgithubda\b/gi, " ");
-      q = q.replace(/\b(wikipedia['’]?da|wikipediada)\b/gi, " ");
-      q = q.replace(/\b(araştır|arastir|ara+ş?tır|nedir|ne demek|anlat|açıkla|acikla|bul|ara|hakkında|hakkinda|bilgi ver|web ara|web'de|webde)\b/gi, " ");
-      q = q.replace(/\balper\b/gi, " ");
-      // strip trailing Turkish suffixes stuck to tokens: 'yu 'yı 'ya 'ye 'da 'de 'nin 'nın etc.
-      q = q.replace(/[''](yu|yü|yı|yi|ya|ye|nun|nün|nin|nın|dan|den|da|de|ta|te)\b/gi, " ");
+      q = stripWholeTokens(q, [
+        "web araştırma", "web arastirma", "web'de ara", "webde ara", "web ara",
+        "bilgi ver", "ne demek", "hakkında bilgi", "hakkinda bilgi",
+        "araştırma", "arastirma", "araştır", "arastir",
+        "nedir", "kimdir", "anlat", "açıkla", "acikla",
+        "hakkında", "hakkinda", "ansiklopedi",
+        "wikipedia'da", "wikipediada", "wikipedia",
+        "github'da", "githubda", "github",
+        "web'de", "webde",
+        "ara", "bul", "alper",
+      ]);
+      // Yalnızca kesme işaretli ekler (Samsung'ya) — kelime sonu -ya/-ye dokunulmaz
+      q = q.replace(/[''](yu|yü|yı|yi|ya|ye|nun|nün|nin|nın|dan|den|da|de|ta|te)(?=[^\p{L}\p{N}_]|$)/giu, "");
       q = q.replace(/[:\-–?,!]/g, " ");
       q = q.replace(/\s+/g, " ").trim();
-      // also peel common agglutinated endings from last token
-      const parts = q.split(/\s+/).filter(Boolean).map((tok) => {
-        let t = tok.toLocaleLowerCase("tr-TR");
-        for (const s of ["sinin","sinin","lari","leri","nin","nın","nun","nün","dan","den","lar","ler","yi","yı","yu","yü","ya","ye","da","de"]) {
-          if (t.length > s.length + 2 && t.endsWith(s)) { t = t.slice(0, -s.length); break; }
-        }
-        return t;
-      });
-      q = parts.join(" ").trim();
       return (q.length < 2 ? String(text || "").trim() : q).slice(0, 80);
     }
 
@@ -1218,20 +1270,30 @@
       const sources = [];
       let summary = "";
       try {
-        const searchUrl = "https://tr.wikipedia.org/w/api.php?action=opensearch&limit=3&namespace=0&format=json&origin=*&search=" + encodeURIComponent(q);
-        const sjson = await (await fetch(searchUrl)).json();
-        const titles = sjson[1] || [], links = sjson[3] || [];
-        if (titles[0]) {
-          const sumUrl = "https://tr.wikipedia.org/api/rest_v1/page/summary/" + encodeURIComponent(titles[0].replace(/ /g, "_"));
-          const sumRes = await fetch(sumUrl);
-          if (sumRes.ok) {
-            const page = await sumRes.json();
-            summary = page.extract || page.description || "";
-            sources.push({ title: `Wikipedia: ${page.title || titles[0]}`, url: page.content_urls?.desktop?.page || links[0] || sumUrl });
+        // Yerel bilgi bankası (temiz sorgu)
+        if (!kbReady) await loadKnowledgeBank();
+        const hit = q && searchKnowledgeBank(q, 0.12);
+        if (hit) {
+          const fmt = formatKbArticle(hit);
+          return {
+            query: q,
+            summary: fmt.body,
+            sources: [{ title: `Bilgi bankası: ${hit.article.title}`, url: "#" }],
+            fromKb: true,
+          };
+        }
+      } catch (_) {}
+      try {
+        const wiki = await fetchWikipediaSummary(q);
+        if (wiki.ok) {
+          summary = wiki.extract || "";
+          sources.push({ title: `Wikipedia: ${wiki.title}`, url: wiki.url });
+          for (const h of (wiki.searchHits || []).slice(0, 3)) {
+            sources.push({
+              title: `Wiki: ${h.title}`,
+              url: `https://tr.wikipedia.org/wiki/${encodeURIComponent(h.title.replace(/\s+/g, "_"))}`,
+            });
           }
-          titles.slice(0, 3).forEach((t, i) => {
-            if (links[i]) sources.push({ title: `Wiki: ${t}`, url: links[i] });
-          });
         }
       } catch (_) {}
       try {
@@ -1420,8 +1482,9 @@
 
     async function answerKnowledgeQuestion(text, intent, confidence, badges) {
       let chips = followUpChips(intent);
-      // 1) Yerleşik ARTICLES
-      const local = lookupArticle(text);
+      const cleanQ = sanitizeWebQuery(text);
+      // 1) Yerleşik ARTICLES (ham + temiz sorgu)
+      const local = lookupArticle(text) || (cleanQ ? lookupArticle(cleanQ) : null);
       if (local) {
         context.lastConcept = local.key;
         saveContext(context);
@@ -1430,9 +1493,12 @@
         setDialogContext(intent, local.key, { lastConcept: local.key });
         return;
       }
-      // 2) Bilgi bankası TF-IDF + kosinüs
+      // 2) Bilgi bankası TF-IDF + kosinüs — önce temizlenmiş sorgu
       if (!kbReady) await loadKnowledgeBank();
-      const hit = searchKnowledgeBank(text, intent === "ansiklopedi_ara" ? 0.11 : 0.14);
+      const minScore = intent === "ansiklopedi_ara" || intent === "web_arastirma" ? 0.11 : 0.14;
+      const hit =
+        (cleanQ && searchKnowledgeBank(cleanQ, minScore)) ||
+        searchKnowledgeBank(text, minScore);
       if (hit) {
         const fmt = formatKbArticle(hit);
         chips = articleChips(fmt.followUps).concat(chips.slice(0, 1));
@@ -1440,9 +1506,9 @@
         setDialogContext(intent, fmt.key, { lastConcept: fmt.key });
         return;
       }
-      // 3) Türkçe Wikipedia REST
-      addBubble("bot", "Yerel bankada yüksek eşleşme yok — Türkçe Wikipedia özeti alınıyor…", { badges, interim: true });
-      const wiki = await fetchWikipediaSummary(text);
+      // 3) Wikipedia Search API → summary
+      addBubble("bot", `Yerel bankada yüksek eşleşme yok — Wikipedia aranıyor: «${cleanQ || text}»…`, { badges, interim: true });
+      const wiki = await fetchWikipediaSummary(cleanQ || text);
       if (wiki.ok) {
         addBubble("bot",
           `**${wiki.title}**\n- Kaynak: [Türkçe Wikipedia](${wiki.url})\n` +
@@ -1598,10 +1664,17 @@
     async function handleIntent(intent, confidence, text, meta = {}) {
       const oovNote = meta.oovRatio != null ? ` · OOV %${(meta.oovRatio * 100).toFixed(0)}` : "";
       const fallbackNote = meta.webFallback ? " · web-düşüş" : "";
+      // Rozet güveni = Softmax vektöründeki aynı niyet indeksi (override sonrası senkron)
+      const intentIdx = INTENTS.indexOf(intent);
+      const probs = meta.probs || pendingSoftmax || [];
+      const syncedConf = (intentIdx >= 0 && probs[intentIdx] != null)
+        ? Number(probs[intentIdx]) || 0
+        : confidence;
+      pendingResolvedIntent = intent;
       const badges = [
-        { text: `[Niyet: ${intent} · Güven: %${(confidence * 100).toFixed(1)}${oovNote}${fallbackNote}]` },
+        { text: `[Niyet: ${intent} · Güven: %${(syncedConf * 100).toFixed(1)}${oovNote}${fallbackNote}]` },
       ];
-      memory.push({ role: "user", text, intent, confidence, t: Date.now() });
+      memory.push({ role: "user", text, intent, confidence: syncedConf, t: Date.now() });
       let chips = followUpChips(intent);
       const greetName = greetSuffix();
 
@@ -1858,6 +1931,7 @@
       addBubble("user", cmd);
       cmdEl.value = "";
       pendingSoftmax = null;
+      pendingResolvedIntent = null;
 
       const teach = parseTeachCommand(cmd);
       if (teach) {
@@ -1914,6 +1988,7 @@
       let classified = classifyIntent(cmd);
       if (!classified) { addBubble("bot", "Önce ALPER beynini eğitin.", { err: true }); return; }
       pendingSoftmax = classified.probabilities || null;
+      pendingResolvedIntent = classified.intent;
 
       if (/\bbenim ad[ıi]m ne\b/.test(n) || toksJoined.includes("benim_adim_ne")) {
         classified = { ...classified, intent: "kullanici_hafiza", confidence: Math.max(classified.confidence, 0.9) };
@@ -1962,6 +2037,9 @@
         classified = { ...classified, intent: "web_arastirma" };
       }
 
+      // Softmax 1. bar = nihai niyet (override’lardan sonra)
+      pendingResolvedIntent = classified.intent;
+
       const safeIntents = new Set([
         "selamlama", "hal_hatir", "vedalasma", "tesekkur", "mizah_sohbet", "kimlik_sohbet",
         "kullanici_hafiza", "saat_tarih", "hesaplama", "doviz_kuru", "haber_gundem",
@@ -1979,6 +2057,7 @@
       ) {
         lowConfidenceTeachGuide(cmd, classified);
         pendingSoftmax = null;
+        pendingResolvedIntent = null;
         return;
       }
       if (
@@ -1993,6 +2072,7 @@
       ) {
         lowConfidenceTeachGuide(cmd, classified);
         pendingSoftmax = null;
+        pendingResolvedIntent = null;
         return;
       }
 
@@ -2008,6 +2088,7 @@
       } finally {
         busy = false; sendBtn.disabled = false;
         pendingSoftmax = null;
+        pendingResolvedIntent = null;
       }
     }
 

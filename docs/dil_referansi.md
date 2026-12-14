@@ -225,7 +225,7 @@ Yerleşik veri setleri (aynı adlı bir dosya yoksa bellekten üretilir):
 | 1. konumsal / `epoch` | Epoch sayısı |
 | 2. konumsal / `batch_boyutu` / `batch` | Batch boyutu |
 | `sabir` | Erken durdurma: iyileşme olmadan beklenecek epoch |
-| `min_delta` | Erken durdurma: iyileşme sayılacak en küçük fark |
+| `min_delta` | Erken durdurma: iyileşme sayılacak en küçük fark (varsayılan `0.0001`) |
 | `devam_et` | `evet` ise son `kaydet` dosyasından eğitime devam eder |
 | `gecmis` | Eğitim geçmişinin (kayıplar) yazılacağı JSON dosyası, ör. `gecmis="gecmis.json"` |
 

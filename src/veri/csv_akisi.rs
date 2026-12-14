@@ -135,7 +135,7 @@ impl CsvVeriAkisi {
             if val_n == 0 || val_n >= n {
                 Vec::new()
             } else {
-                egitim_idx.shuffle(&mut uretec());
+                egitim_idx.shuffle(&mut bolme_ureteci());
                 egitim_idx.split_off(n - val_n)
             }
         } else {
@@ -616,15 +616,24 @@ where
     Ok((sema, indeks))
 }
 
+/// Eğitim/doğrulama bölmesi için sabit tohumlu üreteç. Aynı veri her
+/// çalıştırmada aynı biçimde bölünür; böylece `yukle` + `veri_yukle(bolme=…)`
+/// ile ölçülen doğruluk eğitimde görülmüş örnekleri içermez. Epoch karıştırması
+/// ayrıca yapıldığı için eğitim sırası bundan etkilenmez.
+fn bolme_ureteci() -> rand::rngs::StdRng {
+    use rand::SeedableRng;
+    rand::rngs::StdRng::seed_from_u64(0x7475_726b)
+}
+
 fn satir_bol(indeks: &CsvSatirIndeksi, bolme_orani: Option<Float>) -> (Vec<usize>, Vec<usize>) {
     let n = indeks.toplam_satir;
     let mut sirali: Vec<usize> = (0..n).collect();
-    sirali.shuffle(&mut uretec());
 
     let bolme = bolme_orani.unwrap_or(0.0);
     if bolme <= 0.0 || n < 2 {
         return (sirali, Vec::new());
     }
+    sirali.shuffle(&mut bolme_ureteci());
 
     let val_sayisi = ((n as Float) * bolme).round() as usize;
     let val_sayisi = val_sayisi.clamp(1, n - 1);
@@ -747,6 +756,23 @@ mod tests {
         let yol = dizin.path().join("veri.csv");
         std::fs::write(&yol, icerik).unwrap();
         (dizin, yol.to_string_lossy().into_owned())
+    }
+
+    #[test]
+    fn dogrulama_bolmesi_her_seferinde_ayni() {
+        let mut icerik = String::from("a,y\n");
+        for i in 0..50 {
+            icerik.push_str(&format!("{i},{}\n", i % 2));
+        }
+        let (_dizin, dosya) = gecici_csv(&icerik);
+        let val = || {
+            let akis = CsvVeriAkisi::yeni_bolme(&dosya, Some("y"), Some(0.2)).unwrap();
+            akis.val_veri().unwrap().0.clone()
+        };
+        let ilk = val();
+        for _ in 0..5 {
+            assert_eq!(ilk, val());
+        }
     }
 
     #[test]

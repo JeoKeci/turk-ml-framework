@@ -1,6 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-//! TÜRK Çekirdeği — Kadim Siber Kokpit v0.3.0 (Göktürk Runik + Semantik Hafıza + Zincir)
+//! TÜRK Çekirdeği — Kadim Siber Kokpit (Göktürk Runik + Semantik Hafıza + Zincir)
 
 #[path = "../../../src/kokpit_ui.rs"]
 mod kokpit_ui;
@@ -31,7 +31,10 @@ use turk_sistem::{
 const KOMUT_MERKEZI_YUKSEKLIK_TABAN: f32 = 88.0;
 const TURK_CMD_PROMPT: &str = "𐰰𐰼𐰇𐱅_CMD > ";
 const KOMUT_GIRDI_ID: &str = "turk_komut_merkezi_girdi";
-const BASLIK_MUHUR: &str = "🇹🇷 𐰰𐰼𐰇𐱅 // SİBER KONTROL PANELİ v0.3.0";
+const BASLIK_MUHUR: &str = concat!(
+    "🇹🇷 𐰰𐰼𐰇𐱅 // SİBER KONTROL PANELİ v",
+    env!("CARGO_PKG_VERSION")
+);
 const PANEL_SEMANTIK: &str = "🧠 SEMANTİK BELLEK";
 const ZINCIR_MUHUR_METIN: &str =
     "✓ Çoklu operasyon zinciri başarıyla kararlı sonuca ulaştırıldı, hazır!";
@@ -80,7 +83,7 @@ fn main() -> Result<(), eframe::Error> {
         };
 
         eframe::run_native(
-            "TÜRK v0.3.0 — Göktürk Kokpit",
+            concat!("TÜRK v", env!("CARGO_PKG_VERSION"), " — Göktürk Kokpit"),
             options,
             Box::new(|cc| {
                 tema_uygula(&cc.egui_ctx);
@@ -428,7 +431,8 @@ impl Default for TurkSistemGui {
             ));
         }
         loglar.push(format!(
-            "[{damga}] ▸ TÜRK v0.3.0 — Göktürk Kokpit (Semantik Hafıza + Otonom Zincir) aktif."
+            "[{damga}] ▸ TÜRK v{} — Göktürk Kokpit (Semantik Hafıza + Otonom Zincir) aktif.",
+            env!("CARGO_PKG_VERSION")
         ));
 
         let (vekil_tx, vekil_rx) = SistemVekili::baslat();

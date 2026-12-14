@@ -1624,14 +1624,14 @@ fn ikili_islem(islec: Islec, sol: Deger, sag: Deger) -> Result<Deger> {
             let x = a.sayi("işlem")?;
             let y = b.sayi("işlem")?;
             match islec {
-                Islec::Topla => Sayi(x + y),
-                Islec::Cikar => Sayi(x - y),
-                Islec::Carp => Sayi(x * y),
+                Islec::Topla => sonlu_sayi(x + y)?,
+                Islec::Cikar => sonlu_sayi(x - y)?,
+                Islec::Carp => sonlu_sayi(x * y)?,
                 Islec::Bol | Islec::Mod if y == 0.0 => {
                     return Err(TurkError::ValueError("Sıfıra bölme".into()))
                 }
-                Islec::Bol => Sayi(x / y),
-                Islec::Mod => Sayi(x % y),
+                Islec::Bol => sonlu_sayi(x / y)?,
+                Islec::Mod => sonlu_sayi(x % y)?,
                 Islec::Kucuk => Mantiksal(x < y),
                 Islec::KucukEsit => Mantiksal(x <= y),
                 Islec::Buyuk => Mantiksal(x > y),
@@ -1642,6 +1642,18 @@ fn ikili_islem(islec: Islec, sol: Deger, sag: Deger) -> Result<Deger> {
             }
         }
     })
+}
+
+/// Aritmetik sonucu sonlu değilse (taşma, NaN) açıklayıcı hata verir;
+/// aksi halde "inf" / "NaN" sessizce sonraki hesaplara yayılırdı.
+fn sonlu_sayi(x: f64) -> Result<Deger> {
+    if x.is_finite() {
+        Ok(Deger::Sayi(x))
+    } else {
+        Err(TurkError::ValueError(format!(
+            "Sayı taşması: sonuç {x} (çok büyük ya da tanımsız)"
+        )))
+    }
 }
 
 /// Yerleşik işlevler. Ad tanınmazsa `None` döner.
@@ -1722,8 +1734,19 @@ fn yerlesik(
                     .map(|d| d.sayi("yuvarla"))
                     .transpose()?
                     .unwrap_or(0.0);
-                let carpan = 10f64.powi(basamak as i32);
-                Deger::Sayi((x * carpan).round() / carpan)
+                // basamak ondalık basamaktır (anlamlı basamak değil). Çarpan ya da
+                // x * çarpan taşarsa x o basamakta zaten tam temsil edilir: aynen döner
+                // (önceden 10^400 = inf olup sonuç NaN çıkıyordu).
+                let basamak = basamak.clamp(-400.0, 400.0) as i32;
+                let carpan = 10f64.powi(basamak);
+                let olcekli = x * carpan;
+                if !carpan.is_finite() || !olcekli.is_finite() {
+                    Deger::Sayi(x)
+                } else if carpan == 0.0 {
+                    Deger::Sayi(0.0)
+                } else {
+                    Deger::Sayi(olcekli.round() / carpan)
+                }
             }
             "mutlak" => {
                 arg_sayisi("1", a.len() == 1)?;
@@ -1739,7 +1762,14 @@ fn yerlesik(
             }
             "us" => {
                 arg_sayisi("2", a.len() == 2)?;
-                Deger::Sayi(a[0].sayi("us")?.powf(a[1].sayi("us")?))
+                let y = a[0].sayi("us")?.powf(a[1].sayi("us")?);
+                if !y.is_finite() {
+                    return Err(deger_hatasi(
+                        satir,
+                        format!("us: sonuç {y} (çok büyük ya da tanımsız, ör. negatif tabanın kesirli üssü)"),
+                    ));
+                }
+                Deger::Sayi(y)
             }
             "metin" => {
                 arg_sayisi("1", a.len() == 1)?;
@@ -1813,6 +1843,28 @@ mod tests {
             }
         })?;
         Ok(cikti)
+    }
+
+    #[test]
+    fn sayi_tasmasi_hata_verir() {
+        for kaynak in [
+            "yazdir(us(10, 400))",
+            "yazdir(1e308 * 10)",
+            "yazdir(us(-8, 0.5))",
+        ] {
+            let hata = calistir_yakala(kaynak).unwrap_err().to_string();
+            assert!(
+                hata.contains("taşma") || hata.contains("tanımsız"),
+                "{kaynak}: {hata}"
+            );
+        }
+        assert_eq!(
+            calistir_yakala(
+                "yazdir(yuvarla(1.23, 400), yuvarla(0.125, 2), yuvarla(1234, -2), yuvarla(1.23e-15, 15) == 1e-15)"
+            )
+            .unwrap(),
+            vec!["1.23 0.13 1200 doğru"]
+        );
     }
 
     #[test]

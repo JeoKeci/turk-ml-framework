@@ -56,3 +56,12 @@ python -c "from turk import TurkRunner; r=TurkRunner(); print(r.check('../exampl
 .\scripts\turk.ps1 run examples/proje.turk
 .\scripts\turk.ps1 export xor_model.json model.onnx.json
 ```
+
+## Hatalar ve çalışma dizini
+
+- Betik hata verirse `turk.TurkHatasi` fırlatılır (`subprocess.CalledProcessError` alt
+  sınıfı); `str(hata)` TÜRK'ün kendi hata mesajını verir.
+- Betikteki göreli yollar, `turk` komut satırında olduğu gibi Python'un çalışma dizinine
+  göre çözülür.
+- `load_model_summary("model.json")` katmanları, optimizer'ı, öğrenme oranını ve kayıp
+  fonksiyonunu döndürür.

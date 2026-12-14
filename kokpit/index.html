@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>TÜRK — ALPER &amp; Göktürk Kokpit</title>
-  <meta name="description" content="ALPER v3: 24 niyet, 1000+ örnek, 40+ makale, bigram TF-IDF — turk WASM, harici LLM yok" />
+  <meta name="description" content="ALPER v3.2: yerli turk sinir ağı, TF-IDF+MLP, WASM motor — harici LLM yok, ziyaretçi dostu Kokpit" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Sora:wght@400;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet" />
@@ -85,6 +85,11 @@
     .teach-row input{flex:1;min-width:140px}
     .teach-row select{max-width:170px}
     .teach-row label{font-size:.68rem;color:var(--muted);letter-spacing:.04em;width:100%}
+    .panel-h .panel-actions{display:flex;flex-wrap:wrap;gap:.35rem;align-items:center}
+    .btn-xs{font-size:.72rem;padding:.32rem .55rem;border-radius:6px;font-weight:600}
+    .train-dsl{margin-top:.55rem;display:inline-flex;align-items:center;gap:.35rem;font-size:.78rem;padding:.4rem .7rem;border-radius:8px;border:1px solid rgba(94,207,154,.45);background:rgba(94,207,154,.12);color:var(--ok);cursor:pointer;font-family:var(--font);font-weight:700}
+    .train-dsl:hover{border-color:var(--accent);color:var(--accent)}
+    .train-dsl:disabled{opacity:.5;cursor:wait}
   </style>
 </head>
 <body>
@@ -93,8 +98,8 @@
       <p class="runes" aria-hidden="true">𐱅𐰇𐰼𐰰 · ALPER</p>
       <h1 class="brand">Göktürk <span>Kokpit</span></h1>
       <p class="tagline">
-        ALPER v3.1 — önbellekli anında açılış, canlı döviz/haber, <code>alper_beyin.js</code> + TF-IDF MLP.
-        Harici LLM/API anahtarı yok.
+        ALPER v3.2 — tarayıcı içi yerli <code>turk</code> sinir ağı (TF-IDF + MLP), canlı döviz/haber, WASM motor.
+        Harici LLM / API anahtarı yok.
       </p>
       <div class="nav-links">
         <a href="../playground/">WASM Playground</a>
@@ -108,7 +113,10 @@
       <section class="panel" aria-label="ALPER asistan">
         <div class="panel-h">
           <strong>ALPER · Derin Sohbet Beyni</strong>
-          <span>26 niyet · önbellek · kur/haber</span>
+          <div class="panel-actions">
+            <span id="panel-sub">26 niyet · önbellek · kur/haber</span>
+            <button type="button" class="btn btn-sec btn-xs" id="clear-chat-btn" title="Sohbet balonlarını temizle">Sohbeti Temizle</button>
+          </div>
         </div>
         <div class="chat" id="chat" aria-live="polite"></div>
         <div class="hints" id="hints"></div>
@@ -117,14 +125,15 @@
           <button type="button" class="btn btn-sec" id="retrain-btn" disabled>ALPER'i Yeniden Eğit</button>
         </div>
         <div class="teach-row">
-          <label>ALPER'e Yeni Cümle Öğret — veya: Öğren: cümle -&gt; niyet</label>
+          <label>Öğret &amp; Yeniden Eğit — kalıcı <code>localStorage</code> · veya: Öğren: cümle -&gt; niyet</label>
           <input id="teach-phrase" type="text" placeholder="Örn: bunu biraz daha aç" autocomplete="off" />
           <select id="teach-intent" aria-label="Niyet"></select>
           <button type="button" class="btn btn-sec" id="teach-btn" disabled>Öğret &amp; Yeniden Eğit</button>
+          <button type="button" class="btn btn-sec btn-xs" id="reset-taught-btn" title="Öğretilen özel cümleleri sil">Öğretilenleri Sıfırla</button>
         </div>
         <div class="composer">
           <button type="button" class="btn btn-mic" id="mic-btn" title="Mikrofon">🎙</button>
-          <input id="cmd" type="text" placeholder='Örn: "benim adım Deniz" · "relu nedir" · "XOR DSL üret" · "aşırı uyum"' autocomplete="off" />
+          <input id="cmd" type="text" placeholder='Örn: "benim adım Misafir" · "sen ChatGPT misin?" · "XOR DSL üret"' autocomplete="off" />
           <button type="button" class="btn btn-primary" id="send-btn">Gönder</button>
         </div>
       </section>
@@ -155,7 +164,7 @@
     </div>
 
     <footer>
-      <span>SphereX Labs · TÜRK v0.3 · ALPER v3</span>
+      <span>SphereX Labs · TÜRK v0.3 · ALPER v3.2</span>
       <a href="../playground/">Playground</a>
       <a href="../turk/">Dokümantasyon</a>
     </footer>
@@ -174,7 +183,9 @@
     const CONTEXT_KEY = "alper_dialog_context_v3";
     const TRAIN_EPOCHS = 110;
     const TRAIN_BATCH = 16;
-    const BRAIN_CACHE_KEY = "alper_brain_weights_v31";
+    const BRAIN_CACHE_KEY = "alper_brain_weights_v32";
+    const GUEST_NAME = "Misafir";
+    const USER_LABEL = "Kullanıcı";
 
     const STOP = new Set([
       "ve","veya","ile","bir","bu","şu","o","da","de","ki","mi","mu","mü","icin","için",
@@ -299,6 +310,8 @@
     const teachPhraseEl = document.getElementById("teach-phrase");
     const teachIntentEl = document.getElementById("teach-intent");
     const teachBtn = document.getElementById("teach-btn");
+    const resetTaughtBtn = document.getElementById("reset-taught-btn");
+    const clearChatBtn = document.getElementById("clear-chat-btn");
 
     let TurkWasmRunner = null, AlperBeyin = null, ready = false, busy = false;
     let brain = null, vocab = [], engineRunner = null;
@@ -376,12 +389,22 @@
       return html;
     }
 
+    function extractTurkBlocks(md) {
+      const blocks = [];
+      const re = /```(?:turk|dsl)?\s*\n([\s\S]*?)```/gi;
+      let m;
+      while ((m = re.exec(String(md || ""))) !== null) {
+        const code = (m[1] || "").trim();
+        if (code && /(?:veri_yukle|model_olustur|katman_ekle|egit\s*\()/i.test(code)) blocks.push(code);
+      }
+      return blocks;
+    }
     function addBubble(who, text, opts = {}) {
       const div = document.createElement("div");
       div.className = `bubble ${who}` + (opts.err ? " err" : "");
       const label = document.createElement("span");
       label.className = "who";
-      label.textContent = who === "user" ? "Siz" : "ALPER";
+      label.textContent = who === "user" ? USER_LABEL : "ALPER";
       div.appendChild(label);
       if (who === "bot") {
         const rich = document.createElement("div");
@@ -407,6 +430,39 @@
         wrap.innerHTML = opts.htmlExtra;
         div.appendChild(wrap);
       }
+      const trainCodes = opts.trainCode
+        ? [opts.trainCode]
+        : (who === "bot" ? extractTurkBlocks(text) : []);
+      if (trainCodes.length && ready) {
+        const wrap = document.createElement("div");
+        wrap.style.marginTop = ".35rem";
+        for (const code of trainCodes) {
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "train-dsl";
+          btn.textContent = "▶ Motoru Bu Kodla Eğit";
+          btn.addEventListener("click", async () => {
+            if (busy || !ready) return;
+            busy = true;
+            btn.disabled = true;
+            try {
+              const r = await trainEngineFromCode(code, "Motor · sohbet DSL");
+              addBubble("bot", `**Canlı eğitim tamam.**\n- Loss: \`${r.loss}\` · Acc: \`${r.acc}\`\n- Sağdaki Canlı Telemetri güncellendi.`, {
+                badges: [{ text: "tek tık eğit", kind: "ok" }],
+                chips: followUpChips("model_egit_xor"),
+              });
+              document.querySelector(".right-stack")?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+            } catch (e) {
+              addBubble("bot", String(e?.message || e), { err: true });
+            } finally {
+              busy = false;
+              btn.disabled = false;
+            }
+          });
+          wrap.appendChild(btn);
+        }
+        div.appendChild(wrap);
+      }
       if (who === "bot" && opts.chips?.length) {
         const chips = document.createElement("div");
         chips.className = "chips";
@@ -422,6 +478,51 @@
       }
       chatEl.appendChild(div);
       chatEl.scrollTop = chatEl.scrollHeight;
+    }
+    function displayName() {
+      return profile.name || GUEST_NAME;
+    }
+    function greetSuffix() {
+      return profile.name ? `, **${profile.name}**` : `, **${GUEST_NAME}**`;
+    }
+    function showWelcome() {
+      addBubble("bot",
+        `**Hoş geldiniz.**\n\nBen **ALPER** — harici bir LLM veya bulut API’si **kullanmam**.\n` +
+        `Tamamen tarayıcınızda çalışan yerli **\`turk\`** sinir ağıyım:\n` +
+        `- Niyet beyni: **TF-IDF** (uni+bigram) → Sequential **MLP**\n` +
+        `- Motor: **Rust → WASM** (\`.turk\` DSL ile canlı eğitim)\n` +
+        `- Öğretilen cümleler: **\`localStorage\`** (sayfa yenilense hatırlar)\n\n` +
+        `Deneyin: «sen kimsin», «chatgpt mi bu», «XOR DSL üret», «100 dolar kaç lira».`,
+        {
+          chips: [
+            { label: "Sen kimsin?", command: "sen kimsin" },
+            { label: "ChatGPT mi?", command: "chatgpt mi bu" },
+            { label: "XOR DSL üret", command: "XOR DSL üret" },
+            { label: "Nasıl çalışıyorsun?", command: "nasıl çalışıyorsun" },
+          ],
+        }
+      );
+    }
+    function lowConfidenceTeachGuide(text, classified) {
+      const confPct = ((classified?.confidence || 0) * 100).toFixed(1);
+      addBubble("bot",
+        `Bu girdiyi henüz **güvenle bilmiyorum** (güven %${confPct}).\n\n` +
+        `Alttaki **Öğret & Yeniden Eğit** alanına cümleyi yazıp bir niyet seçin — yaklaşık **1 saniye**de beynime eklerim ` +
+        `ve \`localStorage\`’da kalır.\n\n` +
+        `Örnek: \`${text.slice(0, 48)}${text.length > 48 ? "…" : ""}\` → uygun niyet\n` +
+        `veya sohbette: \`Öğren: ${text.slice(0, 40)} -> kimlik_sohbet\``,
+        {
+          badges: [{ text: `düşük güven · %${confPct}` }],
+          chips: [
+            { label: "Sen kimsin?", command: "sen kimsin" },
+            { label: "Sistem durumu", command: "sistem durumu" },
+            { label: "ReLU nedir?", command: "relu nedir" },
+          ],
+        }
+      );
+      teachPhraseEl.value = text;
+      teachPhraseEl.focus();
+      teachPhraseEl.scrollIntoView({ behavior: "smooth", block: "nearest" });
     }
 
     function updateChart(metrics, modeLabel) {
@@ -663,28 +764,56 @@
       else if (/\b(ethereum|eth)\b/.test(n)) focus = "ETH";
       return { amount, focus };
     }
+    async function fetchErApiRates(base) {
+      const url = `https://open.er-api.com/v6/latest/${encodeURIComponent(base)}`;
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 9000);
+      try {
+        const res = await fetch(url, { signal: ctrl.signal });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+        if (data?.result !== "success" || !data?.rates) {
+          throw new Error(data?.["error-type"] || "kur yanıtı geçersiz");
+        }
+        return data;
+      } finally {
+        clearTimeout(timer);
+      }
+    }
     async function fetchDoviz(text) {
       const { amount, focus } = parseCurrencyRequest(text);
       const lines = [];
       const badges = [];
-      try {
-        const usd = await (await fetch("https://api.frankfurter.app/latest?from=USD&to=TRY,EUR")).json();
-        const eur = await (await fetch("https://api.frankfurter.app/latest?from=EUR&to=TRY")).json();
-        const usdTry = Number(usd?.rates?.TRY);
-        const usdEur = Number(usd?.rates?.EUR);
-        const eurTry = Number(eur?.rates?.TRY);
-        if (Number.isFinite(usdTry)) {
-          lines.push(`- **1 USD** = \`${usdTry.toFixed(4)} TRY\` → **${amount} USD** ≈ \`${(amount * usdTry).toFixed(2)} TRY\``);
-          badges.push({ text: `USD/TRY ${usdTry.toFixed(2)}`, kind: "ok" });
+      const wantFiat = focus === "ALL" || focus === "USD" || focus === "EUR" || focus === "GBP";
+      if (wantFiat) {
+        try {
+          const bases = focus === "ALL" ? ["USD", "EUR", "GBP"] : [focus];
+          const seen = new Set();
+          for (const base of bases) {
+            if (seen.has(base)) continue;
+            seen.add(base);
+            const data = await fetchErApiRates(base);
+            const tryRate = Number(data.rates?.TRY);
+            if (!Number.isFinite(tryRate)) continue;
+            lines.push(
+              `- **1 ${base}** = \`${tryRate.toFixed(4)} TRY\` → **${amount} ${base}** ≈ \`${(amount * tryRate).toFixed(2)} TRY\``
+            );
+            badges.push({ text: `${base}/TRY ${tryRate.toFixed(2)}`, kind: "ok" });
+            if (base === "USD" && Number.isFinite(Number(data.rates?.EUR))) {
+              lines.push(`- **1 USD** ≈ \`${Number(data.rates.EUR).toFixed(4)} EUR\``);
+            }
+            if (data.time_last_update_utc) {
+              lines.push(`- Güncelleme: \`${data.time_last_update_utc}\``);
+            }
+          }
+          if (!lines.length) throw new Error("TRY kuru alınamadı");
+          lines.push("- Kaynak: [open.er-api.com](https://www.exchangerate-api.com) (CORS, anahtarsız)");
+        } catch (e) {
+          const msg = e?.name === "AbortError" ? "zaman aşımı" : (e?.message || String(e));
+          lines.push(`- Döviz servisine şu an ulaşılamıyor (${msg}).`);
+          lines.push("- Lütfen biraz sonra tekrar deneyin veya «sistem durumu» ile Kokpit’i doğrulayın.");
+          badges.push({ text: "kur fallback", kind: "" });
         }
-        if (Number.isFinite(eurTry)) {
-          lines.push(`- **1 EUR** = \`${eurTry.toFixed(4)} TRY\` → **${amount} EUR** ≈ \`${(amount * eurTry).toFixed(2)} TRY\``);
-          badges.push({ text: `EUR/TRY ${eurTry.toFixed(2)}`, kind: "ok" });
-        }
-        if (Number.isFinite(usdEur)) lines.push(`- **1 USD** ≈ \`${usdEur.toFixed(4)} EUR\``);
-        lines.push(`- Kaynak: [Frankfurter](https://www.frankfurter.app) · tarih: \`${usd?.date || eur?.date || "?"}\``);
-      } catch (e) {
-        lines.push(`- Frankfurter hatası: ${e.message || e}`);
       }
       if (focus === "BTC" || focus === "ETH" || /\bkripto|bitcoin|ethereum|btc|eth\b/.test(normalizeTr(text))) {
         try {
@@ -699,6 +828,9 @@
         } catch (_) {
           lines.push("- Kripto fiyatı alınamadı (CoinGecko).");
         }
+      }
+      if (!lines.length) {
+        lines.push("- Uygun kur verisi bulunamadı. Örnek: «100 dolar kaç lira», «50 euro kaç tl», «sterlin».");
       }
       return {
         body: `**Canlı döviz** (çarpan: **${amount}**, odak: \`${focus}\`)\n` + lines.join("\n"),
@@ -795,16 +927,19 @@
       ).join("");
     }
 
-    async function trainEngine(preset, label) {
-      const kod = ENGINE_PRESETS[preset];
-      if (!kod) throw new Error("preset yok: " + preset);
+    async function trainEngineFromCode(kod, label, preset = "custom") {
+      if (!TurkWasmRunner) throw new Error("WASM motoru henüz hazır değil.");
+      const code = String(kod || "").trim();
+      if (!code) throw new Error("Eğitilecek .turk kodu boş.");
       engineRunner = null; setupInference(0);
       const runner = new TurkWasmRunner();
-      const sonuc = runner.calistir_kod(kod);
+      const sonuc = runner.calistir_kod(code);
       engineRunner = runner;
       updateChart(sonuc.metrics || [], label);
       summaryEl.textContent = sonuc.model_summary || "(özet yok)";
       setupInference(sonuc.input_dim || runner.girdi_boyutu() || 2);
+      predictBtn.disabled = false;
+      downloadBtn.disabled = false;
       const last = (sonuc.metrics || []).at(-1);
       const metrics = {
         loss: last ? last.loss.toFixed(4) : "?",
@@ -814,6 +949,11 @@
       context.lastModelMetrics = metrics;
       saveContext(context);
       return metrics;
+    }
+    async function trainEngine(preset, label) {
+      const kod = ENGINE_PRESETS[preset];
+      if (!kod) throw new Error("preset yok: " + preset);
+      return trainEngineFromCode(kod, label, preset);
     }
     function enginePredict(features) {
       if (!engineRunner) throw new Error("Önce motor modeli eğitin.");
@@ -1039,13 +1179,13 @@
       ];
       memory.push({ role: "user", text, intent, confidence, t: Date.now() });
       let chips = followUpChips(intent);
-      const greetName = profile.name ? `, **${profile.name}**` : "";
+      const greetName = greetSuffix();
 
       if (intent === "selamlama") {
-        addBubble("bot", `Selam${greetName}!\n\nBen **ALPER v${ALPER_VERSION}** — \`alper_beyin.js\` + turk WASM.\n- **${INTENTS.length} niyet** · 1000+ örnek · ${Object.keys(ARTICLES).length}+ makale\n- Unigram+bigram TF-IDF → MLP \`64→32→${INTENTS.length}\`\n- Harici LLM yok\n\nNasıl yardımcı olayım?`, { badges, chips });
+        addBubble("bot", `Selam${greetName}!\n\nBen **ALPER v${ALPER_VERSION}** — \`alper_beyin.js\` + turk WASM.\n- **${INTENTS.length} niyet** · 1000+ örnek · ${Object.keys(ARTICLES).length}+ makale\n- Unigram+bigram TF-IDF → MLP \`64→32→${INTENTS.length}\`\n- Harici LLM yok — tamamen tarayıcı içi yerli ağ\n\nNasıl yardımcı olayım?`, { badges, chips });
         setDialogContext(intent, "selamlama");
       } else if (intent === "hal_hatir") {
-        addBubble("bot", `Teşekkürler${greetName} — yerel WASM, yorulmam.\n- Beyin: ${brain ? "eğitilmiş" : "yok"}\n- Motor: ${engineRunner ? "yüklü" : "bekliyor"}\n- Profil: ${profile.name || "isim yok"}\n\nSizin gününüz nasıl?`, { badges, chips });
+        addBubble("bot", `Teşekkürler${greetName} — yerel WASM, yorulmam.\n- Beyin: ${brain ? "eğitilmiş" : "yok"}\n- Motor: ${engineRunner ? "yüklü" : "bekliyor"}\n- Profil: **${displayName()}**\n\nSizin gününüz nasıl?`, { badges, chips });
         setDialogContext(intent, "hal_hatir");
       } else if (intent === "vedalasma") {
         addBubble("bot", `Görüşürüz${greetName}.\n- Profiliniz \`localStorage\`’da duruyor\n- Döndüğünüzde kaldığınız kavramdan devam edebiliriz\n\nHoşça kalın.`, { badges, chips });
@@ -1058,7 +1198,51 @@
         addBubble("bot", `**Kısa espri**${greetName}\n\n${joke}\n\n_(Loss’unuz düşsün.)_`, { badges, chips });
         setDialogContext(intent, "mizah");
       } else if (intent === "kimlik_sohbet") {
-        addBubble("bot", `**Ben ALPER v${ALPER_VERSION}.**\n- Üretici: **SphereX Labs**\n- Motor: Rust \`turk-ml-framework\` → WASM\n- Beyin: TF-IDF (uni+bi) → MLP · **${INTENTS.length} niyet**\n- Yerel makaleler: **${Object.keys(ARTICLES).length}+**\n- **Harici LLM / OpenAI / Groq yok**`, { badges, chips });
+        const nKim = normalizeTr(text);
+        let body =
+          `**Ben ALPER v${ALPER_VERSION}.**\n` +
+          `- Üretici: **SphereX Labs**\n` +
+          `- Motor: Rust \`turk-ml-framework\` → **WASM**\n` +
+          `- Beyin: **TF-IDF** (uni+bi) → Sequential **MLP** · **${INTENTS.length} niyet**\n` +
+          `- Yerel makaleler: **${Object.keys(ARTICLES).length}+**\n` +
+          `- **Harici LLM / OpenAI / ChatGPT / Groq yok** — sıfır bulut çıkarım API’si`;
+        if (/chatgpt|gpt|openai|claude|gemini|llm mi|dis api|harici api|bulut model/.test(nKim)) {
+          body =
+            `**Hayır — ChatGPT / bulut LLM değilim.**\n\n` +
+            `ALPER, SphereX Labs’ın **yerli \`turk\`** çerçevesinde, tarayıcıda eğitilen bir **niyet sınıflandırıcısı**:\n` +
+            `- Girdi → TF-IDF vektörü → Sequential MLP → niyet etiketi\n` +
+            `- Ağırlıklar WASM’da; API anahtarı yok\n` +
+            `- Üretici metin modeli değilim; bilmediğim cümleyi alttan **öğretebilirsiniz**`;
+        } else if (/hangi model|model kullan|ne model|hangi ag|hangi ağ|hangi mimari/.test(nKim)) {
+          body =
+            `**Model:** yerli Sequential **MLP** + **TF-IDF** (unigram+bigram).\n` +
+            `- Katmanlar tipik: \`vocab → 64 → 32 → ${INTENTS.length}\` (Softmax/CE)\n` +
+            `- Çalıştırma: **Rust → WASM** (\`TurkWasmRunner\` / \`AlperBeyin\`)\n` +
+            `- Dış model ID’si yok; sürüm: **ALPER v${ALPER_VERSION}**`;
+        } else if (/nasil calisiyorsun|nasıl çalışıyorsun|beynin nasil|nasil egit|pipeline/.test(nKim)) {
+          body =
+            `**Nasıl çalışırım**\n` +
+            `1. Cümlenizi Türkçe tokenize ederim (stem + bigram)\n` +
+            `2. TF-IDF ile vektörlerim\n` +
+            `3. WASM MLP niyeti seçer (güven skoru)\n` +
+            `4. Niyete göre yerel yanıt / döviz / DSL / makale\n` +
+            `5. Düşük güvende sizi **Öğret & Yeniden Eğit** alanına yönlendiririm\n\n` +
+            `_Hiçbir mesaj dış LLM’e gitmez._`;
+        } else if (/rust|wasm|webassembly/.test(nKim)) {
+          body =
+            `**Rust / WASM nedir (benim için)?**\n` +
+            `- **Rust:** \`turk-ml-framework\` motorunun yazıldığı dil (güvenli, hızlı)\n` +
+            `- **WASM:** Aynı motorun tarayıcıda çalışması — native’e yakın hız, JS köprüsü\n` +
+            `- Kokpit sağ panel: \`.turk\` DSL → WASM eğitim → Canlı Telemetri\n` +
+            `- Sohbet beyni de aynı paket üzerinden \`AlperBeyin\` ile eğitilir`;
+        }
+        chips = [
+          { label: "ChatGPT mi?", command: "chatgpt mi bu" },
+          { label: "Nasıl çalışıyorsun?", command: "nasıl çalışıyorsun" },
+          { label: "Rust/WASM nedir?", command: "rust wasm nedir" },
+          ...chips.slice(0, 1),
+        ];
+        addBubble("bot", body, { badges, chips });
         setDialogContext(intent, "kimlik");
       } else if (intent === "kullanici_hafiza") {
         const n = normalizeTr(text);
@@ -1076,10 +1260,10 @@
           if (profile.name) {
             addBubble("bot", `Sizi **${profile.name}** olarak tanıyorum.${profile.role ? `\n- Rol: **${profile.role}**` : ""}`, { badges, chips });
           } else {
-            addBubble("bot", "Henüz adınızı bilmiyorum.\n\nÖrnek: **«benim adım Deniz»**", { badges, chips });
+            addBubble("bot", `Henüz özel adınız yok — sizi **${GUEST_NAME}** olarak görüyorum.\n\nÖrnek: **«benim adım Kullanıcı»**`, { badges, chips });
           }
         } else {
-          addBubble("bot", `Profil:\n- Ad: **${profile.name || "(yok)"}**\n- Rol: **${profile.role || "(yok)"}**`, { badges, chips });
+          addBubble("bot", `Profil:\n- Ad: **${displayName()}**\n- Rol: **${profile.role || "(yok)"}**`, { badges, chips });
         }
         setDialogContext(intent, "kullanici_hafiza");
       } else if (intent === "motivasyon_tavsiye") {
@@ -1111,7 +1295,9 @@
         setDialogContext(intent, "derin_mlp", { lastModelMetrics: r });
       } else if (intent === "kod_uretme_dsl") {
         const { kind, code } = dslFor(text);
-        addBubble("bot", `**Üretilen \`.turk\` DSL** (\`${kind}\`):\n\n\`\`\`turk\n${code}\n\`\`\`\n\nChip ile eğitime geçebilirsiniz.`, { badges, chips });
+        addBubble("bot", `**Üretilen \`.turk\` DSL** (\`${kind}\`):\n\n\`\`\`turk\n${code}\n\`\`\`\n\nAlttaki **▶ Motoru Bu Kodla Eğit** ile sağ paneli anında güncelleyin.`, {
+          badges, chips, trainCode: code,
+        });
         setDialogContext(intent, "dsl_" + kind);
       } else if (intent === "hiperparametre_ayar") {
         addBubble("bot", `**Hiperparametreler**\n- XOR: Adam \`lr=0.05\`, MSE, batch=4, ~120 epoch\n- Derin MLP: Adam \`lr=0.03\`, batch=4, sabır=25\n- **ALPER v3 beyin:** Adam \`lr=0.035\`, batch=**16**, epoch=**110**, CE+Softmax\n- Loss salınıyorsa lr’yi yarıya indirin`, { badges, chips });
@@ -1145,7 +1331,7 @@
         }
         setDialogContext(intent, "export");
       } else if (intent === "doviz_kuru") {
-        addBubble("bot", "Canlı kurlar alınıyor (Frankfurter)…", { badges });
+        addBubble("bot", "Canlı kurlar alınıyor (open.er-api.com)…", { badges });
         const res = await fetchDoviz(text);
         addBubble("bot", res.body, { badges: [...badges, ...(res.badges || [])], chips });
         setDialogContext(intent, "doviz");
@@ -1181,7 +1367,8 @@
         setDialogContext(intent, expl.key || normalizeTr(text).slice(0, 40), expl.key ? { lastConcept: expl.key } : {});
       } else if (intent === "sistem_durumu") {
         const st = datasetStats();
-        addBubble("bot", `**Sistem raporu**${greetName}\n- WASM: ${ready ? "hazır" : "yok"}\n- ALPER v${ALPER_VERSION}: ${brain ? "eğitilmiş" : "yok"} (vocab=${vocab.length})\n- Niyet: **${st.intents}** · Örnek: **${st.total}** · Makale: **${st.articles}**\n- Motor: ${engineRunner ? `var (girdi=${engineRunner.girdi_boyutu()})` : "yok"}\n- Profil: **${profile.name || "—"}**\n- lastIntent: \`${context.lastIntent || "—"}\` · lastConcept: \`${context.lastConcept || "—"}\`\n- Harici LLM: **yok**`, { badges, chips });
+        const taughtN = loadTaught().length;
+        addBubble("bot", `**Sistem raporu**${greetName}\n- WASM: ${ready ? "hazır" : "yok"}\n- ALPER v${ALPER_VERSION}: ${brain ? "eğitilmiş" : "yok"} (vocab=${vocab.length})\n- Niyet: **${st.intents}** · Örnek: **${st.total}** · Makale: **${st.articles}**\n- Öğretilen (localStorage): **${taughtN}**\n- Motor: ${engineRunner ? `var (girdi=${engineRunner.girdi_boyutu()})` : "yok"}\n- Profil: **${displayName()}**${profile.role ? ` · ${profile.role}` : ""}\n- lastIntent: \`${context.lastIntent || "—"}\` · lastConcept: \`${context.lastConcept || "—"}\`\n- Harici LLM: **yok**`, { badges, chips });
         setDialogContext(intent, "sistem");
       } else if (intent === "performans_f32_blas") {
         const a = lookupArticle("f32_f64") || lookupArticle("blas");
@@ -1220,8 +1407,12 @@
 
       if (/\bbenim ad[ıi]m ne\b/.test(n) || toksJoined.includes("benim_adim_ne")) {
         classified = { ...classified, intent: "kullanici_hafiza", confidence: Math.max(classified.confidence, 0.9) };
-      } else if (/\bsenin ad[ıi]n ne\b/.test(n) || toksJoined.includes("senin_adin_ne")) {
-        classified = { ...classified, intent: "kimlik_sohbet", confidence: Math.max(classified.confidence, 0.9) };
+      } else if (
+        /\bsenin ad[ıi]n ne\b/.test(n) || toksJoined.includes("senin_adin_ne") ||
+        /\b(sen kimsin|kimsin sen|chatgpt|hangi modeli|nasil calisiyorsun|nasıl çalışıyorsun|llm kullan|openai|groq|harici api)\b/.test(n) ||
+        /\b(rust\s*wasm|wasm nedir|webassembly)\b/.test(n)
+      ) {
+        classified = { ...classified, intent: "kimlik_sohbet", confidence: Math.max(classified.confidence, 0.92) };
       } else if (/^(neden|detay|acikla|açıkla|peki|nasil|nasıl|devam|uygula|dezavantaj|ornek|örnek)\b/.test(n) || classified.intent === "takip_detay") {
         if (context.lastIntent && classified.confidence < 0.85) {
           classified = { ...classified, intent: "takip_detay", confidence: Math.max(classified.confidence, 0.8) };
@@ -1254,6 +1445,37 @@
       } else if (shouldWebFallback(classified, cmd)) {
         webFallback = true;
         classified = { ...classified, intent: "web_arastirma" };
+      }
+
+      const safeIntents = new Set([
+        "selamlama", "hal_hatir", "vedalasma", "tesekkur", "mizah_sohbet", "kimlik_sohbet",
+        "kullanici_hafiza", "saat_tarih", "hesaplama", "doviz_kuru", "haber_gundem",
+        "sistem_durumu", "web_arastirma", "kavram_aciklama", "rust_mimari_soru", "takip_detay",
+      ]);
+      const mostlyOov = classified.tokenCount > 0 && classified.oovRatio >= 0.55;
+      if (
+        !webFallback &&
+        classified.confidence < CONFIDENCE_GATE &&
+        !safeIntents.has(classified.intent) &&
+        !isPureGreeting(cmd) &&
+        !localArt &&
+        (mostlyOov || classified.confidence < 0.55)
+      ) {
+        lowConfidenceTeachGuide(cmd, classified);
+        return;
+      }
+      if (
+        !webFallback &&
+        classified.confidence < 0.45 &&
+        !isPureGreeting(cmd) &&
+        !localArt &&
+        classified.intent !== "web_arastirma" &&
+        classified.intent !== "doviz_kuru" &&
+        classified.intent !== "haber_gundem" &&
+        classified.intent !== "kimlik_sohbet"
+      ) {
+        lowConfidenceTeachGuide(cmd, classified);
+        return;
       }
 
       busy = true; sendBtn.disabled = true;
@@ -1296,9 +1518,35 @@
       try {
         const s = await teachExample(phrase, intent, true);
         teachPhraseEl.value = "";
-        addBubble("bot", `Öğretme tamam · doğruluk **%${((s.final_accuracy || 0) * 100).toFixed(1)}**.`);
+        addBubble("bot", `Öğretme tamam · doğruluk **%${((s.final_accuracy || 0) * 100).toFixed(1)}**.\n- Kayıt: \`localStorage\` (\`${TAUGHT_KEY}\`)`);
       } catch (e) { addBubble("bot", String(e?.message || e), { err: true }); }
       finally { busy = false; teachBtn.disabled = false; retrainBtn.disabled = false; }
+    });
+    clearChatBtn?.addEventListener("click", () => {
+      chatEl.innerHTML = "";
+      showWelcome();
+      setStatus("Sohbet temizlendi", "ok");
+    });
+    resetTaughtBtn?.addEventListener("click", async () => {
+      if (busy) return;
+      const n = loadTaught().length;
+      if (!n) {
+        addBubble("bot", "Sıfırlanacak öğretilen cümle yok.");
+        return;
+      }
+      if (!window.confirm(`${n} öğretilen cümleyi silip beyni yeniden eğitelim mi?`)) return;
+      busy = true; resetTaughtBtn.disabled = true; teachBtn.disabled = true; retrainBtn.disabled = true;
+      try {
+        saveTaught([]);
+        try { localStorage.removeItem(BRAIN_CACHE_KEY); } catch (_) {}
+        addBubble("bot", `Öğretilenler sıfırlandı (${n} kayıt). Beyin yeniden eğitiliyor…`);
+        const s = await trainAlperBrain({ force: true });
+        addBubble("bot", `Temel beyin hazır. Doğruluk **%${((s.final_accuracy || 0) * 100).toFixed(1)}**.`);
+      } catch (e) { addBubble("bot", String(e?.message || e), { err: true }); }
+      finally {
+        busy = false; resetTaughtBtn.disabled = false;
+        teachBtn.disabled = !ready; retrainBtn.disabled = !ready;
+      }
     });
     predictBtn.addEventListener("click", () => {
       try { addBubble("bot", enginePredict(readInputs()), { chips: followUpChips("canli_tahmin") }); }
@@ -1327,6 +1575,7 @@
     }
 
     async function initWasm() {
+      showWelcome();
       try {
         const mod = await import("../playground/pkg/turk.js");
         await mod.default();
@@ -1336,10 +1585,11 @@
         retrainBtn.disabled = false;
         teachBtn.disabled = false;
         const st = datasetStats();
+        const taughtN = loadTaught().length;
         setStatus("WASM yüklendi — beyin eğitiliyor…", "ok");
-        addBubble("bot", `Merhaba${profile.name ? `, **${profile.name}**` : ""}. Ben **ALPER v${ALPER_VERSION}**.\n\n- ${st.intents} niyet · ${st.total} örnek · ${st.articles} makale\n- Önbellekli açılış · döviz + gündem\n- Mini-batch ${TRAIN_BATCH} · ${TRAIN_EPOCHS} epoch (yalnızca ilk/yeniden eğitim)`);
+        addBubble("bot", `Merhaba${greetSuffix()}. Ben **ALPER v${ALPER_VERSION}**.\n\n- ${st.intents} niyet · ${st.total} örnek · ${st.articles} makale\n- Öğretilen (kalıcı): **${taughtN}**\n- Önbellekli açılış · open.er-api döviz + gündem\n- Mini-batch ${TRAIN_BATCH} · ${TRAIN_EPOCHS} epoch (yalnızca ilk/yeniden eğitim)`);
         await trainAlperBrain({ force: false });
-        addBubble("bot", `Beyin hazır. Deneyin:\n- «benim adım Deniz» · «relu nedir» · «bunu biraz daha aç»\n- «XOR DSL üret» · «aşırı uyum nasıl çözülür»\n- Öğret: \`Öğren: saati söylesene -> saat_tarih\``, {
+        addBubble("bot", `Beyin hazır. Deneyin:\n- «sen kimsin» · «chatgpt mi bu» · «nasıl çalışıyorsun»\n- «XOR DSL üret» → **▶ Motoru Bu Kodla Eğit**\n- «100 dolar kaç lira» · Öğret: \`Öğren: saati söylesene -> saat_tarih\``, {
           chips: followUpChips("selamlama"),
         });
       } catch (e) {
@@ -1349,7 +1599,7 @@
       }
     }
 
-    console.info("[ALPER v3]", datasetStats());
+    console.info("[ALPER v3.2]", datasetStats());
     initSpeech();
     initWasm();
   </script>

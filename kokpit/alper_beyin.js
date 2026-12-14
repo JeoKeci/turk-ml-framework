@@ -1,5 +1,5 @@
 // ALPER v3 beyin verisi — otomatik üretim / bakım: _gen_alper_beyin.py
-export const ALPER_VERSION = "3.1";
+export const ALPER_VERSION = "3.2";
 export const INTENTS = [
   "selamlama",
   "hal_hatir",
@@ -112,15 +112,18 @@ export const DATASET = {
     "adını söyler misin", "kendini açıkla", "spherex nedir senin için", "harici llm yok mu",
     "tamamen yerel misin", "beynin nasıl çalışıyor", "kaç niyetin var", "alper v3 misin",
     "gök türk kokpit misin", "kim yarattı seni", "hangi dilde yazıldın", "rust ile mi",
-    "tanıtım yap",
+    "tanıtım yap", "chatgpt mi bu", "chatgpt misin", "sen chatgpt misin", "gpt misin",
+    "hangi modeli kullanıyorsun", "hangi model bu", "ne modeli kullanıyorsun", "modelin ne",
+    "rust wasm nedir", "wasm nedir alper", "webassembly nedir", "sıfır dış api mi",
+    "tf idf mlp misin", "sequential mlp mi", "bulut api var mı", "claude misin",
   ],
   kullanici_hafiza: [
-    "benim adım deniz", "adım ayşe", "ismim mehmet", "benim ismim zeynep",
+    "benim adım kullanıcı", "adım misafir", "ismim mehmet", "benim ismim zeynep",
     "ben ali", "benim adım ne", "adımı hatırlıyor musun", "beni tanıyor musun",
     "ben kimim", "profilimi söyle", "kayıtlı adım ne", "adımı unutma",
     "adımı kaydet", "beni hatırla", "benim adım can", "adım elif",
-    "ismim burak", "benim adım deniz", "adım kaya", "ben mühendisım",
-    "ben geliştiriciyim", "ben öğrenciyim", "rolümü kaydet", "adımı hatırla deniz",
+    "ismim burak", "benim adım misafir", "adım kaya", "ben mühendisım",
+    "ben geliştiriciyim", "ben öğrenciyim", "rolümü kaydet", "adımı hatırla kullanıcı",
     "benim adım zeynep", "ismi kaydet", "beni tanı", "hafızanda adım var mı",
     "profilim nedir", "kullanıcı profilim", "adımı söyle", "beni biliyor musun",
     "adımı unuttun mu", "benim adım ahmet", "adım fatma", "benim adım emre",
@@ -180,7 +183,7 @@ export const DATASET = {
     "kaç tl bir dolar", "bir euro kaç lira", "döviz sor", "kurları söyle",
     "usd kaç try", "eur kaç try", "dolar fiyatı", "euro fiyatı",
     "200 dolar kaç tl", "75 euro kaç lira", "döviz hesapla", "kur hesapla",
-    "frankfurter kur", "canlı döviz", "anlık kur", "exchange rate",
+    "open er api kur", "canlı döviz", "anlık kur", "exchange rate",
     "dolar euro kuru", "try kurları", "tl karşılığı dolar", "tl karşılığı euro",
     "kripto bitcoin kaç tl", "btc try", "ethereum kaç tl", "kripto kurları",
     "dolar yükseldi mi", "euro düştü mü",
@@ -657,14 +660,14 @@ export const ARTICLE_ALIASES = {
 };
 
 export const HINTS = [
-  "Selam",
-  "Benim adım Deniz",
-  "Dolar kaç tl",
+  "Sen kimsin",
+  "ChatGPT mi bu",
+  "Hangi modeli kullanıyorsun",
+  "Nasıl çalışıyorsun",
+  "Rust wasm nedir",
   "100 dolar kaç lira",
-  "Günün haberleri",
-  "Teknoloji haberleri",
-  "XOR modelini eğit",
-  "ReLU'yu anlat",
+  "50 euro kaç tl",
+  "XOR DSL üret",
   "Sistem durumu"
 ];
 

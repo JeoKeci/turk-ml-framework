@@ -121,6 +121,7 @@ Detaylı kurulum için [INSTALL.md](INSTALL.md).
 | *(varsayılan)* | `f64` hassasiyet + CSV veri akışı + `parallel` (Rayon ile `cihaz=paralel`) |
 | `indir` | *(varsayılan)* `turk veri mnist` için HTTP + gzip (MNIST'i indirip CSV'ye çevirir) |
 | `f32` | Tek hassasiyet (`Float = f32`) — daha az bellek, daha hızlı SIMD |
+| `cuda` | `cihaz=gpu`: büyük matris çarpımları NVIDIA GPU'da (cuBLAS, çalışma anında yüklenir; derlemek için CUDA gerekmez). Gerçek GPU'da henüz doğrulanmadı, bkz. [docs/performans.md](docs/performans.md) |
 | `blas` | **Şu an etkisiz** iskelet bayrak. Gerçek BLAS için kendi `Cargo.toml`'unuzda `ndarray/blas` + `blas-src` bağlayın (bkz. `Cargo.toml` notu). |
 | `wasm` | Tarayıcı playground köprüsü (`wasm-bindgen`) |
 | `gui` / `cli` / `full` | Arayüz ve yardımcı araç setleri |

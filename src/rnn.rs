@@ -542,26 +542,26 @@ mod tests {
         ] {
             let mut k = katman.clone();
             k.weights[idx] += eps;
-            let artı = kayip(&mut k, &x);
+            let arti = kayip(&mut k, &x);
             k.weights[idx] -= 2.0 * eps;
             let eksi = kayip(&mut k, &x);
-            kontrol(gw[idx], (artı - eksi) / (2.0 * eps), &format!("dW{idx:?}"));
+            kontrol(gw[idx], (arti - eksi) / (2.0 * eps), &format!("dW{idx:?}"));
         }
         for j in [0, gb.ncols() / 2, gb.ncols() - 1] {
             let mut k = katman.clone();
             k.biases[[0, j]] += eps;
-            let artı = kayip(&mut k, &x);
+            let arti = kayip(&mut k, &x);
             k.biases[[0, j]] -= 2.0 * eps;
             let eksi = kayip(&mut k, &x);
-            kontrol(gb[[0, j]], (artı - eksi) / (2.0 * eps), &format!("db[{j}]"));
+            kontrol(gb[[0, j]], (arti - eksi) / (2.0 * eps), &format!("db[{j}]"));
         }
         for idx in [(0, 0), (1, 7), (0, sekans * giris - 1)] {
             let mut xp = x.clone();
             xp[idx] += eps;
-            let artı = kayip(&mut katman.clone(), &xp);
+            let arti = kayip(&mut katman.clone(), &xp);
             xp[idx] -= 2.0 * eps;
             let eksi = kayip(&mut katman.clone(), &xp);
-            kontrol(gx[idx], (artı - eksi) / (2.0 * eps), &format!("dx{idx:?}"));
+            kontrol(gx[idx], (arti - eksi) / (2.0 * eps), &format!("dx{idx:?}"));
         }
     }
 

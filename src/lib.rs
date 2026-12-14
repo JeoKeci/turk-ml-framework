@@ -54,6 +54,9 @@ pub mod cnn;
 // Tekrarlayan katmanlar (RNN / LSTM / GRU)
 pub mod rnn;
 
+// Öz-dikkat (self-attention) katmanı
+pub mod dikkat;
+
 // Türkçe metin işleme ve alt-sözcük (BPE) tokenizer
 pub mod metin;
 

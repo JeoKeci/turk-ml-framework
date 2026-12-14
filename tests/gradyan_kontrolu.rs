@@ -120,6 +120,18 @@ fn katman_gradyanlari() {
         14,
         2,
     );
+    katman_kontrol(
+        "Conv2D softmax",
+        Box::new(Conv2D::new(4, 4, 1, 2, 3, Activation::Softmax).unwrap()),
+        16,
+        2,
+    );
+    katman_kontrol(
+        "Conv1D softmax",
+        Box::new(Conv1D::new(2, 3, 3, 1, 5, Activation::Softmax).unwrap()),
+        10,
+        2,
+    );
     katman_kontrol("BatchNorm", Box::new(BatchNormalization::new(4)), 4, 5);
 }
 

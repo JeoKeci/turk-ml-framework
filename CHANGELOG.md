@@ -46,6 +46,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - softmax'ın türevi 1 sayılıyordu; artık tam Jacobian uygulanır (`Activation::geri_yay`),
     kayıplar olasılıklara göre gerçek türevi döndürür. softmax + MSE/Huber gibi birleşimler
     doğru eğitilir; softmax + çapraz entropi aynı sonucu verir
+    (Dense, Conv1D ve Conv2D katmanlarında)
   - `swish` ileri hesaplamada kendi türevini döndürüyordu
 - Precision / Recall / F1 gerçek tanımlarıyla hesaplanır (ikilide pozitif sınıf, çok
   sınıflıda makro ortalama); önceden üçü de doğruluğu veriyordu

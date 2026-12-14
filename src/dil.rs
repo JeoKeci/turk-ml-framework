@@ -1466,7 +1466,13 @@ impl TurkDil {
                 self.harici_model_bekleniyor = true;
                 return Ok(Value::None);
             }
-            let model = crate::onnx::import_onnx(&dosya)?;
+            let mut model = crate::onnx::import_onnx(&dosya)?;
+            // ONNX optimizer/kayıp taşımaz; JSON yüklemesi gibi doğrudan tahmin
+            // yapılabilsin diye varsayılan Adam + MSE ile derlenir.
+            // Eğitimden önce derle(...) ile değiştirilebilir.
+            if !model.is_compiled() {
+                model.compile_boxed(Box::new(Adam::new(0.001, 0.9, 0.999, 1e-8)));
+            }
             let katman = model.layers.len();
             self.model = Some(model);
             self.harici_model_bekleniyor = false;
@@ -1475,7 +1481,7 @@ impl TurkDil {
             }
             Ok(Value::Text(format!(
                 "ONNX'ten yüklendi: {dosya} ({katman} katman). \
-                 Tahmin ya da eğitim için önce derle(...) çağırın."
+                 Tahmine hazır; farklı optimizer/kayıpla eğitmek için derle(...) çağırın."
             )))
         }
     }
@@ -2675,6 +2681,27 @@ mod tests {
     }
 
     #[test]
+    fn bilinmeyen_katman_parametresi_hata_verir() {
+        let mut dil = TurkDil::new();
+        dil.calistir("model_olustur()").unwrap();
+        for (komut, beklenen) in [
+            ("katman_ekle(yogun(4, 2, \"relu\", filtre=3))", "filtre"),
+            (
+                "katman_ekle(lstm(giris=4, gizli=4, sekans=2, birimm=3))",
+                "birimm",
+            ),
+            ("katman_ekle(yogun(4, 2, \"relu\", 5))", "konumsal"),
+            ("katman_ekle(conv2d(4, 6, 1, 2, 7))", "büyük olamaz"),
+        ] {
+            let hata = dil.calistir(komut).unwrap_err().to_string();
+            assert!(hata.contains(beklenen), "{komut}: {hata}");
+        }
+        // conv1d de rnn/dikkat gibi sekans= kabul eder
+        dil.calistir("katman_ekle(conv1d(giris=3, cikis=2, cekirdek=3, sekans=8))")
+            .unwrap();
+    }
+
+    #[test]
     fn gomme_sozluk_disi_kimlik_hata_verir() {
         let mut dil = TurkDil::new();
         for k in [
@@ -2746,7 +2773,7 @@ mod tests {
         let mut yeni = TurkDil::new();
         yeni.calistir(&format!("onnx_ice_aktar(\"{yol}\")"))
             .unwrap();
-        yeni.calistir("derle(adam)").unwrap();
+        // derle(...) gerekmeden tahmin yapılabilir
         let sonra = yeni.calistir("tahmin([[0.5, -0.5]])").unwrap();
         assert_eq!(format!("{once:?}"), format!("{sonra:?}"));
     }

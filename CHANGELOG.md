@@ -37,6 +37,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Dondurulmuş katmanlar eğitimde güncelleniyordu**: `set_trainable(false)` olan katmanlar
+  artık optimizer adımından atlanır
+- **Geri yayılım ileri geçişi tekrarlamıyor**: ara girdiler `forward` sırasında saklanır.
+  Önceden Dropout kaybı bir maskeyle, gradyanı başka bir maskeyle hesaplıyor, BatchNorm hareketli
+  ortalamaları adım başına iki kez güncelleniyordu; her adımda gereksiz bir ileri geçiş yapılıyordu
+- Conv2D'de girdiden büyük çekirdek katman eklenirken açık hata verir (önceden eğitimde panic)
+- Katman parametrelerinde bilinmeyen adlar (`lstm(..., birimm=3)`) ve fazla konumsal değerler
+  sessizce yok sayılmak yerine hata verir; `conv1d` de `sekans=` kabul eder
+- `onnx_ice_aktar` sonrası `derle(...)` çağırmadan tahmin yapılabilir (varsayılan Adam + MSE)
+- Epoch eğitim kaybı örnek sayısıyla ağırlıklı ortalanır; küçük son batch sonucu çarpıtmaz
 - **Gradyan hataları** (sayısal türevle karşılaştıran kalıcı testler eklendi:
   `tests/gradyan_kontrolu.rs`):
   - Huber kaybının gradyanı ters işaretliydi (model hedeften uzaklaşıyordu) ve çok çıkışlı

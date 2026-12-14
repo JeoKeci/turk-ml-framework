@@ -51,6 +51,7 @@ const KULLANIM: &str = r#"
     turk zoo calistir <id>      — Model Zoo betiğini çalıştır
     turk repl                  — etkileşimli REPL modu başlat
     turk -y  | --yardim       — bu yardım ekranını göster
+    turk -V  | --surum        — sürümü yazdır
 
   Örnekler:
     cargo run -- run examples/proje.turk
@@ -187,6 +188,12 @@ fn run() -> Result<()> {
             println!("  Sürüm: {VERSIYON}  |  Etkileşimli Mod");
             println!("  Çıkmak için: çıkış  ya da  exit\n");
             etkisesimli_mod()
+        }
+
+        // ── sürüm ─────────────────────────────────────────────────────────
+        Some("-V") | Some("--version") | Some("--surum") | Some("surum") => {
+            println!("turk {VERSIYON}");
+            Ok(())
         }
 
         // ── yardım ────────────────────────────────────────────────────────

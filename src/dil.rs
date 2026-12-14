@@ -128,6 +128,9 @@ pub struct TurkDil {
     egitim_tx: Option<std::sync::mpsc::Sender<EgitimIlerleme>>,
     /// Statik analiz: `veri_yukle` dosyası diskte yok, eğitim çalışma zamanına kaldı
     harici_veri_bekleniyor: bool,
+    /// Statik analizde `yukle()` edilen model dosyası diskte yoksa true —
+    /// modele bağlı sonraki komutlar (tahmin, kaydet, ...) uyarıyla geçilir.
+    harici_model_bekleniyor: bool,
     /// `metin_veri_yukle` ile eğitilen (ya da `sozluk_yukle` ile yüklenen) tokenizer
     metin_isleyici: Option<MetinIsleyici>,
 }
@@ -151,6 +154,7 @@ impl TurkDil {
             kaydet_yolu: None,
             egitim_tx: None,
             harici_veri_bekleniyor: false,
+            harici_model_bekleniyor: false,
             metin_isleyici: None,
         }
     }
@@ -302,9 +306,28 @@ impl TurkDil {
             komut
         );
 
+        if kontrol_modu && self.model.is_none() && self.harici_model_bekleniyor {
+            use crate::dsl_parser::DslKomut as K;
+            if matches!(
+                parsed,
+                K::Tahmin { .. }
+                    | K::TahminMetin { .. }
+                    | K::Degerlendir
+                    | K::Dogruluk
+                    | K::ModelBilgisi
+                    | K::Kaydet { .. }
+                    | K::ModeliIkiliKaydet { .. }
+                    | K::OnnxDisaAktar { .. }
+            ) {
+                warn!("⚠ Satır {satir_no}: yüklenecek model diskte yok — kontrol atlandı");
+                return Ok(Value::None);
+            }
+        }
+
         match parsed {
             crate::dsl_parser::DslKomut::ModelOlustur => {
                 info!("Yeni model oluşturuluyor");
+                self.harici_model_bekleniyor = false;
                 self.model = Some(Sequential::new());
                 Ok(Value::None)
             }
@@ -353,7 +376,7 @@ impl TurkDil {
             }
             crate::dsl_parser::DslKomut::Yukle { icerik } => {
                 if kontrol_modu {
-                    self.yukle_on_kontrol_icerik(icerik.as_str())
+                    self.yukle_on_kontrol_icerik(icerik.as_str(), false)
                 } else {
                     self.yukle_icerik(icerik.as_str())
                 }
@@ -367,7 +390,7 @@ impl TurkDil {
             }
             crate::dsl_parser::DslKomut::ModeliIkiliYukle { icerik } => {
                 if kontrol_modu {
-                    self.yukle_on_kontrol_icerik(icerik.as_str())
+                    self.yukle_on_kontrol_icerik(icerik.as_str(), true)
                 } else {
                     self.ikili_yukle_icerik(icerik.as_str())
                 }
@@ -491,10 +514,15 @@ impl TurkDil {
         let loss = create_loss(&params.loss)?;
 
         info!(
-            "Model derleniyor: optimizer={}, loss={}, lr={}",
+            "Model derleniyor: optimizer={}, loss={}, lr={}{}",
             params.optimizer,
             params.loss,
-            params.ogrenme_orani.unwrap_or(f64::NAN)
+            optimizer.learning_rate(),
+            if params.ogrenme_orani.is_none() {
+                " (varsayılan)"
+            } else {
+                ""
+            }
         );
 
         model.compile_with_loss(optimizer, loss);
@@ -521,16 +549,27 @@ impl TurkDil {
             .veri_setleri
             .get(isim)
             .ok_or_else(|| TurkError::DataError(format!("Veri seti bulunamadı: {isim}")))?;
-        if let Some((x, y)) = veri.val_veri() {
-            return Ok((x.clone(), y.clone()));
-        }
-        veri.egitim_matrisleri().ok_or_else(|| {
-            TurkError::DataError(
-                "Büyük CSV verisi bellekte tutulmuyor; değerlendirme için \
-                 veri_yukle(\"dosya.csv\", bolme=0.2) ile doğrulama kümesi ayırın."
-                    .into(),
-            )
-        })
+        let (x, y) = match veri.val_veri() {
+            Some((x, y)) => (x.clone(), y.clone()),
+            None => veri.egitim_matrisleri().ok_or_else(|| {
+                TurkError::DataError(
+                    "Büyük CSV verisi bellekte tutulmuyor; değerlendirme için \
+                     veri_yukle(\"dosya.csv\", bolme=0.2) ile doğrulama kümesi ayırın."
+                        .into(),
+                )
+            })?,
+        };
+        // Eğitimdeki etiket dönüşümünün aynısı (ör. sınıf kimliği → one-hot)
+        let donusum = match &self.model {
+            Some(model) => etiket_uyumu(
+                veri.etiket_sutun_sayisi(),
+                model.layers.last().map(|k| k.output_size()).unwrap_or(0),
+                model.loss_name(),
+                veri.kaynak(),
+            )?,
+            None => EtiketDonusumu::Yok,
+        };
+        Ok((x, etiketleri_donustur(y, donusum)?))
     }
 
     fn degerlendirme_on_kontrol(&self) -> Result<()> {
@@ -1039,17 +1078,45 @@ impl TurkDil {
             }
         }
 
+        let cikti = model.layers.last().map(|k| k.output_size()).unwrap_or(0);
+        let donusum = etiket_uyumu(
+            veri.etiket_sutun_sayisi(),
+            cikti,
+            model.loss_name(),
+            veri.kaynak(),
+        )?;
+        if let EtiketDonusumu::OneHot(k) = donusum {
+            info!("Etiketler sınıf kimliği olarak okunup {k} sınıflı one-hot'a çevriliyor.");
+        }
+
+        // En iyi model: kaydet() önceden çağrıldıysa onun yanına, yoksa geçici dizine
+        // (eğitimden sonra silinir) — çalışma dizinine istenmeyen dosya yazılmaz.
         #[cfg(not(target_arch = "wasm32"))]
-        let checkpoint_yolu = {
-            let temel = self
-                .kaydet_yolu
-                .clone()
-                .unwrap_or_else(|| "model.json".into());
-            let temel = temel.trim_end_matches(".json");
-            format!("{temel}_en_iyi.json")
+        let (checkpoint_yolu, checkpoint_gecici) = match &self.kaydet_yolu {
+            Some(yol) => (
+                format!("{}_en_iyi.json", yol.trim_end_matches(".json")),
+                false,
+            ),
+            None => {
+                let ad = format!(
+                    "turk_{}_{}_en_iyi.json",
+                    std::process::id(),
+                    std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .map(|d| d.as_nanos())
+                        .unwrap_or(0)
+                );
+                (
+                    std::env::temp_dir().join(ad).to_string_lossy().into_owned(),
+                    true,
+                )
+            }
         };
 
-        let validation_data = veri.val_veri().map(|(x, y)| (x.clone(), y.clone()));
+        let validation_data = match veri.val_veri() {
+            Some((x, y)) => Some((x.clone(), etiketleri_donustur(y.clone(), donusum)?)),
+            None => None,
+        };
 
         let mut early_stopping = p.sabir.map(|patience| {
             EarlyStopping::new(patience, dtype::from_f64(p.min_delta.unwrap_or(0.0)))
@@ -1082,8 +1149,14 @@ impl TurkDil {
             }));
         }
 
-        let history = {
-            let batch_kaynak = || veri.epoch_batchleri(batch_boyutu);
+        let history_sonuc = {
+            let batch_kaynak = || {
+                veri.epoch_batchleri(batch_boyutu).map(|okuyucu| {
+                    okuyucu.map(move |b| {
+                        b.and_then(|(x, y)| Ok((x, etiketleri_donustur(y, donusum)?)))
+                    })
+                })
+            };
             #[cfg(not(target_arch = "wasm32"))]
             {
                 model.fit_streaming_with_checkpoint(
@@ -1093,7 +1166,7 @@ impl TurkDil {
                     early_stopping.as_mut(),
                     Some(&checkpoint_yolu),
                     epoch_cb,
-                )?
+                )
             }
             #[cfg(target_arch = "wasm32")]
             {
@@ -1104,9 +1177,14 @@ impl TurkDil {
                     early_stopping.as_mut(),
                     None,
                     epoch_cb,
-                )?
+                )
             }
         };
+        #[cfg(not(target_arch = "wasm32"))]
+        if checkpoint_gecici {
+            let _ = std::fs::remove_file(&checkpoint_yolu);
+        }
+        let history = history_sonuc?;
 
         let son_kayip = if veri.val_satir_sayisi() > 0 {
             if let Some((en_iyi_train, en_iyi_val, en_iyi_ep)) = history.en_iyi_val_kayitlari() {
@@ -1151,12 +1229,20 @@ impl TurkDil {
             });
         }
 
+        // Geçmiş: egit(..., gecmis="yol.json") ya da kaydet() yolunun yanına
+        // (`<ad>_gecmis.json`). İkisi de yoksa diske yazılmaz.
         #[cfg(not(target_arch = "wasm32"))]
         {
-            const GECMIS_DOSYA: &str = "egitim_gecmisi.json";
-            match history.dosyaya_kaydet(GECMIS_DOSYA) {
-                Ok(_) => info!("Eğitim geçmişi '{GECMIS_DOSYA}' dosyasına kaydedildi."),
-                Err(e) => warn!("Eğitim geçmişi kaydedilemedi: {e}"),
+            let gecmis_yolu = p.gecmis.clone().or_else(|| {
+                self.kaydet_yolu
+                    .as_ref()
+                    .map(|y| format!("{}_gecmis.json", y.trim_end_matches(".json")))
+            });
+            if let Some(yol) = gecmis_yolu {
+                match history.dosyaya_kaydet(&yol) {
+                    Ok(_) => info!("Eğitim geçmişi '{yol}' dosyasına kaydedildi."),
+                    Err(e) => warn!("Eğitim geçmişi kaydedilemedi: {e}"),
+                }
             }
         }
 
@@ -1255,6 +1341,14 @@ impl TurkDil {
             }
         }
 
+        let cikti = model.layers.last().map(|k| k.output_size()).unwrap_or(0);
+        etiket_uyumu(
+            veri.etiket_sutun_sayisi(),
+            cikti,
+            model.loss_name(),
+            veri.kaynak(),
+        )?;
+
         info!(
             "✓ egit() statik kontrol geçti — epoch={}, batch={}, kaynak='{}'{}{}",
             p.epochs,
@@ -1274,8 +1368,27 @@ impl TurkDil {
         Ok(Value::None)
     }
 
-    fn yukle_on_kontrol_icerik(&self, icerik: &str) -> Result<Value> {
-        dosya_yolu_icerikten(icerik)?;
+    /// Statik analizde `yukle` / `modeli_ikili_yukle`: dosya varsa model gerçekten
+    /// yüklenir (sonraki `tahmin` gibi komutlar boyut denetimi yapabilsin);
+    /// yoksa uyarı verilir ve modele bağlı komutlar atlanır.
+    fn yukle_on_kontrol_icerik(&mut self, icerik: &str, ikili: bool) -> Result<Value> {
+        let dosya_yolu = dosya_yolu_icerikten(icerik)?;
+        #[cfg(not(target_arch = "wasm32"))]
+        if std::path::Path::new(&dosya_yolu).exists() {
+            let mut model = Sequential::new();
+            if ikili {
+                model.modeli_ikili_yukle(&dosya_yolu)?;
+            } else {
+                model.load(&dosya_yolu)?;
+            }
+            self.model = Some(model);
+            self.harici_model_bekleniyor = false;
+            return Ok(Value::None);
+        }
+        let _ = ikili;
+        warn!("⚠ '{dosya_yolu}' bulunamadı — model boyut kontrolleri atlanacak");
+        self.model = None;
+        self.harici_model_bekleniyor = true;
         Ok(Value::None)
     }
 
@@ -1648,6 +1761,8 @@ struct EgitParametreleri {
     devam_et: bool,
     sabir: Option<usize>,
     min_delta: Option<f64>,
+    /// `gecmis="yol.json"` — eğitim geçmişinin yazılacağı dosya.
+    gecmis: Option<String>,
 }
 
 /// Virgülleri yalnızca en üst düzeyde böler: parantez ve tırnak içindeki
@@ -1807,6 +1922,102 @@ fn optimizer_olustur(ad: &str, lr: Option<f64>) -> Result<Box<dyn crate::optimiz
     }
 }
 
+/// Etiketlerin modele verilmeden önce nasıl dönüştürüleceği.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum EtiketDonusumu {
+    /// Etiket matrisi olduğu gibi kullanılır.
+    Yok,
+    /// Tek sütunlu sınıf kimlikleri `k` sınıflı one-hot matrise çevrilir.
+    OneHot(usize),
+    /// İkili çapraz entropi: etiketler 0 ile 1 arasında olmalı.
+    Ikili,
+}
+
+/// Veri etiketleri ile modelin çıkış boyutunu ve kayıp fonksiyonunu karşılaştırır.
+///
+/// * Etiket sütunu sayısı = çıkış boyutu → olduğu gibi.
+/// * Tek etiket sütunu, çok çıkış → sınıf kimlikleri one-hot'a çevrilir
+///   (seyrek çapraz entropi kimliği doğrudan kullandığı için çevrilmez).
+/// * Diğer her durum → açıklayıcı `ShapeMismatch` hatası.
+fn etiket_uyumu(
+    etiket_sutun: usize,
+    cikti: usize,
+    kayip: &str,
+    kaynak: &str,
+) -> Result<EtiketDonusumu> {
+    let seyrek = kayip == "sparse_categorical_crossentropy";
+    if cikti == 0 {
+        return Ok(EtiketDonusumu::Yok);
+    }
+    if seyrek {
+        if etiket_sutun != 1 {
+            return Err(TurkError::ShapeMismatch(format!(
+                "seyrek_capraz_entropi tek sütunlu sınıf kimliği bekler, '{kaynak}' \
+                 {etiket_sutun} etiket sütunu veriyor. capraz_entropi kullanın."
+            )));
+        }
+        if cikti < 2 {
+            return Err(TurkError::ShapeMismatch(
+                "seyrek_capraz_entropi için son katman en az 2 çıkışlı olmalı \
+                 (her sınıf için bir çıkış)."
+                    .into(),
+            ));
+        }
+        return Ok(EtiketDonusumu::Yok);
+    }
+    if etiket_sutun == cikti {
+        if kayip == "binary_crossentropy" {
+            return Ok(EtiketDonusumu::Ikili);
+        }
+        return Ok(EtiketDonusumu::Yok);
+    }
+    if etiket_sutun == 1 {
+        return Ok(EtiketDonusumu::OneHot(cikti));
+    }
+    Err(TurkError::ShapeMismatch(format!(
+        "Etiket–Model çıkış boyutu uyumsuzluğu!\n  \
+         Etiket sütunu (sınıf) sayısı : {etiket_sutun}\n  \
+         Modelin son katmanı          : {cikti} çıkış veriyor\n  \
+         Kaynak                       : {kaynak}\n  \
+         İpucu: son katmanı yogun(..., {etiket_sutun}, \"softmax\") yapın."
+    )))
+}
+
+/// Tek sütunlu sınıf kimliklerini `k` sütunlu one-hot matrise çevirir.
+fn etiketleri_donustur(
+    y: ndarray::Array2<Float>,
+    donusum: EtiketDonusumu,
+) -> Result<ndarray::Array2<Float>> {
+    let k = match donusum {
+        EtiketDonusumu::Yok => return Ok(y),
+        EtiketDonusumu::Ikili => {
+            if let Some(&kotu) = y.iter().find(|v| !(0.0..=1.0).contains(*v)) {
+                return Err(TurkError::DataError(format!(
+                    "ikili_capraz_entropi 0 ile 1 arasında etiket bekler, {kotu} bulundu. \
+                     Çok sınıflı veri için son katmanı sınıf sayısı kadar çıkışlı yapıp \
+                     capraz_entropi kullanın."
+                )));
+            }
+            return Ok(y);
+        }
+        EtiketDonusumu::OneHot(k) => k,
+    };
+    let mut cikis = ndarray::Array2::<Float>::zeros((y.nrows(), k));
+    for (i, &deger) in y.column(0).iter().enumerate() {
+        let sinif = deger.round();
+        if (deger - sinif).abs() > 1e-6 || sinif < 0.0 || sinif as usize >= k {
+            return Err(TurkError::DataError(format!(
+                "Etiket {deger} geçerli bir sınıf kimliği değil: model {k} çıkışlı, \
+                 etiketler 0..{} arası tamsayı olmalı. Regresyon için son katmanı \
+                 1 çıkışlı yapın.",
+                k - 1
+            )));
+        }
+        cikis[[i, sinif as usize]] = 1.0;
+    }
+    Ok(cikis)
+}
+
 fn egit_parametreleri_parse(icerik: &str) -> Result<EgitParametreleri> {
     let map = dsl_anahtar_degerler(icerik);
     let poz = dsl_pozisyonel_tokenler(icerik);
@@ -1828,6 +2039,17 @@ fn egit_parametreleri_parse(icerik: &str) -> Result<EgitParametreleri> {
         .ok_or_else(|| TurkError::SyntaxError("egit: batch_boyutu belirtilmedi.".into()))?
         .parse::<usize>()
         .map_err(|_| TurkError::SyntaxError("Batch boyutu tamsayı olmalıdır.".into()))?;
+
+    if epochs == 0 {
+        return Err(TurkError::ValueError(
+            "egit: epoch en az 1 olmalıdır.".into(),
+        ));
+    }
+    if batch_size == 0 {
+        return Err(TurkError::ValueError(
+            "egit: batch_boyutu en az 1 olmalıdır.".into(),
+        ));
+    }
 
     let devam_et = map
         .get("devam_et")
@@ -1865,6 +2087,10 @@ fn egit_parametreleri_parse(icerik: &str) -> Result<EgitParametreleri> {
         devam_et,
         sabir,
         min_delta,
+        gecmis: map
+            .get("gecmis")
+            .map(|g| g.trim_matches('"').to_string())
+            .filter(|g| !g.is_empty()),
     })
 }
 
@@ -2229,5 +2455,106 @@ mod tests {
             .unwrap();
         dil.kontrol_et("derle(adam)").unwrap();
         assert!(dil.kontrol_et("egit(1, 4)").is_err());
+    }
+
+    #[test]
+    fn etiket_uyumu_kurallari() {
+        use EtiketDonusumu::*;
+        assert_eq!(etiket_uyumu(1, 1, "mse", "x").unwrap(), Yok);
+        assert_eq!(
+            etiket_uyumu(1, 1, "binary_crossentropy", "x").unwrap(),
+            Ikili
+        );
+        assert_eq!(etiket_uyumu(1, 10, "mse", "x").unwrap(), OneHot(10));
+        assert_eq!(
+            etiket_uyumu(3, 3, "categorical_crossentropy", "x").unwrap(),
+            Yok
+        );
+        assert_eq!(
+            etiket_uyumu(1, 4, "sparse_categorical_crossentropy", "x").unwrap(),
+            Yok
+        );
+        // çok sütunlu etiket, tek çıkış → panik yerine açıklayıcı hata
+        assert!(matches!(
+            etiket_uyumu(3, 1, "binary_crossentropy", "x"),
+            Err(TurkError::ShapeMismatch(_))
+        ));
+        assert!(etiket_uyumu(1, 1, "sparse_categorical_crossentropy", "x").is_err());
+    }
+
+    #[test]
+    fn etiketler_one_hot_cevrilir() {
+        let y = ndarray::array![[0.0], [2.0], [1.0]];
+        let h = etiketleri_donustur(y, EtiketDonusumu::OneHot(3)).unwrap();
+        assert_eq!(
+            h,
+            ndarray::array![[1.0, 0.0, 0.0], [0.0, 0.0, 1.0], [0.0, 1.0, 0.0]]
+        );
+        assert!(etiketleri_donustur(ndarray::array![[3.0]], EtiketDonusumu::OneHot(3)).is_err());
+        assert!(etiketleri_donustur(ndarray::array![[0.5]], EtiketDonusumu::OneHot(3)).is_err());
+        assert!(etiketleri_donustur(ndarray::array![[2.0]], EtiketDonusumu::Ikili).is_err());
+    }
+
+    #[test]
+    fn egit_sifir_epoch_ve_batch_reddedilir() {
+        assert!(matches!(
+            egit_parametreleri_parse("0, 4"),
+            Err(TurkError::ValueError(_))
+        ));
+        assert!(matches!(
+            egit_parametreleri_parse("5, 0"),
+            Err(TurkError::ValueError(_))
+        ));
+        let p = egit_parametreleri_parse("5, 4, gecmis=\"g.json\"").unwrap();
+        assert_eq!(p.gecmis.as_deref(), Some("g.json"));
+    }
+
+    #[test]
+    fn cok_cikisli_model_sinif_kimligiyle_egitilir() {
+        let mut dil = TurkDil::new();
+        dil.calistir("veri_yukle(\"kume\")").unwrap();
+        dil.calistir("model_olustur()").unwrap();
+        dil.calistir("katman_ekle(yogun(2, 2, \"softmax\"))")
+            .unwrap();
+        dil.calistir("derle(adam(0.05), capraz_entropi())").unwrap();
+        dil.kontrol_et("egit(2, 16)").unwrap();
+        dil.calistir("egit(2, 16)").unwrap();
+    }
+
+    #[test]
+    fn kontrol_yukle_dosya_yoksa_tahmini_atlar() {
+        let mut dil = TurkDil::new();
+        dil.kontrol_et("yukle(\"olmayan_model_dosyasi.json\")")
+            .unwrap();
+        dil.kontrol_et("tahmin([[0.0, 1.0]])").unwrap();
+        let hata = dil
+            .calistir("yukle(\"olmayan_model_dosyasi.json\")")
+            .unwrap_err();
+        assert!(
+            hata.to_string().contains("olmayan_model_dosyasi.json"),
+            "{hata}"
+        );
+    }
+
+    #[test]
+    fn kontrol_yukle_dosya_varsa_boyut_denetler() {
+        let dizin = tempfile::tempdir().unwrap();
+        let yol = dizin
+            .path()
+            .join("m.json")
+            .display()
+            .to_string()
+            .replace('\\', "/");
+        let mut dil = TurkDil::new();
+        dil.calistir("model_olustur()").unwrap();
+        dil.calistir("katman_ekle(yogun(2, 1, \"sigmoid\"))")
+            .unwrap();
+        dil.calistir("derle(adam(0.01), mse)").unwrap();
+        dil.calistir(&format!("kaydet(\"{yol}\")")).unwrap();
+
+        let mut k = TurkDil::new();
+        k.kontrol_et(&format!("yukle(\"{yol}\")")).unwrap();
+        k.kontrol_et("tahmin([[0.0, 1.0]])").unwrap();
+        assert!(k.kontrol_et("tahmin([[0.0, 1.0, 2.0]])").is_err());
     }
 }

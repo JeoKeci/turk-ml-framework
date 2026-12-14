@@ -50,6 +50,10 @@ jobs:
         run: cargo build --verbose
       - name: Test
         run: cargo test --verbose
+      # Tek duyarlıklı (f32) derleme de test edilir; yalnızca Linux'ta yeterli
+      - name: Test (f32)
+        if: runner.os == 'Linux'
+        run: cargo test --features f32 --lib
       # Repodaki her .turk dosyası denetlenir; examples/taslak/ planlanan sözdizimidir
       - name: Check .turk examples
         shell: bash

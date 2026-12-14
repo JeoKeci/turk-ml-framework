@@ -251,6 +251,16 @@ impl CsvVeriAkisi {
     }
 
     /// Doğrulama tensörlerine erişim (varsa).
+    /// Etiket matrisinin sütun sayısı: CSV için 1 (sınıf kimliği ya da değer),
+    /// bellek içi veride (ör. çok sınıflı metin verisi, one-hot) matrisin genişliği.
+    pub fn etiket_sutun_sayisi(&self) -> usize {
+        self.egitim_onbellek
+            .as_ref()
+            .or(self.val_onbellek.as_ref())
+            .map(|(_, y)| y.ncols())
+            .unwrap_or(1)
+    }
+
     pub fn val_veri(&self) -> Option<(&Array2<Float>, &Array2<Float>)> {
         self.val_onbellek.as_ref().map(|(x, y)| (x, y))
     }

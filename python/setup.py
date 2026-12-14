@@ -1,7 +1,10 @@
 from setuptools import setup
 
 setup(
-    name="turk",
+    # Yalnızca yerel geliştirme içindir (`pip install -e .`), PyPI'ye yüklenmez.
+    # PyPI'deki resmi paket `turk-ml` (Rust ikilisi, maturin ile); "turk" adı
+    # başka bir PyPI projesine ait olduğundan burada ayrı bir ad kullanılır.
+    name="turk-ml-sarmalayici",
     version="0.5.0",
     py_modules=["turk", "cli"],
     install_requires=[],

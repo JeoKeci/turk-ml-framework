@@ -10,6 +10,48 @@ use std::path::{Path, PathBuf};
 
 const MANIFEST_JSON: &str = include_str!("../model_zoo/manifest.json");
 
+/// Model Zoo dosyaları ikilinin içine gömülüdür: `pip install turk-ml` ya da
+/// `cargo install turk-ml` ile kurulan `turk`, depo olmadan da modelleri indirebilir.
+/// Manifest'teki her `turk_dosya`, `veri` ve `agirlik` burada olmalıdır
+/// (`tests::manifest_gecerli` denetler).
+const GOMULU_DOSYALAR: &[(&str, &[u8])] = &[
+    (
+        "xor/model.turk",
+        include_bytes!("../model_zoo/xor/model.turk"),
+    ),
+    (
+        "xor/xor_data.csv",
+        include_bytes!("../model_zoo/xor/xor_data.csv"),
+    ),
+    (
+        "mnist_mlp/model.turk",
+        include_bytes!("../model_zoo/mnist_mlp/model.turk"),
+    ),
+    (
+        "mnist_cnn/model.turk",
+        include_bytes!("../model_zoo/mnist_cnn/model.turk"),
+    ),
+    (
+        "duygu_lstm/model.turk",
+        include_bytes!("../model_zoo/duygu_lstm/model.turk"),
+    ),
+    (
+        "duygu_lstm/duygu.csv",
+        include_bytes!("../model_zoo/duygu_lstm/duygu.csv"),
+    ),
+];
+
+/// `metin`i en fazla `n` karaktere kısaltır (UTF-8 güvenli).
+fn kisalt(metin: &str, n: usize) -> String {
+    if metin.chars().count() <= n {
+        metin.to_string()
+    } else {
+        let mut k: String = metin.chars().take(n.saturating_sub(1)).collect();
+        k.push('…');
+        k
+    }
+}
+
 /// Model Zoo manifest kökü
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ZooManifest {
@@ -36,7 +78,8 @@ pub fn manifest_yukle() -> Result<ZooManifest> {
         .map_err(|e| TurkError::IOError(format!("Model Zoo manifest okunamadı: {e}")))
 }
 
-/// Kaynak model_zoo dizini (depo veya TURK_ZOO_DIR)
+/// Kaynak model_zoo dizini (TURK_ZOO_DIR ya da derleme anındaki depo).
+/// Yalnızca geliştirme ve manifest denetimi için; `model_indir` gömülü dosyaları kullanır.
 pub fn zoo_kok() -> PathBuf {
     if let Ok(dir) = std::env::var("TURK_ZOO_DIR") {
         return PathBuf::from(dir);
@@ -69,17 +112,11 @@ pub fn model_bul(id: &str) -> Result<ZooModelMeta> {
         })
 }
 
-/// Model dosyalarını hedef dizine kopyalar
+/// Model dosyalarını hedef dizine kopyalar.
+///
+/// `TURK_ZOO_DIR` ayarlıysa dosyalar o dizinden, değilse ikiliye gömülü kopyadan alınır.
 pub fn model_indir(id: &str, hedef_kok: Option<&Path>) -> Result<PathBuf> {
     let meta = model_bul(id)?;
-    let kaynak = zoo_kok().join(&meta.id);
-    if !kaynak.is_dir() {
-        return Err(TurkError::IOError(format!(
-            "Kaynak dizin yok: {}",
-            kaynak.display()
-        )));
-    }
-
     let hedef = hedef_kok
         .map(Path::to_path_buf)
         .unwrap_or_else(kullanici_zoo_dizini)
@@ -91,8 +128,36 @@ pub fn model_indir(id: &str, hedef_kok: Option<&Path>) -> Result<PathBuf> {
     }
     fs::create_dir_all(&hedef)
         .map_err(|e| TurkError::IOError(format!("Hedef dizin oluşturulamadı: {e}")))?;
-    dizin_kopyala(&kaynak, &hedef)?;
 
+    if let Ok(dizin) = std::env::var("TURK_ZOO_DIR") {
+        let kaynak = PathBuf::from(dizin).join(&meta.id);
+        if !kaynak.is_dir() {
+            return Err(TurkError::IOError(format!(
+                "Kaynak dizin yok: {}",
+                kaynak.display()
+            )));
+        }
+        dizin_kopyala(&kaynak, &hedef)?;
+        return Ok(hedef);
+    }
+
+    let onek = format!("{}/", meta.id);
+    let mut sayi = 0;
+    for (yol, icerik) in GOMULU_DOSYALAR {
+        if let Some(ad) = yol.strip_prefix(&onek) {
+            let hedef_yol = hedef.join(ad);
+            fs::write(&hedef_yol, icerik).map_err(|e| {
+                TurkError::IOError(format!("Yazılamadı {}: {e}", hedef_yol.display()))
+            })?;
+            sayi += 1;
+        }
+    }
+    if sayi == 0 {
+        return Err(TurkError::IOError(format!(
+            "'{}' için gömülü dosya yok (TURK_ZOO_DIR ile bir model_zoo dizini verin)",
+            meta.id
+        )));
+    }
     Ok(hedef)
 }
 
@@ -203,16 +268,8 @@ pub fn zoo_listesi_metin() -> String {
         out.push_str("║  (Model bulunamadı)                                          ║\n");
     } else {
         for m in &manifest.models {
-            out.push_str(&format!(
-                "║  {:<12} — {:<44} ║\n",
-                m.id,
-                &m.ad[..m.ad.len().min(44)]
-            ));
-            let acik = if m.aciklama.len() > 58 {
-                format!("{}…", &m.aciklama[..57])
-            } else {
-                m.aciklama.clone()
-            };
+            out.push_str(&format!("║  {:<12} — {:<44} ║\n", m.id, kisalt(&m.ad, 44)));
+            let acik = kisalt(&m.aciklama, 58);
             out.push_str(&format!("║               {acik:<58} ║\n"));
             if !m.etiketler.is_empty() {
                 out.push_str(&format!(
@@ -300,6 +357,33 @@ mod tests {
     }
 
     #[test]
+    fn gomulu_dosyalar_manifestle_uyumlu() {
+        let kok = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("model_zoo");
+        let gomulu: std::collections::HashSet<&str> =
+            GOMULU_DOSYALAR.iter().map(|(y, _)| *y).collect();
+        for m in manifest_yukle().unwrap().models {
+            let mut gerekli = vec![m.turk_dosya.clone()];
+            gerekli.extend(m.veri.clone());
+            gerekli.extend(m.agirlik.clone());
+            for y in gerekli {
+                assert!(
+                    gomulu.contains(y.as_str()),
+                    "'{y}' GOMULU_DOSYALAR listesinde yok (src/model_zoo.rs)"
+                );
+            }
+        }
+        for (y, icerik) in GOMULU_DOSYALAR {
+            assert_eq!(&fs::read(kok.join(y)).unwrap(), icerik, "{y}");
+        }
+    }
+
+    #[test]
+    fn kisalt_utf8_guvenli() {
+        assert_eq!(kisalt("çğışöü", 3), "çğ…");
+        assert_eq!(kisalt("kısa", 10), "kısa");
+    }
+
+    #[test]
     fn manifest_dogrula_hatalari_bulur() {
         let kok = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("model_zoo");
         let mut m = manifest_yukle().unwrap();
@@ -348,7 +432,13 @@ mod tests {
     fn test_model_indir_xor() {
         let tmp = tempfile::tempdir().unwrap();
         let yol = model_indir("xor", Some(tmp.path())).unwrap();
+        // TURK_ZOO_DIR ayarlı değilken dosyalar ikiliye gömülü kopyadan yazılır:
+        // depo olmadan (pip/cargo install) da çalışır.
         assert!(yol.join("model.turk").is_file());
-        // xor_data.csv isteğe bağlıdır (*.csv gitignore'da); model.turk zorunlu
+        assert!(yol.join("xor_data.csv").is_file());
+        assert_eq!(
+            fs::read(yol.join("model.turk")).unwrap(),
+            fs::read(zoo_kok().join("xor/model.turk")).unwrap()
+        );
     }
 }

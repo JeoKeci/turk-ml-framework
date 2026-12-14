@@ -109,3 +109,8 @@ local_bench_out.txt
 !model_zoo/*/*.csv
 !examples/veri/*.csv
 egitim_*.json
+
+# Eğitim yan çıktıları (kaydet yolunun yanına yazılır) ve tokenizer sözlükleri
+*_en_iyi.json
+*_gecmis.json
+*_sozluk.json

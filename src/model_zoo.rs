@@ -122,6 +122,32 @@ pub fn model_indir(id: &str, hedef_kok: Option<&Path>) -> Result<PathBuf> {
         .unwrap_or_else(kullanici_zoo_dizini)
         .join(&meta.id);
 
+    // Kaynak önce doğrulanır: geçersizse önbellekteki eski kopya silinmeden hata verilir.
+    let disk_kaynagi = match std::env::var("TURK_ZOO_DIR") {
+        Ok(dizin) => {
+            let kaynak = PathBuf::from(dizin).join(&meta.id);
+            if !kaynak.is_dir() {
+                return Err(TurkError::IOError(format!(
+                    "Kaynak dizin yok: {}",
+                    kaynak.display()
+                )));
+            }
+            Some(kaynak)
+        }
+        Err(_) => None,
+    };
+    let onek = format!("{}/", meta.id);
+    let gomulu: Vec<(&str, &[u8])> = GOMULU_DOSYALAR
+        .iter()
+        .filter_map(|(yol, icerik)| yol.strip_prefix(&onek).map(|ad| (ad, *icerik)))
+        .collect();
+    if disk_kaynagi.is_none() && gomulu.is_empty() {
+        return Err(TurkError::IOError(format!(
+            "'{}' için gömülü dosya yok (TURK_ZOO_DIR ile bir model_zoo dizini verin)",
+            meta.id
+        )));
+    }
+
     if hedef.exists() {
         fs::remove_dir_all(&hedef)
             .map_err(|e| TurkError::IOError(format!("Eski model dizini silinemedi: {e}")))?;
@@ -129,34 +155,16 @@ pub fn model_indir(id: &str, hedef_kok: Option<&Path>) -> Result<PathBuf> {
     fs::create_dir_all(&hedef)
         .map_err(|e| TurkError::IOError(format!("Hedef dizin oluşturulamadı: {e}")))?;
 
-    if let Ok(dizin) = std::env::var("TURK_ZOO_DIR") {
-        let kaynak = PathBuf::from(dizin).join(&meta.id);
-        if !kaynak.is_dir() {
-            return Err(TurkError::IOError(format!(
-                "Kaynak dizin yok: {}",
-                kaynak.display()
-            )));
+    match disk_kaynagi {
+        Some(kaynak) => dizin_kopyala(&kaynak, &hedef)?,
+        None => {
+            for (ad, icerik) in gomulu {
+                let hedef_yol = hedef.join(ad);
+                fs::write(&hedef_yol, icerik).map_err(|e| {
+                    TurkError::IOError(format!("Yazılamadı {}: {e}", hedef_yol.display()))
+                })?;
+            }
         }
-        dizin_kopyala(&kaynak, &hedef)?;
-        return Ok(hedef);
-    }
-
-    let onek = format!("{}/", meta.id);
-    let mut sayi = 0;
-    for (yol, icerik) in GOMULU_DOSYALAR {
-        if let Some(ad) = yol.strip_prefix(&onek) {
-            let hedef_yol = hedef.join(ad);
-            fs::write(&hedef_yol, icerik).map_err(|e| {
-                TurkError::IOError(format!("Yazılamadı {}: {e}", hedef_yol.display()))
-            })?;
-            sayi += 1;
-        }
-    }
-    if sayi == 0 {
-        return Err(TurkError::IOError(format!(
-            "'{}' için gömülü dosya yok (TURK_ZOO_DIR ile bir model_zoo dizini verin)",
-            meta.id
-        )));
     }
     Ok(hedef)
 }

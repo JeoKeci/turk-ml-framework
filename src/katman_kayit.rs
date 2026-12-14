@@ -374,6 +374,11 @@ fn uret_batch_norm(params: &str) -> Result<Box<dyn Layer>> {
             parts[0]
         ))
     })?;
+    if nf == 0 {
+        return Err(TurkError::LayerError(
+            "batch_norm: özellik sayısı sıfır olamaz".into(),
+        ));
+    }
     let bn = if parts.len() >= 3 {
         let eps = parts[1].parse::<Float>().unwrap_or(1e-5);
         let mom = parts[2].parse::<Float>().unwrap_or(0.1);
@@ -515,6 +520,9 @@ fn uret_flatten(params: &str) -> Result<Box<dyn Layer>> {
     let size = params.trim().parse::<usize>().map_err(|_| {
         TurkError::SyntaxError(format!("flatten: boyut tamsayı olmalı: '{params}'"))
     })?;
+    if size == 0 {
+        return Err(TurkError::LayerError("flatten: boyut sıfır olamaz".into()));
+    }
     Ok(Box::new(Flatten::new(size)))
 }
 

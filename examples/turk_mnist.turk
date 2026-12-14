@@ -1,7 +1,7 @@
 # TÜRK — MNIST el yazısı rakam sınıflandırıcı (tam bağlantılı ağ)
 #
 # Önce veriyi CSV'ye dönüştürün (784 piksel + label):
-#   cargo run --example mnist_csv_export -- mnist_train.csv 5000
+#   turk veri mnist mnist_train.csv 5000
 # Sonra çalıştırın:
 #   cargo run --release -- run examples/turk_mnist.turk
 

@@ -29,12 +29,12 @@ const VERSIYON: &str = env!("CARGO_PKG_VERSION");
 
 const BANNER: &str = r#"
   ╔════════════════════════════════════════════════════╗
-  ║  ████████╗██╗   ██╗██████╗ ██╗  ██╗               ║
-  ║     ██╔══╝██║   ██║██╔══██╗██║ ██╔╝               ║
-  ║     ██║   ██║   ██║██████╔╝█████╔╝                ║
-  ║     ██║   ██║   ██║██╔══██╗██╔═██╗                ║
-  ║     ██║   ╚██████╔╝██║  ██║██║  ██╗               ║
-  ║     ╚═╝    ╚═════╝ ╚═╝  ╚═╝╚═╝  ╚═╝              ║
+  ║  ████████╗██╗   ██╗██████╗ ██╗  ██╗                ║
+  ║     ██╔══╝██║   ██║██╔══██╗██║ ██╔╝                ║
+  ║     ██║   ██║   ██║██████╔╝█████╔╝                 ║
+  ║     ██║   ██║   ██║██╔══██╗██╔═██╗                 ║
+  ║     ██║   ╚██████╔╝██║  ██║██║  ██╗                ║
+  ║     ╚═╝    ╚═════╝ ╚═╝  ╚═╝╚═╝  ╚═╝                ║
   ║   Türkçe Yapay Zeka Programlama Dili               ║
   ╚════════════════════════════════════════════════════╝
 "#;
@@ -49,6 +49,7 @@ const KULLANIM: &str = r#"
     turk zoo bilgi <id>         — model detayı
     turk zoo indir <id> [hedef] — model dosyalarını indir/kopyala
     turk zoo calistir <id>      — Model Zoo betiğini çalıştır
+    turk veri mnist [csv] [n]   — MNIST'i indirip CSV'ye çevir (varsayılan 10000 örnek)
     turk repl                  — etkileşimli REPL modu başlat
     turk -y  | --yardim       — bu yardım ekranını göster
     turk -V  | --surum        — sürümü yazdır
@@ -137,6 +138,30 @@ fn run() -> Result<()> {
             println!("{}", cihaz_listesi_metin());
             Ok(())
         }
+
+        // ── turk veri mnist [cikti.csv] [satir] ──────────────────────────
+        Some("veri") | Some("data") => match args.get(2).map(String::as_str) {
+            Some("mnist") => {
+                let cikti = args.get(3).map(String::as_str).unwrap_or("mnist_train.csv");
+                let satir = match args.get(4) {
+                    Some(s) => s.parse::<usize>().map_err(|_| {
+                        TurkError::SyntaxError(format!(
+                            "Satır sayısı pozitif tamsayı olmalı, gelen: '{s}'"
+                        ))
+                    })?,
+                    None => 10_000,
+                };
+                println!("  MNIST indiriliyor ({satir} örnek) → {cikti}");
+                let n = turk::veri::mnist_csv_indir(std::path::Path::new(cikti), satir)?;
+                println!("  \x1b[32m✓\x1b[0m {cikti} yazıldı: {n} satır, 784 piksel + label\n");
+                Ok(())
+            }
+            diger => Err(TurkError::SyntaxError(format!(
+                "Bilinmeyen veri alt komutu: '{}'. Geçerli: mnist \
+                 (örnek: turk veri mnist mnist_train.csv 5000)",
+                diger.unwrap_or("")
+            ))),
+        },
 
         // ── turk zoo list|bilgi|indir|calistir ────────────────────────────
         Some("zoo") => {

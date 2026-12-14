@@ -509,8 +509,15 @@ fn csv_semasi_ve_indeks<F>(
 where
     F: FnMut(usize),
 {
-    let mut file = File::open(dosya_yolu)
-        .map_err(|e| TurkError::IOError(format!("'{dosya_yolu}' açılamadı: {e}")))?;
+    let mut file = File::open(dosya_yolu).map_err(|e| {
+        // MNIST dosyası yoksa nasıl elde edileceğini söyle
+        let ipucu = if dosya_yolu.to_lowercase().contains("mnist") {
+            format!("\n  İpucu: veriyi indirmek için `turk veri mnist {dosya_yolu}` çalıştırın.")
+        } else {
+            String::new()
+        };
+        TurkError::IOError(format!("'{dosya_yolu}' açılamadı: {e}{ipucu}"))
+    })?;
 
     let mut ilk_satir = String::new();
     dosyadan_satir_oku(&mut file, &mut ilk_satir)
@@ -708,23 +715,30 @@ fn dosyadan_satir_oku(file: &mut File, buf: &mut String) -> Result<usize> {
 mod tests {
     use super::*;
 
+    /// Testler çalışma dizinine değil geçici dizine yazar (paralel ve çöken
+    /// testler geride dosya bırakmasın).
+    fn gecici_csv(icerik: &str) -> (tempfile::TempDir, String) {
+        let dizin = tempfile::tempdir().unwrap();
+        let yol = dizin.path().join("veri.csv");
+        std::fs::write(&yol, icerik).unwrap();
+        (dizin, yol.to_string_lossy().into_owned())
+    }
+
     #[test]
     fn test_csv_semasi_oku() {
-        let dosya = "test_csv_sema.csv";
-        std::fs::write(dosya, "x1,x2,label\n0,0,0\n0,1,1\n").unwrap();
+        let (_dizin, dosya) = gecici_csv("x1,x2,label\n0,0,0\n0,1,1\n");
+        let dosya = dosya.as_str();
 
         let sema = csv_semasi_oku(dosya, Some("label")).unwrap();
         assert_eq!(sema.ozellik_sayisi, 2);
         assert!(sema.baslik_var);
         assert_eq!(sema.indeks.toplam_satir, 2);
-
-        std::fs::remove_file(dosya).ok();
     }
 
     #[test]
     fn test_epoch_batchleri_lazy() {
-        let dosya = "test_csv_lazy.csv";
-        std::fs::write(dosya, "x1,x2,y\n0,0,0\n0,1,1\n1,0,1\n1,1,0\n").unwrap();
+        let (_dizin, dosya) = gecici_csv("x1,x2,y\n0,0,0\n0,1,1\n1,0,1\n1,1,0\n");
+        let dosya = dosya.as_str();
 
         let akis = CsvVeriAkisi::yeni(dosya, Some("y")).unwrap();
         let batches: Vec<_> = akis
@@ -736,27 +750,23 @@ mod tests {
         assert_eq!(batches.len(), 2);
         assert_eq!(batches[0].0.nrows(), 2);
         assert_eq!(batches[1].0.nrows(), 2);
-
-        std::fs::remove_file(dosya).ok();
     }
 
     #[test]
     fn test_bolme_ve_val() {
-        let dosya = "test_csv_bolme.csv";
-        std::fs::write(dosya, "x1,x2,y\n0,0,0\n0,1,1\n1,0,1\n1,1,0\n").unwrap();
+        let (_dizin, dosya) = gecici_csv("x1,x2,y\n0,0,0\n0,1,1\n1,0,1\n1,1,0\n");
+        let dosya = dosya.as_str();
 
         let akis = CsvVeriAkisi::yeni_bolme(dosya, Some("y"), Some(0.25)).unwrap();
         assert_eq!(akis.egitim_satir_sayisi(), 3);
         assert_eq!(akis.val_satir_sayisi(), 1);
         assert!(akis.val_veri().is_some());
-
-        std::fs::remove_file(dosya).ok();
     }
 
     #[test]
     fn test_batch_buyuk_egitim_kucuk() {
-        let dosya = "test_csv_batch_buyuk.csv";
-        std::fs::write(dosya, "x1,x2,y\n0,0,0\n0,1,1\n1,0,1\n").unwrap();
+        let (_dizin, dosya) = gecici_csv("x1,x2,y\n0,0,0\n0,1,1\n1,0,1\n");
+        let dosya = dosya.as_str();
 
         let akis = CsvVeriAkisi::yeni_bolme(dosya, Some("y"), Some(0.0)).unwrap();
         assert_eq!(akis.egitim_satir_sayisi(), 3);
@@ -771,36 +781,33 @@ mod tests {
             assert_eq!(batches.len(), 1);
             assert_eq!(batches[0].0.nrows(), 3);
         }
-
-        std::fs::remove_file(dosya).ok();
     }
 
     #[test]
     fn test_shuffle_farkli_epoch() {
-        let dosya = "test_csv_shuffle.csv";
-        std::fs::write(dosya, "x1,x2,y\n0,0,0\n0,1,1\n1,0,1\n1,1,0\n5,5,0\n6,6,1\n").unwrap();
+        let (_dizin, dosya) = gecici_csv("x1,x2,y\n0,0,0\n0,1,1\n1,0,1\n1,1,0\n5,5,0\n6,6,1\n");
+        let dosya = dosya.as_str();
 
         let akis = CsvVeriAkisi::yeni(dosya, Some("y")).unwrap();
-        let b1: Vec<_> = akis
-            .epoch_batchleri(1)
-            .unwrap()
-            .collect::<Result<Vec<_>>>()
-            .unwrap();
-        let b2: Vec<_> = akis
-            .epoch_batchleri(1)
-            .unwrap()
-            .collect::<Result<Vec<_>>>()
-            .unwrap();
-
-        assert_eq!(b1.len(), 6);
-        assert_eq!(b2.len(), 6);
-        // Karıştırma ile ilk batch sırası büyük olasılıkla farklı olur (6! olasılık)
-        let farkli = b1
-            .iter()
-            .zip(b2.iter())
-            .any(|((x1, _), (x2, _))| (x1[[0, 0]] - x2[[0, 0]]).abs() > 1e-9);
+        // Her epoch'un satır sırası (x1, x2 çiftleri; altı satır da farklı)
+        let sira = || -> Vec<(Float, Float)> {
+            akis.epoch_batchleri(1)
+                .unwrap()
+                .map(|b| {
+                    let (x, _) = b.unwrap();
+                    (x[[0, 0]], x[[0, 1]])
+                })
+                .collect()
+        };
+        let ilk = sira();
+        assert_eq!(ilk.len(), 6);
+        // Tek bir karşılaştırma 1/720 olasılıkla aynı sırayı görür; 5 epoch'un
+        // hepsinin ilkiyle aynı olma olasılığı ~4e-12.
+        let farkli = (0..5).any(|_| {
+            let s = sira();
+            assert_eq!(s.len(), 6);
+            s != ilk
+        });
         assert!(farkli, "Epoch'lar arası shuffle çalışmıyor olabilir");
-
-        std::fs::remove_file(dosya).ok();
     }
 }

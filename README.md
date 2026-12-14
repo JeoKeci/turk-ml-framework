@@ -193,6 +193,8 @@ Bu dosyayı çalıştırmak için:
 ```bash
 turk calistir model.turk   # ya da: turk run model.turk
 turk denetle model.turk    # eğitmeden doğrula (turk check)
+turk zoo calistir xor      # hazır modeli indirip çalıştır (turk zoo list)
+turk veri mnist mnist_train.csv 5000   # MNIST'i indirip CSV'ye çevir
 ```
 
 Veya Rust kodundan:
@@ -353,7 +355,7 @@ fn main() -> Result<()> {
 Aynı örneği TÜRK diliyle de yazabiliriz (`examples/turk_mnist.turk`):
 
 ```
-# Önce: cargo run --example mnist_csv_export -- mnist_train.csv 5000
+# Önce: turk veri mnist mnist_train.csv 5000   (MNIST'i indirip CSV'ye çevirir)
 veri_yukle("mnist_train.csv", bolme=0.2)
 model_olustur()
 katman_ekle(yogun(784, 128, "relu"))

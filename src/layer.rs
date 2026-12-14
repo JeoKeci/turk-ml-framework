@@ -125,6 +125,11 @@ impl Dense {
         bias_initializer: Box<dyn Initializer>,
         use_bias: bool,
     ) -> Result<Self> {
+        if input_size == 0 || output_size == 0 {
+            return Err(TurkError::LayerError(format!(
+                "Yoğun katman boyutları sıfır olamaz: girdi={input_size}, çıktı={output_size}"
+            )));
+        }
         let weights = kernel_initializer.initialize((input_size, output_size))?;
         let biases = if use_bias {
             bias_initializer.initialize((1, output_size))?

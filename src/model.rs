@@ -1108,7 +1108,11 @@ impl Sequential {
         self.loss = None;
         self.compiled = false;
         self.cihaz = match model_data.cihaz.as_str() {
-            "paralel" | "gpu" if Cihaz::paralel_secilebilir() => Cihaz::Paralel,
+            "gpu" if Cihaz::paralel_secilebilir() => {
+                warn!("{}", crate::cihaz::GPU_UYARISI);
+                Cihaz::Paralel
+            }
+            "paralel" if Cihaz::paralel_secilebilir() => Cihaz::Paralel,
             _ => Cihaz::Cpu,
         };
 

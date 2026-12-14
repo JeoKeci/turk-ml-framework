@@ -70,7 +70,7 @@ pub mod source_position;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod onnx;
 
-// Hesaplama cihazı (CPU / GPU-paralel)
+// Hesaplama cihazı (CPU / paralel CPU; GPU yok)
 pub mod cihaz;
 
 // Model Zoo (disk — WASM'da yok)

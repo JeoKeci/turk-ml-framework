@@ -201,7 +201,7 @@ Bilinmeyen bir ad yazıldığında yorumlayıcı en yakın adı önerir:
 | 1. konumsal / `optimizer` | `adam`, `adam(0.01)`, `sgd(ogrenme_orani=0.1)` … | zorunlu |
 | 2. konumsal / `loss` / `kayip` | Kayıp fonksiyonu adı, `()` isteğe bağlı | `mse` |
 | `ogrenme_orani` / `lr` | Öğrenme oranı; optimizer içindeki değerden önceliklidir | `0.001` |
-| `cihaz` | `cpu` ya da `paralel` | `cpu` |
+| `cihaz` | `cpu` ya da `paralel` (çok çekirdekli CPU). TÜRK GPU kullanmaz; `gpu` yazılırsa uyarıyla `paralel` seçilir | `cpu` |
 
 ### `veri_yukle` anahtarları
 

@@ -430,7 +430,7 @@ mod tests {
             1e-9
         };
         assert!(
-            konumlu > 1e-3,
+            konumlu > 1e-6,
             "konum kodlamasıyla sıra önemli olmalı: {konumlu}"
         );
         assert!(

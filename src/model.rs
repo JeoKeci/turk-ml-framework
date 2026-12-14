@@ -442,6 +442,33 @@ struct ModelData {
     schema_version: String,
     #[serde(default = "default_cihaz_str")]
     cihaz: String,
+    /// Kayıp fonksiyonunun adı (`Loss::name`). Eski dosyalarda yoktur → MSE.
+    #[serde(default)]
+    kayip: Option<String>,
+}
+
+/// `kayip` alanı eklenmeden önce yazılmış bincode dosyaları için (bincode
+/// eksik alanı varsayılanla dolduramaz).
+#[derive(Debug, Serialize, Deserialize)]
+struct ModelDataEski {
+    layers: Vec<LayerData>,
+    optimizer_type: String,
+    optimizer_params: OptimizerParams,
+    schema_version: String,
+    cihaz: String,
+}
+
+impl From<ModelDataEski> for ModelData {
+    fn from(e: ModelDataEski) -> Self {
+        ModelData {
+            layers: e.layers,
+            optimizer_type: e.optimizer_type,
+            optimizer_params: e.optimizer_params,
+            schema_version: e.schema_version,
+            cihaz: e.cihaz,
+            kayip: None,
+        }
+    }
 }
 
 fn default_cihaz_str() -> String {
@@ -903,6 +930,7 @@ impl Sequential {
             optimizer_params,
             schema_version: "1.0".to_string(),
             cihaz: self.cihaz.kisa().to_string(),
+            kayip: self.loss.as_ref().map(|l| l.name().to_string()),
         })
     }
 
@@ -957,6 +985,15 @@ impl Sequential {
             model_data.optimizer_params.weight_decay,
         )?;
 
+        // Kayıp fonksiyonu derlemeden önce kurulur; yoksa compile MSE'ye düşer
+        // ve yüklenen (ya da en iyi checkpoint'ten geri dönen) model sessizce
+        // farklı bir kayıpla eğitilirdi.
+        if let Some(ad) = &model_data.kayip {
+            match crate::loss::create_loss(ad) {
+                Ok(kayip) => self.loss = Some(kayip),
+                Err(_) => warn!("Kayıp fonksiyonu '{ad}' tanınmadı; MSE kullanılacak"),
+            }
+        }
         self.compile_boxed(optimizer);
         Ok(())
     }
@@ -1001,9 +1038,14 @@ impl Sequential {
 
     /// Bincode baytlarından model yükler.
     pub fn load_from_bincode_bytes(&mut self, bytes: &[u8]) -> Result<()> {
-        let model_data: ModelData = bincode::deserialize(bytes).map_err(|e| {
-            TurkError::deserialization_error(&format!("bincode yükleme hatası: {e}"))
-        })?;
+        let model_data: ModelData = match bincode::deserialize(bytes) {
+            Ok(m) => m,
+            Err(e) => bincode::deserialize::<ModelDataEski>(bytes)
+                .map(ModelData::from)
+                .map_err(|_| {
+                    TurkError::deserialization_error(&format!("bincode yükleme hatası: {e}"))
+                })?,
+        };
         self.apply_model_data(model_data)
     }
 
@@ -2201,6 +2243,39 @@ mod tests {
             }
         }
         assert!(en_iyi < 0.15, "kayıp yeterince düşmeli: {en_iyi}");
+    }
+
+    #[test]
+    fn kayip_fonksiyonu_kaydedilip_yuklenir() {
+        let mut m = Sequential::new();
+        m.add(dense(2, 1, Activation::Sigmoid));
+        m.compile_with_loss(
+            Box::new(crate::optimizer::Adam::new(0.01, 0.9, 0.999, 1e-8)),
+            Box::new(crate::loss::BinaryCrossentropy),
+        );
+
+        let mut j = Sequential::new();
+        j.load_from_json_str(&m.to_json_string().unwrap()).unwrap();
+        assert_eq!(j.loss_name(), "binary_crossentropy");
+
+        let ikili = bincode::serialize(&m.collect_model_data().unwrap()).unwrap();
+        let mut b = Sequential::new();
+        b.load_from_bincode_bytes(&ikili).unwrap();
+        assert_eq!(b.loss_name(), "binary_crossentropy");
+
+        // Eski (kayip alanı olmayan) bincode dosyaları hâlâ okunur
+        let v = m.collect_model_data().unwrap();
+        let eski = ModelDataEski {
+            layers: v.layers,
+            optimizer_type: v.optimizer_type,
+            optimizer_params: v.optimizer_params,
+            schema_version: v.schema_version,
+            cihaz: v.cihaz,
+        };
+        let mut e = Sequential::new();
+        e.load_from_bincode_bytes(&bincode::serialize(&eski).unwrap())
+            .unwrap();
+        assert_eq!(e.loss_name(), "mse");
     }
 
     #[test]

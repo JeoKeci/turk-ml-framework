@@ -286,12 +286,34 @@ impl AltSozcukTokenizer {
 /// Basit CSV ayrıştırıcı: virgülle ayrılmış, çift tırnaklı alanları ve `""`
 /// kaçışını destekler. Tırnak içindeki satır sonlarına izin verir.
 pub fn csv_ayristir(icerik: &str) -> Vec<Vec<String>> {
+    csv_ayristir_ic(icerik).0
+}
+
+/// [`csv_ayristir`] gibi, ama dosya sonuna kadar kapanmayan bir tırnağı
+/// başladığı satır numarasıyla (1 tabanlı) hata olarak bildirir. Aksi halde
+/// dosyanın geri kalanı tek alana yutulur ve hata yanlış yerde, "sütun eksik"
+/// diye çıkar.
+pub fn csv_ayristir_denetli(icerik: &str) -> crate::error::Result<Vec<Vec<String>>> {
+    match csv_ayristir_ic(icerik) {
+        (satirlar, None) => Ok(satirlar),
+        (_, Some(satir_no)) => Err(crate::error::TurkError::DataError(format!(
+            "{satir_no}. satırda açılan çift tırnak (\") kapanmamış"
+        ))),
+    }
+}
+
+fn csv_ayristir_ic(icerik: &str) -> (Vec<Vec<String>>, Option<usize>) {
     let mut satirlar = Vec::new();
     let mut satir = Vec::new();
     let mut alan = String::new();
     let mut tirnakta = false;
+    let mut satir_no = 1usize;
+    let mut tirnak_satiri = 0usize;
     let mut chars = icerik.trim_start_matches('\u{feff}').chars().peekable();
     while let Some(c) = chars.next() {
+        if c == '\n' {
+            satir_no += 1;
+        }
         if tirnakta {
             if c == '"' {
                 if chars.peek() == Some(&'"') {
@@ -306,7 +328,10 @@ pub fn csv_ayristir(icerik: &str) -> Vec<Vec<String>> {
             continue;
         }
         match c {
-            '"' => tirnakta = true,
+            '"' => {
+                tirnakta = true;
+                tirnak_satiri = satir_no;
+            }
             ',' => satir.push(std::mem::take(&mut alan)),
             '\r' => {}
             '\n' => {
@@ -324,7 +349,7 @@ pub fn csv_ayristir(icerik: &str) -> Vec<Vec<String>> {
         satir.push(alan);
         satirlar.push(satir);
     }
-    satirlar
+    (satirlar, tirnakta.then_some(tirnak_satiri))
 }
 
 #[cfg(test)]
@@ -393,6 +418,15 @@ mod tests {
         let a = AltSozcukTokenizer::egit(m.iter().copied(), 40).unwrap();
         let b = AltSozcukTokenizer::egit(m.iter().copied(), 40).unwrap();
         assert_eq!(a, b);
+    }
+
+    #[test]
+    fn kapanmayan_tirnak_satiriyla_bildirilir() {
+        let hata = csv_ayristir_denetli("metin,etiket\niyi,1\n\"kapanmayan,0\nkötü,1\n")
+            .unwrap_err()
+            .to_string();
+        assert!(hata.contains("3. satırda"), "{hata}");
+        assert!(csv_ayristir_denetli("a,b\n\"x\ny\",1\n").is_ok());
     }
 
     #[test]

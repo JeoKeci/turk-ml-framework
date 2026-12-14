@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -79,6 +80,32 @@ def _smoke_test_binary(path: str) -> bool:
         return False
 
 
+def _ikili_adi() -> str:
+    return "turk.exe" if sys.platform == "win32" else "turk"
+
+
+_ANSI = re.compile(r"\x1b\[[0-9;]*m")
+
+
+class TurkHatasi(subprocess.CalledProcessError):
+    """`turk` sıfırdan farklı kodla çıktığında fırlatılır.
+
+    `CalledProcessError` alt sınıfıdır (eski `except` blokları çalışmaya devam
+    eder); `str()` ise TÜRK'ün kendi hata mesajını verir.
+    """
+
+    @property
+    def mesaj(self) -> str:
+        cikti = _ANSI.sub("", (self.stderr or "") + "\n" + (self.stdout or ""))
+        satirlar = [s.strip() for s in cikti.splitlines() if "✗" in s]
+        if satirlar:
+            return "\n".join(dict.fromkeys(satirlar))
+        return cikti.strip() or super().__str__()
+
+    def __str__(self) -> str:
+        return self.mesaj
+
+
 def _find_turk_binary(explicit: Optional[str] = None) -> str:
     """turk executable yolunu bulur."""
     if explicit:
@@ -97,7 +124,7 @@ def _find_turk_binary(explicit: Optional[str] = None) -> str:
         # Yanlış TURK_BIN (cargo/rustup vb.) — yoksay, aşağıda ara
         print(
             f"[turk-py] UYARI: TURK_BIN geçersiz veya TÜRK değil, yoksayılıyor: {env}\n"
-            f"          Doğrusu: ..\\target\\debug\\turk.exe",
+            f"          Doğrusu: {Path('target') / 'release' / _ikili_adi()}",
             file=sys.stderr,
         )
 
@@ -122,9 +149,10 @@ def _find_turk_binary(explicit: Optional[str] = None) -> str:
 
     raise FileNotFoundError(
         "turk binary bulunamadı.\n"
-        "  1) Proje kökünde: .\\cargo.ps1 build\n"
-        "  2) Sonra tekrar deneyin (TURK_BIN gerekmez)\n"
-        "  Not: TURK_BIN=cargo.exe veya rustup.exe YANLIŞ."
+        "  1) PyPI'den kurun: pip install turk-ml\n"
+        "  2) Ya da proje kökünde derleyin: cargo build --release -p turk-cli\n"
+        f"     (ikili: {Path('target') / 'release' / _ikili_adi()}; TURK_BIN ile de verilebilir)\n"
+        "  Not: TURK_BIN cargo ya da rustup'ı değil, turk ikilisini göstermelidir."
     )
 
 
@@ -135,28 +163,25 @@ class TurkRunner:
         self.binary = _find_turk_binary(binary)
 
     def _run(self, *args: str, check: bool = True) -> subprocess.CompletedProcess:
+        # Çalışma dizini değiştirilmez: betikteki göreli yollar, `turk` komut
+        # satırında olduğu gibi çağıranın çalışma dizinine göre çözülür.
         cmd = [self.binary, *args]
-        cwd: Optional[str] = None
-        for arg in args:
-            p = Path(arg)
-            if p.suffix in (".turk", ".json") and p.exists():
-                cwd = str(p.resolve().parent)
-                break
-        return subprocess.run(
+        result = subprocess.run(
             cmd,
             capture_output=True,
             text=True,
             encoding="utf-8",
             errors="replace",
-            check=check,
-            cwd=cwd,
         )
+        if check and result.returncode != 0:
+            raise TurkHatasi(result.returncode, cmd, result.stdout, result.stderr)
+        return result
 
     def version(self) -> str:
-        result = self._run("--yardim", check=False)
-        for line in (result.stdout + result.stderr).splitlines():
-            if "Sürüm:" in line or "Surum:" in line:
-                return line.split(":", 1)[-1].strip()
+        result = self._run("--surum", check=False)
+        cikti = (result.stdout or "").strip()
+        if result.returncode == 0 and cikti.startswith("turk "):
+            return cikti.split(" ", 1)[1]
         return __version__
 
     def run(self, script_path: Union[str, Path]) -> str:
@@ -210,11 +235,15 @@ def load_model_summary(model_json: Union[str, Path]) -> Dict[str, Any]:
     with open(model_json, encoding="utf-8") as f:
         data = json.load(f)
     layers: List[Dict[str, Any]] = data.get("layers", [])
+    optimizer = data.get("optimizer_type") or None
     return {
         "layer_count": len(layers),
         "layers": [l.get("layer_type", "?") for l in layers],
-        "compiled": data.get("compiled", False),
-        "optimizer": data.get("optimizer"),
+        # Kaydedilen modeller optimizer ile birlikte yazılır ve yüklenince derlenir
+        "compiled": optimizer is not None,
+        "optimizer": optimizer,
+        "learning_rate": (data.get("optimizer_params") or {}).get("learning_rate"),
+        "loss": data.get("kayip"),
     }
 
 

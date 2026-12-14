@@ -711,7 +711,10 @@ impl TurkDil {
             }
             let icerik = std::fs::read_to_string(&dosya)
                 .map_err(|e| TurkError::DataError(format!("'{dosya}' okunamadı: {e}")))?;
-            let satirlar = crate::metin::csv_ayristir(&icerik);
+            let satirlar = crate::metin::csv_ayristir_denetli(&icerik).map_err(|e| match e {
+                TurkError::DataError(m) => TurkError::DataError(format!("'{dosya}': {m}")),
+                diger => diger,
+            })?;
             let (baslik, govde) = satirlar
                 .split_first()
                 .ok_or_else(|| TurkError::DataError(format!("'{dosya}' boş")))?;
@@ -1135,7 +1138,12 @@ impl TurkDil {
             (!checkpoint_gecici || validation_data.is_some()).then_some(checkpoint_yolu.as_str());
 
         let mut early_stopping = p.sabir.map(|patience| {
-            EarlyStopping::new(patience, dtype::from_f64(p.min_delta.unwrap_or(0.0)))
+            // 1e-4'ten küçük iyileşmeler sayılmaz; 0 olunca kayıp çok küçük adımlarla
+            // düşerken `sabir` hiç tetiklenmiyordu.
+            EarlyStopping::new(
+                patience,
+                dtype::from_f64(p.min_delta.unwrap_or(VARSAYILAN_MIN_DELTA)),
+            )
         });
 
         info!(
@@ -1781,6 +1789,9 @@ fn tirnak_ici(s: &str) -> Option<&str> {
 }
 
 /// `kaydet("...")` / `yukle("...")` içindeki dosya yolunu çıkarır.
+/// `egit(..., sabir=n)` için varsayılan en küçük iyileşme.
+const VARSAYILAN_MIN_DELTA: f64 = 1e-4;
+
 fn dosya_yolu_icerikten(icerik: &str) -> Result<String> {
     let dosya_yolu = icerik.trim();
     let dosya_yolu = if dosya_yolu.starts_with('"') && dosya_yolu.ends_with('"') {

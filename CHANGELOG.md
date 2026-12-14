@@ -37,6 +37,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Kayıp fonksiyonu modelle birlikte kaydedilir.** JSON ve ikili kayıtlar kaybın adını
+  taşır; önceden `yukle`, `devam_et` ve doğrulamalı `egit` sonunda en iyi modelin geri
+  yüklenmesi kaybı sessizce MSE'ye çeviriyordu (aynı betikteki ikinci `egit` MSE ile
+  eğitiyordu). Eski ikili dosyalar okunmaya devam eder
+- Eğitim/doğrulama bölmesi her çalıştırmada aynıdır; `yukle` + `veri_yukle(bolme=…)` ile
+  ölçülen doğruluk artık eğitimde görülen örnekleri içermez
+- Python sarmalayıcı: hata durumunda TÜRK'ün mesajını taşıyan `TurkHatasi`; çalışma
+  dizinini değiştirmez (CLI ile aynı göreli yol davranışı); `load_model_summary` doğru
+  optimizer/kayıp bilgisini döndürür; olmayan `cargo.ps1` ve yalnızca Windows'a özgü yollar
+  önerilmez
+- Betikte sayı taşması (`us(10, 400)`, `1e308 * 10`) ve tanımsız sonuçlar hata verir;
+  `yuvarla(x, 400)` NaN yerine `x` döndürür
+- `egit(..., sabir=n)` için `min_delta` varsayılanı `0.0001`; önceden çok küçük
+  iyileşmeler erken durdurmayı sonsuza dek erteliyordu
+- `metin_veri_yukle`, kapanmayan çift tırnağı başladığı satırla bildirir
+- Kokpit başlığı paket sürümünü gösterir
 - CSV'deki `NaN` / `inf` hücreleri satır ve sütun bilgisiyle reddedilir; kayıp fonksiyonları
   NaN tahmini artık epsilon'a kırpıp gizlemez, böylece ıraksama koruması devreye girer
   (önceden ağırlıklar sessizce NaN oluyor, kaydedilen model geri yüklenemiyordu)

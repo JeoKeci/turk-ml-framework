@@ -6,7 +6,7 @@ import argparse
 import subprocess
 import sys
 
-from turk import TurkRunner, __version__
+from turk import TurkHatasi, TurkRunner, __version__
 
 
 def main() -> int:
@@ -43,7 +43,8 @@ def main() -> int:
             print(f"turk-py {__version__} | binary: {runner.binary}")
         return 0
     except subprocess.CalledProcessError as e:
-        print(e.stderr or e.stdout or str(e), file=sys.stderr)
+        # TurkHatasi ise str(e) TÜRK'ün kendi hata mesajıdır
+        print(str(e) if isinstance(e, TurkHatasi) else (e.stderr or e.stdout or str(e)), file=sys.stderr)
         return e.returncode
     except FileNotFoundError as e:
         print(str(e), file=sys.stderr)

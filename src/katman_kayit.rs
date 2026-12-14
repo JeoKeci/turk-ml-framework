@@ -182,6 +182,11 @@ impl KatmanKayit {
         self.dsl_olustur(tip, params)
     }
 
+    /// `tip` için JSON yükleyicisi kayıtlı mı?
+    pub fn json_kayitli(&self, tip: &str) -> bool {
+        self.json.contains_key(tip)
+    }
+
     /// JSON verisinden katman geri yükler.
     /// `tip`: serileştirilmiş katman türü adı (ör. "Dense", "BatchNormalization")
     pub fn json_yukle(&self, tip: &str, veri: &KatmanYukleVerisi) -> Result<Box<dyn Layer>> {

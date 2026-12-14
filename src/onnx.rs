@@ -169,6 +169,13 @@ impl OnnxModel {
                     );
                     idx += 1;
                 }
+                _ if !KatmanKayit::varsayilan().json_kayitli(lt) => {
+                    // İçe aktarma varsayılan kayıttan yüklediği için, kayıtsız bir
+                    // kullanıcı katmanı yazılsa dosya geri okunamazdı.
+                    return Err(TurkError::onnx_error(format!(
+                        "'{lt}' katmanı için yükleyici kayıtlı değil; dışa aktarılamaz"
+                    )));
+                }
                 _ => {
                     let out = format!("turk_{lt}_{idx}");
                     let mut girdiler = vec![prev.clone()];

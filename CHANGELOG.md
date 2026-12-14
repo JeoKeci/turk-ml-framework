@@ -9,6 +9,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Gradyan kırpma** — `egit(..., kirp=1.0)` / `Sequential::set_gradyan_kirpma`: bütün
+  katmanların gradyanları tek global L2 normuyla ölçeklenir; gradyan normu NaN olursa eğitim
+  "Eğitim ıraksadı" hatasıyla durur
+- **Öğrenme oranı planı** — `egit(..., plan="kosinus"|"adim"|"sabit", isinma=N, adim_her,
+  adim_carpan, min_oran, plan_suresi)`: ısınma + azalma, epoch başına uygulanır. Plan ve
+  tamamlanan epoch sayısı model dosyasında saklanır (şema 1.2), `devam_et=true` planı kaldığı
+  yerden sürdürür (kesintisiz eğitimle bit bit aynı, `tests/egitime_devam.rs`)
+- **Nadam** ve **AdaGrad** optimizer'ları (Python referans değerleriyle test edildi,
+  durumları checkpoint'e kaydedilir)
+- **KL ıraksaması** (`kl`), **Hinge** (`hinge`, 0/1 etiketler ±1'e çevrilir) ve **odak kaybı**
+  (`focal`, γ=2) kayıp fonksiyonları; sayısal gradyan kontrolü ve gerçek eğitim testleriyle
+- **GELU** (tam erf), **Mish** aktivasyonları ve öğrenilebilir **PReLU** katmanı
+- `tests/gercek_egitim.rs`: her optimizer ve yeni kayıplarla XOR'un gerçekten öğrenildiğini
+  doğrulayan uçtan uca testler
+- `turk::utils::bellek_kullanimi()` (RSS ölçümü) ve `tests/bellek.rs` uzun akışlı eğitim
+  sızıntı testi (2000 batch'te artış 0.05 MiB)
+
 - Aktivasyon testleri: dokuz aktivasyonun ileri değerleri Python `math` referanslarıyla,
   `geri_yay` sayısal türevle karşılaştırılır; ±1000 girdide NaN/sonsuz üretilmediği doğrulanır
 - Embedding için sayısal gradyan kontrolü; token indeksinin gradyanı açıkça sıfırdır
@@ -40,6 +57,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Python sarmalayıcısı (`python/`) yerel paket adı `turk-ml-sarmalayici`
 
 ### Fixed
+
+- **ONNX dışa aktarma aktivasyonları kaybetmiyor** — LeakyReLU, ELU, SELU, GELU, Mish ve Swish
+  önceden dışa aktarmada düşüyor, içe aktarılan model farklı tahmin veriyordu
+- SGD `decay` sayacı her katmanda değil her adımda bir artar (önceden katman sayısı kadar hızlı
+  azalıyordu)
+- **`cihaz=gpu` dürüstlüğü** — gerçek GPU desteği yoktur; `gpu` seçilince uyarı verilir ve
+  paralel CPU kullanılır, `cihazlar()` tablosu bunu açıkça yazar. `INSTALL.md`'deki "CUDA
+  destekli GPU" ifadesi ve `docs/performans.md`'deki ölçülmemiş yüzdeler kaldırıldı
+- **Panik denetimi** — kayıp fonksiyonları boyut uyuşmazlığında ve boş batch'te, `argmax` NaN
+  girdide, `mean_axis` geçersiz eksende panik yerine açık Türkçe hata verir; bozuk ağırlık
+  dosyası sessizce rastgele ağırlıkla yüklenmek yerine hata verir
 
 - **Checkpoint optimizer durumunu saklar, devam ettirme doğrulandı** — model dosyası
   (JSON ve bincode, şema 1.1) artık `optimizer_durumu` alanında optimizer'ın bütün ayarlarını

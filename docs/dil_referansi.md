@@ -352,7 +352,7 @@ ya da `derle(adam, ogrenme_orani=0.01)`.
 | `seyrek_capraz_entropi` | `sparse_categorical_crossentropy` | `softmax` ile çok sınıflı, tamsayı etiket |
 | `kl_iraksamasi` | `kl`, `kl_divergence` | `softmax` ile yumuşak (olasılık) etiketler |
 | `mentese` | `hinge` | Doğrusal çıkış, −1/1 etiket (0/1 etiket −1/1'e çevrilir) |
-| `odak_kaybi` | `odak`, `focal` | Dengesiz ikili sınıflandırma, `sigmoid` çıkış (γ=2) |
+| `odak_kaybi` | `odak`, `focal` | Dengesiz ikili sınıflandırma, `sigmoid` çıkış (γ=2, α yok; DSL'den henüz ayarlanamaz) |
 
 ## Tam örnek
 

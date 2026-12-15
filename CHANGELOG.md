@@ -20,7 +20,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `turk cihaz olc` son GPU çarpımının süre dökümünü yazar (hazırlık / hesap / geri okuma)
 - **Gerçek GPU'da doğrulandı:** AMD Radeon RX 6600 (Vulkan, Windows) üzerinde çarpım ve
   eğitim eşdeğerlik testleri geçti. İlk çekirdek 2048³ çarpımda 85 GFLOPS verdi (paralel
-  CPU 102); çekirdek vec4 yazmaç toplayıcılarla yeniden yazıldı
+  CPU 102); çekirdek vec4 yazmaç toplayıcılarla yeniden yazıldı (hesap 36 ms). Hazırlık
+  110 ms'ydi: GPU tamponları artık çağrılar arasında yeniden kullanılır
+- turk-cli'ye `f32` özelliği: `cargo run -p turk-cli --features "gpu f32"`
 
 - **Gerçek GPU arka ucu (deneysel)** — `--features cuda` ile `cihaz=gpu`, büyük matris
   çarpımlarını NVIDIA GPU'da cuBLAS ile yapar. Kütüphaneler çalışma anında yüklenir,

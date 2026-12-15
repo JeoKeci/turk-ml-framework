@@ -465,7 +465,10 @@ mod cuda {
             return Err("NVIDIA GPU bulunamadı".into());
         }
         let ctx = CudaContext::new(0).map_err(|e| format!("GPU 0 açılamadı: {e}"))?;
-        let ad = ctx.name().unwrap_or_else(|_| "NVIDIA GPU".into());
+        let ad = format!(
+            "{} (CUDA, cuBLAS)",
+            ctx.name().unwrap_or_else(|_| "NVIDIA GPU".into())
+        );
         let akis = ctx.default_stream();
         let blas = CudaBlas::new(akis.clone()).map_err(|e| format!("cuBLAS başlatılamadı: {e}"))?;
         Ok(Baglam {

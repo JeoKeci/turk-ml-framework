@@ -106,7 +106,10 @@ impl Cihaz {
 fn gpu_hazir() -> Result<()> {
     match gpu_durumu() {
         GpuDurumu::Var(ad) => {
-            log::info!("GPU modu: {ad} (cuBLAS)");
+            // Her ileri geçişte çağrılır: bir kez yazılır. Ad arka ucu içerir
+            // (wgpu: "(Vulkan)" / "(Dx12)"; CUDA: aygıt adı).
+            static BILGI: std::sync::Once = std::sync::Once::new();
+            BILGI.call_once(|| log::info!("GPU modu: {ad}"));
             Ok(())
         }
         GpuDurumu::Yok(sebep) => Err(TurkError::RuntimeError(format!(

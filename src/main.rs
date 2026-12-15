@@ -143,11 +143,11 @@ fn run() -> Result<()> {
             // Eski bir sürüm yeni bir alt komutu sessizce yok saymasın
             if let Some(alt) = args
                 .get(2)
-                .filter(|a| !matches!(a.as_str(), "olc" | "cikarim"))
+                .filter(|a| !matches!(a.as_str(), "olc" | "cikarim" | "egitim"))
             {
                 return Err(TurkError::SyntaxError(format!(
                     "Bilinmeyen 'turk cihaz' alt komutu: '{alt}'. Geçerli olanlar: \
-                     olc [boyut], cikarim [örnek]"
+                     olc [boyut], cikarim [örnek], egitim [örnek]"
                 )));
             }
             println!("{BANNER}");
@@ -170,6 +170,15 @@ fn run() -> Result<()> {
                     None => 256,
                 };
                 print!("{}", turk::model::cikarim_olcum_metni(ornek, 5)?);
+            }
+            if args.get(2).map(String::as_str) == Some("egitim") {
+                let ornek = match args.get(3) {
+                    Some(b) => b.parse::<usize>().ok().filter(|&n| n > 0).ok_or_else(|| {
+                        TurkError::SyntaxError(format!("Geçersiz örnek sayısı: '{b}' (ör. 8192)"))
+                    })?,
+                    None => 8192,
+                };
+                print!("{}", turk::model::egitim_olcum_metni(ornek, 3)?);
             }
             Ok(())
         }

@@ -101,6 +101,13 @@ pub trait Layer: fmt::Debug + Send + Sync {
         false
     }
 
+    /// GPU'da eğitim için katmanın tarifi (ağırlıkların kopyası dahil). `None`:
+    /// katman GPU'da eğitilemez, model o zaman katman katman eğitilir.
+    #[cfg(feature = "gpu")]
+    fn gpu_egitim_tarifi(&self) -> Option<crate::hesap::gpu::egitim::KatmanTarifi> {
+        None
+    }
+
     /// Çıkarım ileri geçişi, veri GPU'da kalarak. Yalnızca
     /// [`Layer::gpu_destekler`] `true` döndüğünde çağrılır.
     #[cfg(feature = "gpu")]
@@ -326,6 +333,16 @@ impl Layer for Dense {
     #[cfg(feature = "gpu")]
     fn gpu_destekler(&self) -> bool {
         true
+    }
+
+    #[cfg(feature = "gpu")]
+    fn gpu_egitim_tarifi(&self) -> Option<crate::hesap::gpu::egitim::KatmanTarifi> {
+        Some(crate::hesap::gpu::egitim::KatmanTarifi::Yogun {
+            w: self.weights.clone(),
+            b: self.biases.clone(),
+            akt: self.activation,
+            egitilebilir: self.trainable,
+        })
     }
 
     #[cfg(feature = "gpu")]
@@ -592,6 +609,13 @@ impl Layer for Dropout {
     #[cfg(feature = "gpu")]
     fn gpu_destekler(&self) -> bool {
         !self.training || self.rate <= 0.0
+    }
+
+    #[cfg(feature = "gpu")]
+    fn gpu_egitim_tarifi(&self) -> Option<crate::hesap::gpu::egitim::KatmanTarifi> {
+        Some(crate::hesap::gpu::egitim::KatmanTarifi::Dropout {
+            oran: if self.training { self.rate } else { 0.0 },
+        })
     }
 
     #[cfg(feature = "gpu")]

@@ -1321,6 +1321,19 @@ impl Sequential {
         _metrics: &[Box<dyn Metric>],
         validation_data: Option<(&'a ArrayView2<'a, Float>, &'a ArrayView2<'a, Float>)>,
     ) -> Result<(Float, Option<Float>)> {
+        #[cfg(feature = "gpu")]
+        if let Some(sonuc) = self.gpu_epoch(x_train, y_train, batch_size) {
+            let avg_train_loss = sonuc?;
+            let val_loss = if let Some((x_val, y_val)) = validation_data {
+                let kayip = self.validation_loss(x_val, y_val)?;
+                kayip_sonlu_mu(kayip)?;
+                Some(kayip)
+            } else {
+                None
+            };
+            return Ok((avg_train_loss, val_loss));
+        }
+
         // Toplam kaybı tutacak değişken
         let mut total_loss = 0.0;
 
@@ -1377,6 +1390,130 @@ impl Sequential {
         };
 
         Ok((avg_train_loss, val_loss))
+    }
+
+    /// Bir epoch'u bütünüyle GPU'da eğitir (bkz. `hesap::gpu::egitim`).
+    /// Uygun değilse `None`: model GPU'da değil, wgpu kullanılmıyor, bir
+    /// katman / kayıp / optimizer desteklenmiyor, iş GPU eşiğinin altında ya
+    /// da veri tek GPU tamponuna sığmıyor. Karıştırma ve Dropout maskeleri
+    /// CPU yoluyla aynı üreteçten aynı sırayla alınır.
+    #[cfg(feature = "gpu")]
+    fn gpu_epoch(
+        &mut self,
+        x: &ArrayView2<Float>,
+        y: &ArrayView2<Float>,
+        batch_size: usize,
+    ) -> Option<Result<Float>> {
+        use crate::hesap::gpu::egitim::{self, KayipTuru};
+        if self.cihaz != Cihaz::Gpu
+            || batch_size == 0
+            || x.nrows() == 0
+            || !crate::hesap::gpu::gpu_egitim_acik()
+            || !crate::hesap::wgpu_etkin()
+        {
+            return None;
+        }
+        let neden = |n: &str| {
+            static UYARI: std::sync::Once = std::sync::Once::new();
+            let n = n.to_string();
+            UYARI.call_once(|| {
+                log::warn!(
+                    "{n}: eğitim GPU'da tam çalışmıyor, katman katman yapılır \
+                     (yalnızca matris çarpımları GPU'da)"
+                )
+            });
+        };
+        let tarifler: Option<Vec<_>> = self.layers.iter().map(|l| l.gpu_egitim_tarifi()).collect();
+        let Some(tarifler) = tarifler else {
+            let l = self
+                .layers
+                .iter()
+                .find(|l| l.gpu_egitim_tarifi().is_none())?;
+            neden(&format!("{} katmanı", l.layer_type()));
+            return None;
+        };
+        let kayip_adi = self.loss.as_ref().map_or("mse", |l| l.name());
+        let Some(kayip) = KayipTuru::addan(kayip_adi) else {
+            neden(&format!("{kayip_adi} kaybı"));
+            return None;
+        };
+        let opt = self.optimizer.as_ref()?.kayit()?;
+        if !egitim::optimizer_destekli(&opt) {
+            neden(&format!("{} optimizer'ı", opt.tur));
+            return None;
+        }
+        let is: usize = self
+            .layers
+            .iter()
+            .map(|l| {
+                batch_size
+                    .min(x.nrows())
+                    .saturating_mul(l.input_size())
+                    .saturating_mul(l.output_size())
+            })
+            .fold(0, usize::saturating_add);
+        if is < crate::hesap::gpu_esigi() {
+            return None;
+        }
+        let sinir = crate::hesap::gpu::en_buyuk_tampon() / 4;
+        if x.len() as u64 > sinir || y.len() as u64 > sinir {
+            neden("eğitim verisi tek GPU tamponuna sığmıyor");
+            return None;
+        }
+        if let Err(e) = self.ensure_compiled() {
+            return Some(Err(e));
+        }
+
+        Some((|| {
+            let mut sira: Vec<usize> = (0..x.nrows()).collect();
+            sira.shuffle(&mut uretec());
+            let girdi = egitim::EpochGirdisi {
+                x: x.view(),
+                y: y.view(),
+                sira: &sira,
+                batch: batch_size,
+                katmanlar: &tarifler,
+                kayip,
+                opt: &opt,
+                kirpma: self.gradyan_kirpma,
+            };
+            let mut maske = |_katman: usize, satir: usize, sutun: usize| {
+                use ndarray_rand::{rand_distr::Uniform, RandomExt};
+                let oran = match &tarifler[_katman] {
+                    egitim::KatmanTarifi::Dropout { oran } => *oran,
+                    egitim::KatmanTarifi::Yogun { .. } => 0.0,
+                };
+                // layer::Dropout::forward ile aynı üretim
+                let mut m: Array2<Float> =
+                    Array2::random_using((satir, sutun), Uniform::new(0.0, 1.0), &mut uretec());
+                m.mapv_inplace(|v| if v > oran { 1.0 } else { 0.0 });
+                m
+            };
+            let sonuc = egitim::epoch(&girdi, &mut maske)?;
+
+            // CPU yoluyla aynı denetimler, batch sırasıyla
+            let mut toplam = 0.0;
+            for (b, (&k, &n)) in sonuc.kayiplar.iter().zip(&sonuc.normlar).enumerate() {
+                kayip_sonlu_mu(k as Float)?;
+                if !n.is_finite() {
+                    return Err(TurkError::RuntimeError(format!(
+                        "Eğitim ıraksadı: gradyan normu {n} oldu. Öğrenme oranını düşürün, \
+                         girdileri ölçekleyin ya da gradyan kırpma kullanın (egit(..., kirp=1.0))."
+                    )));
+                }
+                let m = (x.nrows() - b * batch_size).min(batch_size);
+                toplam += k as Float * m as Float;
+            }
+            self.son_gradyan_normu = sonuc.normlar.last().map(|&n| n as Float);
+            for (layer, a) in self.layers.iter_mut().zip(sonuc.agirliklar) {
+                if let Some((w, b)) = a {
+                    layer.set_weights(&w.view())?;
+                    layer.set_biases(&b.view())?;
+                }
+            }
+            self.optimizer = Some(crate::optimizer::optimizer_kayittan(&sonuc.opt)?);
+            Ok(toplam / x.nrows() as Float)
+        })())
     }
 
     /// Modeli eğitir.
@@ -2219,6 +2356,108 @@ pub fn cikarim_olcum_metni(ornek: usize, tekrar: usize) -> Result<String> {
             ));
         }
     }
+    Ok(metin)
+}
+
+/// `turk cihaz egitim` ölçümü: 784→512→512→10 (ReLU, ReLU, Softmax; ~670 K
+/// parametre) bir MLP'nin bir epoch eğitim süresi (Adam, kategorik çapraz
+/// entropi, batch 128), kullanılabilir her cihazda. GPU iki kez ölçülür:
+/// katman katman (yalnızca matris çarpımları GPU'da) ve bütünüyle GPU'da.
+/// Her cihaz aynı başlangıç modelinden ve aynı tohumla eğitilir; ilk epoch
+/// ayrıca yazılır (çekirdek derleme ve ilk yüklemeler). Fark: epoch kaybının
+/// CPU'ya göre göreli farkı.
+// Float f64 derlemesinde `as f64` dönüşümü etkisizdir, f32'de gereklidir.
+#[allow(clippy::unnecessary_cast)]
+pub fn egitim_olcum_metni(ornek: usize, tekrar: usize) -> Result<String> {
+    use rand::{Rng, SeedableRng};
+    use std::time::Instant;
+    let mut model = Sequential::new();
+    for (i, o, a) in [
+        (784, 512, Activation::Relu),
+        (512, 512, Activation::Relu),
+        (512, 10, Activation::Softmax),
+    ] {
+        model.add(Dense::new(
+            i,
+            o,
+            a,
+            Box::new(GlorotUniform::new()),
+            Box::new(Zeros::new()),
+            true,
+        )?);
+    }
+    model.compile_with_loss(
+        Box::new(Adam::new(0.001, 0.9, 0.999, 1e-8)),
+        Box::new(crate::loss::CategoricalCrossEntropy),
+    );
+    let mut g = rand::rngs::StdRng::seed_from_u64(1);
+    let x = Array2::from_shape_fn((ornek, 784), |_| g.gen_range(0.0..1.0) as Float);
+    let mut y = Array2::<Float>::zeros((ornek, 10));
+    for mut satir in y.rows_mut() {
+        satir[g.gen_range(0..10)] = 1.0;
+    }
+    let parametre: usize = model.layers.iter().map(|l| l.param_count()).sum();
+
+    let mut satirlar: Vec<(String, Cihaz, bool)> = vec![("cpu".into(), Cihaz::Cpu, false)];
+    if Cihaz::Paralel.hazirla().is_ok() {
+        satirlar.push(("paralel".into(), Cihaz::Paralel, false));
+    }
+    if Cihaz::gpu_secilebilir() {
+        satirlar.push(("gpu (katman katman)".into(), Cihaz::Gpu, false));
+        #[cfg(feature = "gpu")]
+        if crate::hesap::wgpu_etkin() {
+            satirlar.push(("gpu (bütünüyle GPU)".into(), Cihaz::Gpu, true));
+        }
+    }
+    let tekrar = tekrar.max(1);
+    let mut metin = format!(
+        "Eğitim ölçümü: {parametre} parametreli MLP, {ornek} örnek, batch 128, Adam, \
+         bir epoch'un ortanca süresi ({tekrar} tekrar)\n"
+    );
+    let mut referans: Option<Float> = None;
+    // Her epoch'un "Epoch 1/1" günlük satırı ölçüm çıktısını boğmasın
+    let onceki_seviye = log::max_level();
+    log::set_max_level(onceki_seviye.min(log::LevelFilter::Warn));
+    for (ad, cihaz, tam) in satirlar {
+        #[cfg(feature = "gpu")]
+        crate::hesap::gpu::gpu_egitim_ayarla(tam);
+        let _ = tam;
+        let mut sureler = Vec::with_capacity(tekrar + 1);
+        let mut kayip = 0.0;
+        for _ in 0..=tekrar {
+            // Her ölçüm aynı başlangıç modelinden ve aynı tohumla
+            let mut m = model.clone();
+            m.set_cihaz(cihaz);
+            crate::rastgele::tohum_ayarla(Some(7));
+            let t = Instant::now();
+            let h = m.fit(&x.view(), &y.view(), 1, 128, None);
+            let sure = t.elapsed().as_secs_f64();
+            crate::rastgele::tohum_ayarla(None);
+            let h = h.inspect_err(|_| log::set_max_level(onceki_seviye))?;
+            kayip = *h.train_losses.last().unwrap_or(&0.0);
+            sureler.push(sure);
+        }
+        let ilk = sureler.remove(0);
+        sureler.sort_by(|a, b| a.total_cmp(b));
+        let orta = sureler[sureler.len() / 2];
+        let fark = match referans {
+            None => {
+                referans = Some(kayip);
+                0.0
+            }
+            Some(r) => ((kayip - r) / r).abs() as f64,
+        };
+        metin.push_str(&format!(
+            "  {ad:<22} ilk {:>9.1} ms   ortanca {:>9.1} ms   {:>9.0} örnek/sn   kayıp {:.5}   fark {fark:.1e}\n",
+            ilk * 1e3,
+            orta * 1e3,
+            ornek as f64 / orta,
+            kayip as f64
+        ));
+    }
+    #[cfg(feature = "gpu")]
+    crate::hesap::gpu::gpu_egitim_ayarla(true);
+    log::set_max_level(onceki_seviye);
     Ok(metin)
 }
 

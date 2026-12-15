@@ -147,6 +147,44 @@ daha yavaştı (518 ms ve 134 ms), kalıcı yol ise 16.4 ms'de kaldı: veri GPU'
 kaldığı için bu yol CPU'daki yükten en az etkilenen yoldur. Kısa GPU çağrıları
 saat hızına duyarlı olduğundan ölçüm en az 1 s sürdürülür.
 
+#### GPU'da eğitim
+
+`cihaz=gpu` modelde `fit`, modelin bütün katmanları Dense ya da Dropout ise, kayıp
+MSE, ikili ya da kategorik çapraz entropiyse ve optimizer SGD (momentum, Nesterov,
+azalma dahil), Adam ya da AdamW ise bir epoch'u bütünüyle GPU'da çalıştırır:
+
+- Epoch başında eğitim verisi, ağırlıklar ve optimizer durumu (momentum, Adam
+  momentleri, adım sayaçları) GPU'ya yüklenir.
+- Her batch GPU'da karıştırılmış sırayla toplanır; ileri geçiş, kayıp, geri
+  yayılım, gradyan normu, gradyan kırpma ve optimizer adımı GPU'da yapılır. CPU
+  hiçbir batch'i beklemez: batch kayıpları ve gradyan normları GPU'da bir diziye
+  yazılır, epoch sonunda bir kez okunur.
+- Epoch sonunda ağırlıklar ve optimizer durumu CPU'ya indirilir. Böylece
+  doğrulama, checkpoint, erken durdurma, öğrenme oranı planı ve kayıt eskisi gibi
+  çalışır; eğitime sonradan devam eden bir `fit` optimizer durumunu kaldığı
+  yerden alır.
+- Karıştırma ve Dropout maskeleri CPU yoluyla aynı üreteçten, aynı sırayla
+  alınır: aynı tohumla GPU ve CPU eğitimi aynı batch'leri ve maskeleri görür.
+- Iraksama (kayıp ya da gradyan normu sonsuz) CPU yoluyla aynı hatayı verir; o
+  epoch'un ağırlıkları modele yazılmaz.
+- Desteklenmeyen bir katman, kayıp ya da optimizer varsa model bir kez uyarır ve
+  katman katman eğitir (matris çarpımları yine GPU'da).
+- `turk::hesap::gpu::gpu_egitim_ayarla(false)` bu yolu kapatır (ölçüm için).
+
+Doğruluk (`tests/gpu_egitim.rs`, lavapipe, f64 ve f32): 6 optimizer ayarı, 3
+kayıp, bütün aktivasyonlar, gradyan kırpma, dondurulmuş katman ve iki ayrı
+`fit` ile devam; kayıp eğrisi CPU ile göreli 1e-4, ağırlıklar 1e-3 içinde. 50
+epoch'luk eğitimde kayıp eğrisi f64 derlemede göreli 2e-6 içinde kaldı.
+
+Adam'da ε çok küçükken (1e-8) gradyanı sıfıra çok yakın ağırlıkların adımı
+m/√v oranının işaretine bağlıdır. Bu ağırlıklarda f32 ile f64 gradyanları
+arasındaki en küçük fark farklı yönde ±lr'lik adımlara dönüşebilir; ağırlıklar
+bu yüzden binde birkaç ayrışabilir, kayıp eğrisi etkilenmez.
+
+Ölçüm: `turk cihaz egitim [örnek]` (varsayılan 8192) 784→512→512→10 bir MLP'nin
+(~670 K parametre, Adam, kategorik çapraz entropi, batch 128) bir epoch'unu CPU,
+paralel CPU, katman katman GPU ve bütünüyle GPU'da ölçer.
+
 ### GPU (CUDA, NVIDIA)
 
 ```bash

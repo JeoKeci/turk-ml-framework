@@ -236,64 +236,134 @@ struct Hatlar {
 
 static HATLAR: OnceLock<Hatlar> = OnceLock::new();
 
-fn hatlar(bg: &Baglam) -> &'static Hatlar {
-    HATLAR.get_or_init(|| {
-        let modul = bg.cihaz.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("turk_katman"),
-            source: wgpu::ShaderSource::Wgsl(include_str!("hesap_katman.wgsl").into()),
-        });
-        let giris = |baglama: u32, ty: wgpu::BufferBindingType| wgpu::BindGroupLayoutEntry {
+/// Bağlama türü. Tek tip (uniform) bağlamalar dinamik kaydırmalıdır: eğitim
+/// bütün adımların ayarlarını tek tampona yazar ve kaydırmayla seçer.
+#[derive(Clone, Copy)]
+enum Bag {
+    Oku,
+    Yaz,
+    Tek,
+}
+
+fn duzen(bg: &Baglam, ad: &str, girisler: &[(u32, Bag)]) -> wgpu::BindGroupLayout {
+    let girisler: Vec<_> = girisler
+        .iter()
+        .map(|&(baglama, tur)| wgpu::BindGroupLayoutEntry {
             binding: baglama,
             visibility: wgpu::ShaderStages::COMPUTE,
             ty: wgpu::BindingType::Buffer {
-                ty,
-                has_dynamic_offset: false,
+                ty: match tur {
+                    Bag::Oku => wgpu::BufferBindingType::Storage { read_only: true },
+                    Bag::Yaz => wgpu::BufferBindingType::Storage { read_only: false },
+                    Bag::Tek => wgpu::BufferBindingType::Uniform,
+                },
+                has_dynamic_offset: matches!(tur, Bag::Tek),
                 min_binding_size: None,
             },
             count: None,
+        })
+        .collect();
+    bg.cihaz
+        .create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some(ad),
+            entries: &girisler,
+        })
+}
+
+fn hat(
+    bg: &Baglam,
+    modul: &wgpu::ShaderModule,
+    duzen: &wgpu::BindGroupLayout,
+    giris: &str,
+) -> wgpu::ComputePipeline {
+    let hat_duzeni = bg
+        .cihaz
+        .create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some(giris),
+            bind_group_layouts: &[Some(duzen)],
+            immediate_size: 0,
+        });
+    bg.cihaz
+        .create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+            label: Some(giris),
+            layout: Some(&hat_duzeni),
+            module: modul,
+            entry_point: Some(giris),
+            compilation_options: Default::default(),
+            cache: None,
+        })
+}
+
+fn modul(bg: &Baglam, ad: &str, kaynak: &'static str) -> wgpu::ShaderModule {
+    bg.cihaz.create_shader_module(wgpu::ShaderModuleDescriptor {
+        label: Some(ad),
+        source: wgpu::ShaderSource::Wgsl(kaynak.into()),
+    })
+}
+
+/// Kullanılmayan bağlamalar için 4 baytlık yer tutucu tamponlar (okunan ve
+/// yazılan bağlamalar ayrı tampon ister: aynı tampon bir geçişte hem salt
+/// okunur hem yazılır bağlanamaz).
+struct Bos {
+    oku: wgpu::Buffer,
+    yaz: [wgpu::Buffer; 3],
+}
+
+static BOS: OnceLock<Bos> = OnceLock::new();
+
+fn bos(bg: &Baglam) -> &'static Bos {
+    BOS.get_or_init(|| {
+        let t = |ad| {
+            bg.cihaz.create_buffer(&wgpu::BufferDescriptor {
+                label: Some(ad),
+                size: 16,
+                usage: wgpu::BufferUsages::STORAGE,
+                mapped_at_creation: false,
+            })
         };
-        let oku = wgpu::BufferBindingType::Storage { read_only: true };
-        let yaz = wgpu::BufferBindingType::Storage { read_only: false };
-        let tek = wgpu::BufferBindingType::Uniform;
-        let yogun_duzen = bg
-            .cihaz
-            .create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-                label: Some("turk_yogun"),
-                entries: &[
-                    giris(0, oku),
-                    giris(1, oku),
-                    giris(2, yaz),
-                    giris(3, tek),
-                    giris(4, oku),
-                ],
-            });
-        let softmax_duzen = bg
-            .cihaz
-            .create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-                label: Some("turk_softmax"),
-                entries: &[giris(2, yaz), giris(3, tek)],
-            });
-        let hat = |duzen: &wgpu::BindGroupLayout, giris: &str| {
-            let hat_duzeni = bg
-                .cihaz
-                .create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-                    label: Some(giris),
-                    bind_group_layouts: &[Some(duzen)],
-                    immediate_size: 0,
-                });
-            bg.cihaz
-                .create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
-                    label: Some(giris),
-                    layout: Some(&hat_duzeni),
-                    module: &modul,
-                    entry_point: Some(giris),
-                    compilation_options: Default::default(),
-                    cache: None,
-                })
-        };
+        Bos {
+            oku: t("turk_bos_oku"),
+            yaz: [t("turk_bos_yaz0"), t("turk_bos_yaz1"), t("turk_bos_yaz2")],
+        }
+    })
+}
+
+/// Tek tip ayar bağlaması: tampondaki ilk `bayt` (dinamik kaydırma ayrıca
+/// verilir).
+fn ayar_baglamasi(t: &wgpu::Buffer, bayt: u64) -> wgpu::BindingResource<'_> {
+    wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+        buffer: t,
+        offset: 0,
+        size: std::num::NonZeroU64::new(bayt),
+    })
+}
+
+fn hatlar(bg: &Baglam) -> &'static Hatlar {
+    HATLAR.get_or_init(|| {
+        let modul = modul(
+            bg,
+            "turk_katman",
+            concat!(
+                include_str!("hesap_aktivasyon.wgsl"),
+                include_str!("hesap_katman.wgsl")
+            ),
+        );
+        let yogun_duzen = duzen(
+            bg,
+            "turk_yogun",
+            &[
+                (0, Bag::Oku),
+                (1, Bag::Oku),
+                (2, Bag::Yaz),
+                (3, Bag::Tek),
+                (4, Bag::Oku),
+                (5, Bag::Yaz),
+            ],
+        );
+        let softmax_duzen = duzen(bg, "turk_softmax", &[(2, Bag::Yaz), (3, Bag::Tek)]);
         Hatlar {
-            yogun: hat(&yogun_duzen, "yogun"),
-            softmax: hat(&softmax_duzen, "softmax_satir"),
+            yogun: hat(bg, &modul, &yogun_duzen, "yogun"),
+            softmax: hat(bg, &modul, &softmax_duzen, "softmax_satir"),
             yogun_duzen,
             softmax_duzen,
         }
@@ -430,6 +500,10 @@ impl GpuOturum {
                     binding: 4,
                     resource: b.bagla(),
                 },
+                wgpu::BindGroupEntry {
+                    binding: 5,
+                    resource: bos(self.bg).yaz[0].as_entire_binding(),
+                },
             ],
         });
         {
@@ -440,7 +514,7 @@ impl GpuOturum {
                     timestamp_writes: None,
                 });
             gecis.set_pipeline(&hat.yogun);
-            gecis.set_bind_group(0, &grup, &[]);
+            gecis.set_bind_group(0, &grup, &[0]);
             gecis.dispatch_workgroups(nu.div_ceil(64), mu.div_ceil(64), 1);
         }
         if softmax {
@@ -465,7 +539,7 @@ impl GpuOturum {
                     timestamp_writes: None,
                 });
             gecis.set_pipeline(&hat.softmax);
-            gecis.set_bind_group(0, &grup, &[]);
+            gecis.set_bind_group(0, &grup, &[0]);
             // Satırlar (x, y) ızgarasına dağıtılır: tek boyut 65535 ile sınırlı.
             gecis.dispatch_workgroups(mu.min(65535), mu.div_ceil(65535), 1);
         }
@@ -518,6 +592,30 @@ impl GpuOturum {
         drop(self.tutulan);
         Array2::from_shape_vec((t.satir, t.sutun), veri).map_err(hata)
     }
+}
+
+/// GPU'da eğitim motoru (iç kullanım; `Sequential::fit` kullanır).
+#[doc(hidden)]
+#[path = "hesap_gpu_egitim.rs"]
+pub mod egitim;
+
+/// Tek bir GPU tamponunun alabileceği en büyük bayt (GPU yoksa 0).
+pub fn en_buyuk_tampon() -> u64 {
+    bg().map_or(0, |b| b.en_buyuk_tampon)
+}
+
+static EGITIM_KAPALI: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// GPU'da eğitim yolunu açar/kapatır (varsayılan: açık). Kapalıyken `fit`
+/// katman katman çalışır, yalnızca matris çarpımları GPU'da yapılır (0.6.2
+/// davranışı). Ölçüm ve sorun ayıklama içindir.
+pub fn gpu_egitim_ayarla(acik: bool) {
+    EGITIM_KAPALI.store(!acik, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// GPU'da eğitim yolu açık mı?
+pub fn gpu_egitim_acik() -> bool {
+    !EGITIM_KAPALI.load(std::sync::atomic::Ordering::Relaxed)
 }
 
 static KALICI_KAPALI: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);

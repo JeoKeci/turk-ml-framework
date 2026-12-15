@@ -61,6 +61,20 @@ veriyi GPU'ya farklı bellek türleri üzerinden yükler. Örneğin Vulkan'da y�
 tamponu ekran kartının kendi belleğinde olabilir; o zaman CPU'nun bu belleğe
 yazması yavaştır.
 
+Windows'ta DX12 arka ucu WGSL'i varsayılan olarak eski FXC derleyicisiyle derler.
+`--features "gpu dxc"` DXC'yi programa gömer (derlemede önceden derlenmiş DXC
+indirilir; MSVC ve Visual Studio 2022 17.11+ gerekir).
+
+RX 6600 (Windows, f32, 2048³) ölçümleri:
+
+| Arka uç | Toplam | Hazırlık | Hesap | Geri okuma |
+|---|---|---|---|---|
+| Vulkan | 84.2 ms | 46.4 ms | 34.2 ms | 2.5 ms |
+| DX12 (FXC) | 76.0 ms | 4.9 ms | 66.8 ms | 2.6 ms |
+
+Vulkan'da yükleme ekran kartı belleğine yazıldığı için yavaştır; DX12'de yükleme
+hızlıdır ama FXC'nin derlediği çekirdek yavaştır.
+
 ### GPU (CUDA, NVIDIA)
 
 ```bash

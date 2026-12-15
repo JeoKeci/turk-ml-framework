@@ -69,6 +69,9 @@ cuda = ["parallel", "dep:cudarc"]
 # gpu: taşınabilir GPU (wgpu: Vulkan / DX12 / Metal) ile matris çarpımı; cihaz=gpu.
 # AMD, NVIDIA ve Intel kartlarında çalışır; GPU'da f32 hesaplanır.
 gpu = ["parallel", "dep:wgpu", "dep:pollster"]
+# dxc: Windows DX12'de WGSL'i eski FXC yerine DXC ile derler (gömülü, ek DLL yok).
+# Yalnızca MSVC hedefinde etkilidir; derlemede önceden derlenmiş DXC indirilir.
+dxc = ["gpu", "wgpu/static-dxc"]
 # Hassasiyet: varsayılan f64; --features f32 ile yarı bellek / daha hızlı SIMD
 f32 = []
 # BLAS iskeleti — ŞU AN ETKİSİZ: bu bayrak tek başına hiçbir kodu değiştirmez.

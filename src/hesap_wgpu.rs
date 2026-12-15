@@ -68,7 +68,8 @@ fn tampon_al<'a>(
 static BAGLAM: OnceLock<std::result::Result<Baglam, String>> = OnceLock::new();
 
 /// Son GPU çarpımının süre dökümü (saniye): eşleme (yükleme tamponunu
-/// CPU'ya açma), yazma (f32 çevirme + yükleme tamponuna kopya), hesap
+/// CPU'ya açma beklemesi), yazma (geri kalan CPU hazırlığı: düzen kopyası,
+/// tampon kurulumu, f32 çevirme ve yükleme tamponuna kopya), hesap
 /// (GPU'ya kopya + çekirdek + sonuç kopyası), geri okuma.
 static SON_DOKUM: std::sync::Mutex<Option<[f64; 4]>> = std::sync::Mutex::new(None);
 
@@ -335,6 +336,7 @@ pub(super) fn carp(a: &ArrayView2<Float>, b: &ArrayView2<Float>) -> Result<Array
     let (t_esleme, t_yazma) = {
         // Boştaki tampon hemen eşlenir; bellek kalıcı olduğu için her çağrıda
         // yeni sayfa ayrılmaz.
+        let t_esleme_basi = std::time::Instant::now();
         let (gonder, al) = std::sync::mpsc::channel();
         yukleme.map_async(wgpu::MapMode::Write, ..a_bayt + b_bayt, move |r| {
             let _ = gonder.send(r);
@@ -346,7 +348,9 @@ pub(super) fn carp(a: &ArrayView2<Float>, b: &ArrayView2<Float>) -> Result<Array
         let mut gorunum = yukleme
             .get_mapped_range_mut(..a_bayt + b_bayt)
             .map_err(hata)?;
-        let t_esleme = std::time::Instant::now();
+        // Eşleme yalnızca map_async beklemesidir; düzen kopyası ve tampon
+        // kurulumu yazma (CPU hazırlığı) tarafına sayılır.
+        let t_esleme = std::time::Instant::now() - t_esleme_basi;
         let (hedef, _) = gorunum.slice(..).into_chunks::<4>();
         let (a_hedef, b_hedef) = hedef.split_at(a_dilim.len());
         f32_yaz(a_dilim, a_hedef);
@@ -428,8 +432,8 @@ pub(super) fn carp(a: &ArrayView2<Float>, b: &ArrayView2<Float>) -> Result<Array
     okuma.unmap();
     let t3 = std::time::Instant::now();
     *SON_DOKUM.lock().unwrap_or_else(|e| e.into_inner()) = Some([
-        (t_esleme - t0).as_secs_f64(),
-        (t_yazma - t_esleme).as_secs_f64(),
+        t_esleme.as_secs_f64(),
+        ((t_yazma - t0) - t_esleme).as_secs_f64(),
         (t2 - t_yazma).as_secs_f64(),
         (t3 - t2).as_secs_f64(),
     ]);

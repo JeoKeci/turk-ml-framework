@@ -64,7 +64,15 @@ yazması yavaştır.
 Windows'ta DX12 arka ucu WGSL'i varsayılan olarak eski FXC derleyicisiyle derler.
 `--features "gpu dxc"` DXC'yi programa gömer (derlemede önceden derlenmiş DXC
 indirilir; yalnızca x86_64 Windows MSVC, Visual Studio 2022 17.11+ gerekir. ARM64
-Windows ve GNU hedeflerinde DX12 FXC ile çalışmaya devam eder).
+Windows ve GNU hedeflerinde DX12 FXC ile çalışmaya devam eder). Gömülü DXC,
+Visual Studio'nun ATL kütüphanesine bağlanır: bağlama `LNK1104: atls.lib`
+hatasıyla durursa Visual Studio Installer → Değiştir → Tek tek bileşenler'den
+"C++ ATL for latest v143 build tools (x86 & x64)" kurulur.
+
+DLL ile DXC (derleme özelliği gerekmez): [DirectXShaderCompiler
+sürümlerinden](https://github.com/microsoft/DirectXShaderCompiler/releases)
+`dxcompiler.dll` ve `dxil.dll` (v1.8.2502 ya da yenisi) `turk.exe`'nin yanına
+konur ve `WGPU_DX12_COMPILER=dxc` ile çalıştırılır.
 
 `turk cihaz olc` son GPU çarpımını iki saatle döker. "Son GPU çarpımı" satırı
 CPU saatidir: hazırlık (eşleme + yazma), hesap (GPU işinin tamamı ve bekleme),

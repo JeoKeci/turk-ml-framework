@@ -139,8 +139,9 @@ jobs:
         with:
           components: clippy
       - uses: Swatinem/rust-cache@v2
-      - run: cargo clippy --all-targets --features gpu -- -D warnings
-      - run: "cargo test --features gpu --test cihaz_esdegerligi -- --skip gpu::"
+      # --locked: Cargo.lock'taki windows sürümü eşlemesi (aşağıdaki nota bakın) korunmalı
+      - run: cargo clippy --locked --all-targets --features gpu -- -D warnings
+      - run: "cargo test --locked --features gpu --test cihaz_esdegerligi -- --skip gpu::"
 
   wasm:
     name: WASM check

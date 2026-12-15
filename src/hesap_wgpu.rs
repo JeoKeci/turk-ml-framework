@@ -11,7 +11,6 @@
 use std::sync::{Once, OnceLock};
 
 use ndarray::{Array2, ArrayView2};
-use wgpu::util::DeviceExt;
 
 use crate::dtype::Float;
 use crate::error::{Result, TurkError};
@@ -26,9 +25,52 @@ pub(super) struct Baglam {
     hat: wgpu::ComputePipeline,
     duzen: wgpu::BindGroupLayout,
     en_buyuk_tampon: u64,
+    /// Çağrılar arasında yeniden kullanılan tamponlar. Her çağrıda GPU belleği
+    /// ayırmak (ve wgpu'nun sıfırlaması) RX 6600'de 2048³ çarpımda hazırlığı
+    /// 110 ms'ye çıkarıyordu.
+    tamponlar: std::sync::Mutex<Tamponlar>,
+}
+
+#[derive(Default)]
+struct Tamponlar {
+    a: Option<wgpu::Buffer>,
+    b: Option<wgpu::Buffer>,
+    c: Option<wgpu::Buffer>,
+    okuma: Option<wgpu::Buffer>,
+    boyut: Option<wgpu::Buffer>,
+}
+
+/// `yer` en az `bayt` büyüklüğünde değilse yenisini (2'nin kuvveti) ayırır.
+fn tampon_al<'a>(
+    cihaz: &wgpu::Device,
+    yer: &'a mut Option<wgpu::Buffer>,
+    bayt: u64,
+    kullanim: wgpu::BufferUsages,
+    ad: &str,
+    sinir: u64,
+) -> &'a wgpu::Buffer {
+    let yetersiz = yer.as_ref().is_none_or(|t| t.size() < bayt);
+    if yetersiz {
+        *yer = Some(cihaz.create_buffer(&wgpu::BufferDescriptor {
+            label: Some(ad),
+            // Büyümeye yer bırak, ama cihaz sınırını aşma
+            size: bayt.max(16).next_power_of_two().min(sinir).max(bayt),
+            usage: kullanim,
+            mapped_at_creation: false,
+        }));
+    }
+    yer.as_ref().expect("az önce ayrıldı")
 }
 
 static BAGLAM: OnceLock<std::result::Result<Baglam, String>> = OnceLock::new();
+
+/// Son GPU çarpımının süre dökümü (saniye): hazırlık (f32 çevirme + GPU'ya
+/// yükleme), hesap (çekirdek + sonuç kopyası), geri okuma.
+static SON_DOKUM: std::sync::Mutex<Option<[f64; 3]>> = std::sync::Mutex::new(None);
+
+pub(super) fn son_dokum() -> Option<[f64; 3]> {
+    *SON_DOKUM.lock().unwrap_or_else(|e| e.into_inner())
+}
 
 pub(super) fn baglam() -> std::result::Result<&'static Baglam, &'static String> {
     BAGLAM
@@ -138,6 +180,7 @@ async fn kur() -> std::result::Result<Baglam, String> {
         hat,
         duzen,
         en_buyuk_tampon,
+        tamponlar: std::sync::Mutex::new(Tamponlar::default()),
     })
 }
 
@@ -193,64 +236,101 @@ pub(super) fn carp(a: &ArrayView2<Float>, b: &ArrayView2<Float>) -> Result<Array
     let boyut = |x: usize| u32::try_from(x).map_err(|_| hata("matris GPU için çok büyük"));
     let (mu, nu, ku) = (boyut(m)?, boyut(n)?, boyut(k)?);
 
+    let t0 = std::time::Instant::now();
     let a32 = f32e(a);
     let b32 = f32e(b);
     let c_bayt = (m * n * 4) as u64;
-    let tampon = |ad: &str, veri: &[f32]| {
-        bg.cihaz
-            .create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                label: Some(ad),
-                contents: baytlar(veri),
-                usage: wgpu::BufferUsages::STORAGE,
-            })
-    };
-    let a_t = tampon("A", &a32);
-    let b_t = tampon("B", &b32);
-    let c_t = bg.cihaz.create_buffer(&wgpu::BufferDescriptor {
-        label: Some("C"),
-        size: c_bayt,
-        usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC,
-        mapped_at_creation: false,
-    });
-    let okuma = bg.cihaz.create_buffer(&wgpu::BufferDescriptor {
-        label: Some("okuma"),
-        size: c_bayt,
-        usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
-        mapped_at_creation: false,
-    });
     let boyutlar = [mu, nu, ku, 0u32];
     // SAFETY: u32 dizisi hizalı ve doldurma içermez.
     let boyut_bayt = unsafe { std::slice::from_raw_parts(boyutlar.as_ptr().cast::<u8>(), 16) };
-    let u_t = bg
-        .cihaz
-        .create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("boyut"),
-            contents: boyut_bayt,
-            usage: wgpu::BufferUsages::UNIFORM,
-        });
+
+    let mut tm = bg
+        .tamponlar
+        .lock()
+        .map_err(|_| hata("tampon kilidi zehirlendi"))?;
+    let Tamponlar {
+        a: ta,
+        b: tb,
+        c: tc,
+        okuma: tok,
+        boyut: tu,
+    } = &mut *tm;
+    let depo = wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST;
+    let a_t = tampon_al(
+        &bg.cihaz,
+        ta,
+        (a32.len() * 4) as u64,
+        depo,
+        "A",
+        bg.en_buyuk_tampon,
+    );
+    let b_t = tampon_al(
+        &bg.cihaz,
+        tb,
+        (b32.len() * 4) as u64,
+        depo,
+        "B",
+        bg.en_buyuk_tampon,
+    );
+    let c_t = tampon_al(
+        &bg.cihaz,
+        tc,
+        c_bayt,
+        wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC,
+        "C",
+        bg.en_buyuk_tampon,
+    );
+    let okuma = tampon_al(
+        &bg.cihaz,
+        tok,
+        c_bayt,
+        wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+        "okuma",
+        bg.en_buyuk_tampon,
+    );
+    let u_t = tampon_al(
+        &bg.cihaz,
+        tu,
+        16,
+        wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+        "boyut",
+        bg.en_buyuk_tampon,
+    );
+    bg.kuyruk.write_buffer(a_t, 0, baytlar(&a32));
+    bg.kuyruk.write_buffer(b_t, 0, baytlar(&b32));
+    bg.kuyruk.write_buffer(u_t, 0, boyut_bayt);
+    // Tamponlar gerekenden büyük olabilir: bağlamalar tam boyutla sınırlanır.
+    fn bagla(t: &wgpu::Buffer, bayt: u64) -> wgpu::BindingResource<'_> {
+        wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+            buffer: t,
+            offset: 0,
+            size: std::num::NonZeroU64::new(bayt),
+        })
+    }
     let grup = bg.cihaz.create_bind_group(&wgpu::BindGroupDescriptor {
         label: Some("turk_matmul"),
         layout: &bg.duzen,
         entries: &[
             wgpu::BindGroupEntry {
                 binding: 0,
-                resource: a_t.as_entire_binding(),
+                resource: bagla(a_t, (a32.len() * 4) as u64),
             },
             wgpu::BindGroupEntry {
                 binding: 1,
-                resource: b_t.as_entire_binding(),
+                resource: bagla(b_t, (b32.len() * 4) as u64),
             },
             wgpu::BindGroupEntry {
                 binding: 2,
-                resource: c_t.as_entire_binding(),
+                resource: bagla(c_t, c_bayt),
             },
             wgpu::BindGroupEntry {
                 binding: 3,
-                resource: u_t.as_entire_binding(),
+                resource: bagla(u_t, 16),
             },
         ],
     });
 
+    let t1 = std::time::Instant::now();
     let mut kodlayici = bg
         .cihaz
         .create_command_encoder(&wgpu::CommandEncoderDescriptor { label: None });
@@ -263,11 +343,15 @@ pub(super) fn carp(a: &ArrayView2<Float>, b: &ArrayView2<Float>) -> Result<Array
         gecis.set_bind_group(0, &grup, &[]);
         gecis.dispatch_workgroups(nu.div_ceil(64), mu.div_ceil(64), 1);
     }
-    kodlayici.copy_buffer_to_buffer(&c_t, 0, &okuma, 0, c_bayt);
+    kodlayici.copy_buffer_to_buffer(c_t, 0, okuma, 0, c_bayt);
     bg.kuyruk.submit(Some(kodlayici.finish()));
 
+    bg.cihaz
+        .poll(wgpu::PollType::wait_indefinitely())
+        .map_err(hata)?;
+    let t2 = std::time::Instant::now();
     let (gonder, al) = std::sync::mpsc::channel();
-    okuma.map_async(wgpu::MapMode::Read, .., move |r| {
+    okuma.map_async(wgpu::MapMode::Read, ..c_bayt, move |r| {
         let _ = gonder.send(r);
     });
     bg.cihaz
@@ -275,7 +359,7 @@ pub(super) fn carp(a: &ArrayView2<Float>, b: &ArrayView2<Float>) -> Result<Array
         .map_err(hata)?;
     al.recv().map_err(hata)?.map_err(hata)?;
     let c: Vec<Float> = {
-        let gorunum = okuma.get_mapped_range(..).map_err(hata)?;
+        let gorunum = okuma.get_mapped_range(..c_bayt).map_err(hata)?;
         let (parcalar, _) = gorunum.as_chunks::<4>();
         parcalar
             .iter()
@@ -283,5 +367,11 @@ pub(super) fn carp(a: &ArrayView2<Float>, b: &ArrayView2<Float>) -> Result<Array
             .collect()
     };
     okuma.unmap();
+    let t3 = std::time::Instant::now();
+    *SON_DOKUM.lock().unwrap_or_else(|e| e.into_inner()) = Some([
+        (t1 - t0).as_secs_f64(),
+        (t2 - t1).as_secs_f64(),
+        (t3 - t2).as_secs_f64(),
+    ]);
     Array2::from_shape_vec((m, n), c).map_err(hata)
 }

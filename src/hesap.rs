@@ -214,6 +214,32 @@ pub fn son_gpu_dokumu() -> Option<[f64; 4]> {
     }
 }
 
+/// Son wgpu çarpımının GPU saatiyle ölçülen süreleri (saniye): `[yükleme
+/// kopyası (RAM/yükleme tamponu → GPU tamponları), çekirdek, sonuç kopyası]`.
+/// Kart zaman damgası desteklemiyorsa ya da wgpu'suz derlemede `None`.
+pub fn son_gpu_zamani() -> Option<[f64; 3]> {
+    #[cfg(feature = "gpu")]
+    {
+        wgpu_arka::son_gpu_zamani()
+    }
+    #[cfg(not(feature = "gpu"))]
+    {
+        None
+    }
+}
+
+/// GPU (wgpu) zaman damgası destekliyor mu?
+pub fn gpu_zaman_damgasi_var() -> bool {
+    #[cfg(feature = "gpu")]
+    {
+        wgpu_arka::zaman_damgasi_var()
+    }
+    #[cfg(not(feature = "gpu"))]
+    {
+        false
+    }
+}
+
 /// `a · b` çarpımını eşik gözetmeden GPU'da yapar. GPU yoksa hata döner.
 pub fn gpu_carp(a: &ArrayView2<Float>, b: &ArrayView2<Float>) -> Result<Array2<Float>> {
     boyut_denetle(a, b)?;
@@ -294,11 +320,10 @@ pub fn cihaz_olcumu(boyut: usize, tekrar: usize) -> Result<Vec<OlcumSatiri>> {
             .zip(referans.iter())
             .fold(0.0 as Float, |m, (x, y)| m.max((x - y).abs()))
             / olcek;
-        let islem = 2.0 * (boyut as f64).powi(3);
         satirlar.push(OlcumSatiri {
             cihaz,
             sure,
-            gflops: islem / sure.max(1e-12) / 1e9,
+            gflops: gflops(boyut, sure),
             fark: fark as f64,
         });
     }
@@ -306,6 +331,13 @@ pub fn cihaz_olcumu(boyut: usize, tekrar: usize) -> Result<Vec<OlcumSatiri>> {
 }
 
 /// [`cihaz_olcumu`] sonucunu tablo olarak biçimlendirir.
+/// `boyut`³ çarpımın `sure` saniyedeki hızı (GFLOPS).
+fn gflops(boyut: usize, sure: f64) -> f64 {
+    #[allow(clippy::cast_precision_loss)]
+    let islem = 2.0 * (boyut as f64).powi(3);
+    islem / sure.max(1e-12) / 1e9
+}
+
 pub fn olcum_metni(boyut: usize, satirlar: &[OlcumSatiri]) -> String {
     let hassasiyet = if std::mem::size_of::<Float>() == 4 {
         "f32"
@@ -337,6 +369,20 @@ pub fn olcum_metni(boyut: usize, satirlar: &[OlcumSatiri]) -> String {
                     hesap * 1e3,
                     okuma * 1e3
                 ));
+                match son_gpu_zamani() {
+                    Some([kopya, cekirdek, sonuc]) => out.push_str(&format!(
+                        "  GPU saati: yükleme kopyası {:.2} ms, çekirdek {:.2} ms \
+                         ({:.0} GFLOPS), sonuç kopyası {:.2} ms\n",
+                        kopya * 1e3,
+                        cekirdek * 1e3,
+                        gflops(boyut, cekirdek),
+                        sonuc * 1e3
+                    )),
+                    None if !gpu_zaman_damgasi_var() => {
+                        out.push_str("  GPU saati: bu kart / sürücü zaman damgası desteklemiyor\n")
+                    }
+                    None => {}
+                }
             }
         }
         GpuDurumu::Yok(sebep) => out.push_str(&format!("  GPU ölçülmedi: {sebep}\n")),

@@ -29,7 +29,21 @@ pub(super) struct Baglam {
     /// ayırmak (ve wgpu'nun sıfırlaması) RX 6600'de 2048³ çarpımda hazırlığı
     /// 110 ms'ye çıkarıyordu.
     tamponlar: std::sync::Mutex<Tamponlar>,
+    /// GPU zaman damgaları (kart `TIMESTAMP_QUERY` destekliyorsa).
+    zaman: Option<Zaman>,
 }
+
+/// GPU saatinden ölçüm: 4 zaman damgası (yükleme kopyası öncesi, çekirdek
+/// başı, çekirdek sonu, sonuç kopyası sonrası).
+struct Zaman {
+    kume: wgpu::QuerySet,
+    cozum: wgpu::Buffer,
+    okuma: wgpu::Buffer,
+    /// Bir zaman damgası adımının nanosaniye karşılığı.
+    periyot: f64,
+}
+
+const ZAMAN_SAYISI: u32 = 4;
 
 #[derive(Default)]
 struct Tamponlar {
@@ -77,6 +91,19 @@ pub(super) fn son_dokum() -> Option<[f64; 4]> {
     *SON_DOKUM.lock().unwrap_or_else(|e| e.into_inner())
 }
 
+/// Son çarpımın GPU saatiyle ölçülen süreleri (saniye): yükleme kopyası,
+/// çekirdek, sonuç kopyası. Kart zaman damgası desteklemiyorsa `None`.
+static SON_GPU_ZAMANI: std::sync::Mutex<Option<[f64; 3]>> = std::sync::Mutex::new(None);
+
+pub(super) fn son_gpu_zamani() -> Option<[f64; 3]> {
+    *SON_GPU_ZAMANI.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Kart zaman damgası destekliyor mu? (GPU yoksa `false`.)
+pub(super) fn zaman_damgasi_var() -> bool {
+    baglam().is_ok_and(|bg| bg.zaman.is_some())
+}
+
 pub(super) fn baglam() -> std::result::Result<&'static Baglam, &'static String> {
     BAGLAM
         .get_or_init(|| {
@@ -121,10 +148,18 @@ async fn kur() -> std::result::Result<Baglam, String> {
     };
 
     let sinirlar = adaptor.limits();
+    // Zaman damgası isteğe bağlı: destekleyen kartta kopya ve çekirdek süresi
+    // GPU saatinden ayrı ayrı ölçülür.
+    let zaman_var = adaptor.features().contains(wgpu::Features::TIMESTAMP_QUERY);
     let (cihaz, kuyruk) = adaptor
         .request_device(&wgpu::DeviceDescriptor {
             label: Some("turk"),
             required_limits: sinirlar.clone(),
+            required_features: if zaman_var {
+                wgpu::Features::TIMESTAMP_QUERY
+            } else {
+                wgpu::Features::empty()
+            },
             ..Default::default()
         })
         .await
@@ -180,6 +215,29 @@ async fn kur() -> std::result::Result<Baglam, String> {
     let en_buyuk_tampon = sinirlar
         .max_storage_buffer_binding_size
         .min(sinirlar.max_buffer_size);
+    let zaman = zaman_var.then(|| {
+        let bayt = u64::from(ZAMAN_SAYISI) * 8;
+        Zaman {
+            kume: cihaz.create_query_set(&wgpu::QuerySetDescriptor {
+                label: Some("turk_zaman"),
+                ty: wgpu::QueryType::Timestamp,
+                count: ZAMAN_SAYISI,
+            }),
+            cozum: cihaz.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("turk_zaman_cozum"),
+                size: bayt,
+                usage: wgpu::BufferUsages::QUERY_RESOLVE | wgpu::BufferUsages::COPY_SRC,
+                mapped_at_creation: false,
+            }),
+            okuma: cihaz.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("turk_zaman_okuma"),
+                size: bayt,
+                usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            }),
+            periyot: f64::from(kuyruk.get_timestamp_period()),
+        }
+    });
     Ok(Baglam {
         ad,
         cihaz,
@@ -188,6 +246,7 @@ async fn kur() -> std::result::Result<Baglam, String> {
         duzen,
         en_buyuk_tampon,
         tamponlar: std::sync::Mutex::new(Tamponlar::default()),
+        zaman,
     })
 }
 
@@ -204,6 +263,18 @@ pub(super) fn sigar(a: &ArrayView2<Float>, b: &ArrayView2<Float>) -> bool {
         .unwrap_or(0) as u64
         * 4;
     en_buyuk <= bg.en_buyuk_tampon
+}
+
+/// Dört zaman damgasından üç aralığı (saniye) çıkarır. Damgalar sıralı
+/// değilse (bazı sürücüler geçersiz değer yazabilir) `None`.
+fn zaman_farklari(d: &[u64], periyot: f64) -> Option<[f64; 3]> {
+    let [t0, t1, t2, t3] = *d else { return None };
+    if !(t0 <= t1 && t1 <= t2 && t2 <= t3) || t3 == 0 {
+        return None;
+    }
+    #[allow(clippy::cast_precision_loss)]
+    let sn = |a: u64, b: u64| (b - a) as f64 * periyot * 1e-9;
+    Some([sn(t0, t1), sn(t1, t2), sn(t2, t3)])
 }
 
 /// Paralel yazmada bir iş parçacığına düşen en az eleman sayısı.
@@ -395,18 +466,42 @@ pub(super) fn carp(a: &ArrayView2<Float>, b: &ArrayView2<Float>) -> Result<Array
     let mut kodlayici = bg
         .cihaz
         .create_command_encoder(&wgpu::CommandEncoderDescriptor { label: None });
+    // Zaman damgaları yalnızca geçişlerin başına / sonuna yazılabilir
+    // (TIMESTAMP_QUERY_INSIDE_ENCODERS gerekmesin diye): kopyaların önüne ve
+    // arkasına boş birer geçiş konur.
+    let damga = |bas: Option<u32>, son: Option<u32>| {
+        bg.zaman.as_ref().map(|z| wgpu::ComputePassTimestampWrites {
+            query_set: &z.kume,
+            beginning_of_pass_write_index: bas,
+            end_of_pass_write_index: son,
+        })
+    };
+    if bg.zaman.is_some() {
+        kodlayici.begin_compute_pass(&wgpu::ComputePassDescriptor {
+            label: Some("zaman_0"),
+            timestamp_writes: damga(None, Some(0)),
+        });
+    }
     kodlayici.copy_buffer_to_buffer(yukleme, 0, a_t, 0, a_bayt);
     kodlayici.copy_buffer_to_buffer(yukleme, a_bayt, b_t, 0, b_bayt);
     {
         let mut gecis = kodlayici.begin_compute_pass(&wgpu::ComputePassDescriptor {
             label: None,
-            timestamp_writes: None,
+            timestamp_writes: damga(Some(1), Some(2)),
         });
         gecis.set_pipeline(&bg.hat);
         gecis.set_bind_group(0, &grup, &[]);
         gecis.dispatch_workgroups(nu.div_ceil(64), mu.div_ceil(64), 1);
     }
     kodlayici.copy_buffer_to_buffer(c_t, 0, okuma, 0, c_bayt);
+    if let Some(z) = &bg.zaman {
+        kodlayici.begin_compute_pass(&wgpu::ComputePassDescriptor {
+            label: Some("zaman_3"),
+            timestamp_writes: damga(Some(3), None),
+        });
+        kodlayici.resolve_query_set(&z.kume, 0..ZAMAN_SAYISI, &z.cozum, 0);
+        kodlayici.copy_buffer_to_buffer(&z.cozum, 0, &z.okuma, 0, z.okuma.size());
+    }
     bg.kuyruk.submit(Some(kodlayici.finish()));
 
     bg.cihaz
@@ -417,10 +512,32 @@ pub(super) fn carp(a: &ArrayView2<Float>, b: &ArrayView2<Float>) -> Result<Array
     okuma.map_async(wgpu::MapMode::Read, ..c_bayt, move |r| {
         let _ = gonder.send(r);
     });
+    let zaman_al = bg.zaman.as_ref().map(|z| {
+        let (gonder, al) = std::sync::mpsc::channel();
+        z.okuma.map_async(wgpu::MapMode::Read, .., move |r| {
+            let _ = gonder.send(r);
+        });
+        al
+    });
     bg.cihaz
         .poll(wgpu::PollType::wait_indefinitely())
         .map_err(hata)?;
     al.recv().map_err(hata)?.map_err(hata)?;
+    let gpu_zamani = match (&bg.zaman, zaman_al) {
+        (Some(z), Some(al)) => {
+            al.recv().map_err(hata)?.map_err(hata)?;
+            let sure = {
+                let gorunum = z.okuma.get_mapped_range(..).map_err(hata)?;
+                let (d, _) = gorunum.as_chunks::<8>();
+                let d: Vec<u64> = d.iter().map(|b| u64::from_le_bytes(*b)).collect();
+                zaman_farklari(&d, z.periyot)
+            };
+            z.okuma.unmap();
+            sure
+        }
+        _ => None,
+    };
+    *SON_GPU_ZAMANI.lock().unwrap_or_else(|e| e.into_inner()) = gpu_zamani;
     let c: Vec<Float> = {
         use rayon::prelude::*;
         let gorunum = okuma.get_mapped_range(..c_bayt).map_err(hata)?;
@@ -440,4 +557,24 @@ pub(super) fn carp(a: &ArrayView2<Float>, b: &ArrayView2<Float>) -> Result<Array
         (t3 - t2).as_secs_f64(),
     ]);
     Array2::from_shape_vec((m, n), c).map_err(hata)
+}
+
+#[cfg(test)]
+mod testler {
+    use super::zaman_farklari;
+
+    #[test]
+    fn zaman_farklari_nanosaniyeyi_saniyeye_cevirir() {
+        let s = zaman_farklari(&[100, 1_100, 3_100, 3_600], 2.0).unwrap();
+        assert!((s[0] - 2e-6).abs() < 1e-15);
+        assert!((s[1] - 4e-6).abs() < 1e-15);
+        assert!((s[2] - 1e-6).abs() < 1e-15);
+    }
+
+    #[test]
+    fn sirasiz_zaman_damgalari_reddedilir() {
+        assert!(zaman_farklari(&[5, 3, 6, 7], 1.0).is_none());
+        assert!(zaman_farklari(&[0, 0, 0, 0], 1.0).is_none());
+        assert!(zaman_farklari(&[1, 2, 3], 1.0).is_none());
+    }
 }

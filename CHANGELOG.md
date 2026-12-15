@@ -27,6 +27,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   f32 derlemesinde bitişik matrisler f32'ye çevrilmeden doğrudan okunur (RX 6600, f32: 47 ms).
   f32 çevirme ve yükleme tamponuna yazma artık tüm çekirdeklerde paralel, ara dizi olmadan
   yapılır; geri okuma da paraleldir. `turk cihaz olc` hazırlığı eşleme ve yazma olarak ayırır
+- `turk cihaz olc` destekleyen kartlarda GPU zaman damgalarıyla yükleme kopyası, çekirdek
+  ve sonuç kopyası sürelerini ayrı yazar (`hesap::son_gpu_zamani`)
 - wgpu arka ucu `WGPU_BACKEND` ortam değişkeniyle seçilebilir (ör. Windows'ta `dx12`)
 - `dxc` özelliği: Windows DX12'de GPU çekirdeği gömülü DXC ile derlenir
   (`--features "gpu dxc"`). CI, DX12 + DXC yolunu Windows'ta WARP ile test eder

@@ -66,6 +66,12 @@ Windows'ta DX12 arka ucu WGSL'i varsayılan olarak eski FXC derleyicisiyle derle
 indirilir; yalnızca x86_64 Windows MSVC, Visual Studio 2022 17.11+ gerekir. ARM64
 Windows ve GNU hedeflerinde DX12 FXC ile çalışmaya devam eder).
 
+`turk cihaz olc` son GPU çarpımını iki saatle döker. "Son GPU çarpımı" satırı
+CPU saatidir: hazırlık (eşleme + yazma), hesap (GPU işinin tamamı ve bekleme),
+geri okuma. Kart zaman damgası destekliyorsa "GPU saati" satırı aynı işi GPU'nun
+kendi saatiyle böler: yükleme kopyası, çekirdek (ve çekirdeğin GFLOPS'u), sonuç
+kopyası. İki satır arasındaki fark, sürücünün işi başlatma ve bekleme maliyetidir.
+
 RX 6600 (Windows, f32, 2048³) ölçümleri:
 
 | Arka uç | Toplam | Hazırlık | Hesap | Geri okuma |

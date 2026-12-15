@@ -122,7 +122,10 @@ jobs:
       - run: cargo test --features gpu --lib
       - run: cargo test --features gpu --test cihaz_esdegerligi
       - run: cargo test --features "gpu f32" --test cihaz_esdegerligi
-      - run: cargo run -p turk-cli --features gpu -- cihaz olc 256
+      # lavapipe zaman damgası destekler: GPU saati dökümü görünmeli
+      - run: |
+          cargo run -p turk-cli --features gpu -- cihaz olc 256 | tee olc.txt
+          grep -q "GPU saati: yükleme kopyası" olc.txt
       # Yazılımsal sürücü TURK_YAZILIM_GPU olmadan reddedilmeli
       - name: Yazılımsal sürücü gerçek GPU sayılmaz
         run: |

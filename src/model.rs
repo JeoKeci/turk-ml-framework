@@ -2151,7 +2151,8 @@ pub fn cikarim_olcum_metni(ornek: usize, tekrar: usize) -> Result<String> {
 
     let tekrar = tekrar.max(1);
     let mut metin = format!(
-        "Çıkarım ölçümü: {} parametreli MLP, {ornek} örnek, {tekrar} tekrar (ortanca)\n",
+        "Çıkarım ölçümü: {} parametreli MLP, {ornek} örnek, ortanca süre \
+         (en az {tekrar} tekrar ve 1 s)\n",
         parametre
     );
     let mut referans: Option<Array2<Float>> = None;
@@ -2164,8 +2165,12 @@ pub fn cikarim_olcum_metni(ornek: usize, tekrar: usize) -> Result<String> {
         let t = Instant::now();
         let y = m.predict(&x.view())?;
         let ilk = t.elapsed().as_secs_f64();
+        // Hızlı cihazlarda en az 1 s ölçülür (en çok 200 tekrar): kısa
+        // ölçümde GPU saat hızı yükselmeden biter ve sonuç oynar.
         let mut sureler = Vec::with_capacity(tekrar);
-        for _ in 0..tekrar {
+        let basla = Instant::now();
+        while sureler.len() < tekrar || (basla.elapsed().as_secs_f64() < 1.0 && sureler.len() < 200)
+        {
             let t = Instant::now();
             m.predict(&x.view())?;
             sureler.push(t.elapsed().as_secs_f64());

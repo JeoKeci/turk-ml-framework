@@ -140,6 +140,16 @@ fn run() -> Result<()> {
 
         // ── turk cihaz ─────────────────────────────────────────────────────
         Some("cihaz") => {
+            // Eski bir sürüm yeni bir alt komutu sessizce yok saymasın
+            if let Some(alt) = args
+                .get(2)
+                .filter(|a| !matches!(a.as_str(), "olc" | "cikarim"))
+            {
+                return Err(TurkError::SyntaxError(format!(
+                    "Bilinmeyen 'turk cihaz' alt komutu: '{alt}'. Geçerli olanlar: \
+                     olc [boyut], cikarim [örnek]"
+                )));
+            }
             println!("{BANNER}");
             println!("{}", cihaz_listesi_metin());
             if args.get(2).map(String::as_str) == Some("olc") {

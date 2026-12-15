@@ -22,6 +22,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   aktivasyonlar, büyük girdilerde taşma, geniş Softmax satırı, ağırlık değişimi.
 - `turk cihaz cikarim [örnek]` — 25 M parametreli bir MLP'de CPU, paralel CPU, katman katman GPU
   ve kalıcı tensörlü GPU çıkarım süresi
+- **RX 6600'de ölçüldü (Vulkan, f32, 256 örnek):** kalıcı tensörlü GPU çıkarımı 20.7 ms; katman
+  katman GPU 71.9 ms (3.5× yavaş), paralel CPU 187.1 ms, CPU 367.3 ms. Sürenin 5.2 ms'si
+  CPU'daki ağırlık parmak izidir. `turk cihaz cikarim` hızlı cihazlarda en az 1 s ölçer
 
 - **Taşınabilir GPU arka ucu (wgpu)** — `--features gpu` ile `cihaz=gpu`, büyük matris
   çarpımlarını Vulkan / DX12 / Metal üzerinden GPU'da yapar (AMD, NVIDIA, Intel, Apple).
@@ -123,6 +126,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `turk cihaz` bilinmeyen bir alt komutu (ör. eski sürümde `cikarim`) sessizce yok sayıp yalnızca
+  cihaz listesini yazıyordu; artık hata verir ve geçerli alt komutları sayar
 - `cihaz=gpu` günlüğü wgpu kullanılırken de "(cuBLAS)" yazıyordu; artık kartın adı ve
   arka ucu yazılır (CUDA'da "(CUDA, cuBLAS)") ve her ileri geçişte değil bir kez yazılır
 - **ONNX dışa aktarma aktivasyonları kaybetmiyor** — LeakyReLU, ELU, SELU, GELU, Mish ve Swish

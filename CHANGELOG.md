@@ -21,7 +21,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   gradyanı, aktivasyon türevleri, softmax geri yayılımı, bias gradyanı, indirgeme, optimizer
   adımları. CI'da lavapipe ve WARP ile 7 eşdeğerlik testi (`tests/gpu_egitim.rs`)
 - `turk cihaz egitim [örnek]` — ~670 K parametreli bir MLP'de bir epoch eğitim süresi: CPU,
-  paralel CPU, katman katman GPU ve bütünüyle GPU
+  paralel CPU, katman katman GPU ve bütünüyle GPU (tohumlu; kayıplar çalıştırmalar arasında aynı)
+- **RX 6600'de ölçüldü (Vulkan, f32, 8192 örnek):** bütünüyle GPU'da bir epoch 82 ms
+  (99 855 örnek/sn); paralel CPU 859 ms (10.5×), katman katman GPU 1038 ms, tek iş
+  parçacıklı CPU 1365 ms. Kayıp CPU ile göreli 1.1e-4 içinde
 
 - **Kalıcı GPU tensörleriyle çıkarım (wgpu)** — `cihaz=gpu` modelde `predict`, `evaluate` ve
   doğrulama kaybı, bütün katmanlar destekliyorsa veriyi katmanlar arasında GPU'da tutar: girdi

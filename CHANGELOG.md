@@ -9,6 +9,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **GPU'da eğitim (wgpu)** — `cihaz=gpu` modelde `fit`, Dense ve Dropout katmanlarından oluşan
+  modellerde bir epoch'u bütünüyle GPU'da çalıştırır: veri, ağırlıklar ve optimizer durumu
+  epoch boyunca GPU'da kalır, batch'ler GPU'da toplanır, kayıp ve gradyan normu epoch sonunda
+  bir kez okunur. Kayıplar: MSE, ikili ve kategorik çapraz entropi. Optimizer'lar: SGD
+  (momentum, Nesterov, azalma), Adam, AdamW; gradyan kırpma ve dondurulmuş katmanlar dahil.
+  Epoch sonunda ağırlıklar ve optimizer durumu CPU'ya indirilir (checkpoint, erken durdurma,
+  kayıt, eğitime devam değişmeden çalışır). Karıştırma ve Dropout maskeleri CPU ile aynı
+  üreteçten gelir. Desteklenmeyen katman / kayıp / optimizer'da bir kez uyarı ve katman
+  katman yol. Yeni WGSL çekirdekleri: devrik okuyabilen genel matris çarpımı, kayıp ve
+  gradyanı, aktivasyon türevleri, softmax geri yayılımı, bias gradyanı, indirgeme, optimizer
+  adımları. CI'da lavapipe ve WARP ile 7 eşdeğerlik testi (`tests/gpu_egitim.rs`)
+- `turk cihaz egitim [örnek]` — ~670 K parametreli bir MLP'de bir epoch eğitim süresi: CPU,
+  paralel CPU, katman katman GPU ve bütünüyle GPU
+
 - **Kalıcı GPU tensörleriyle çıkarım (wgpu)** — `cihaz=gpu` modelde `predict`, `evaluate` ve
   doğrulama kaybı, bütün katmanlar destekliyorsa veriyi katmanlar arasında GPU'da tutar: girdi
   bir kez yüklenir, katmanlar tek gönderimde çalışır, yalnızca çıktı okunur. Dense için

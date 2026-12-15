@@ -15,7 +15,9 @@ struct Ayar {
     // 7 swish, 8 gelu, 9 mish
     akt: u32,
     alfa: f32,
-    _b0: u32,
+    // 1: aktivasyon öncesi değer (x·W + b) Z'ye de yazılır (eğitim, geri
+    // yayılım için)
+    z_yaz: u32,
     _b1: u32,
     _b2: u32,
 };
@@ -25,6 +27,7 @@ struct Ayar {
 @group(0) @binding(2) var<storage, read_write> Y: array<f32>;
 @group(0) @binding(3) var<uniform> ayar: Ayar;
 @group(0) @binding(4) var<storage, read> Bias: array<f32>;
+@group(0) @binding(5) var<storage, read_write> Z: array<f32>;
 
 var<workgroup> As: array<vec4<f32>, 256>;
 var<workgroup> Bs: array<vec4<f32>, 256>;
@@ -43,49 +46,9 @@ fn w_oku(r: u32, c: u32) -> f32 {
     return 0.0;
 }
 
-// Taşmaya dayanıklı tanh, yerleşik tanh yerine: DX12'nin yazılımsal
-// sürücüsü (WARP) büyük girdilerde yerleşik tanh'ta 0.5'e varan hata verdi.
-// e^(-2|v|) hiçbir zaman taşmaz.
-fn guvenli_tanh(v: f32) -> f32 {
-    let e = exp(-2.0 * abs(v));
-    return sign(v) * (1.0 - e) / (1.0 + e);
-}
-
-fn sigmoid(v: f32) -> f32 {
-    return 1.0 / (1.0 + exp(-clamp(v, -80.0, 80.0)));
-}
-
-// erf: Abramowitz & Stegun 7.1.26 (mutlak hata < 1.5e-7).
-fn erf_yaklasik(v: f32) -> f32 {
-    let s = sign(v);
-    let a = abs(v);
-    let t = 1.0 / (1.0 + 0.3275911 * a);
-    let y = 1.0 - (((((1.061405429 * t - 1.453152027) * t) + 1.421413741) * t
-        - 0.284496736) * t + 0.254829592) * t * exp(-a * a);
-    return s * y;
-}
-
-fn softplus(v: f32) -> f32 {
-    return max(v, 0.0) + log(1.0 + exp(-abs(v)));
-}
-
+// Aktivasyonlar hesap_aktivasyon.wgsl'de (bu dosyanın önüne eklenir).
 fn aktive(v: f32) -> f32 {
-    switch ayar.akt {
-        case 1u: { return max(v, 0.0); }
-        case 2u: { return select(v * ayar.alfa, v, v > 0.0); }
-        case 3u: { return sigmoid(v); }
-        case 4u: { return guvenli_tanh(v); }
-        case 5u: { return select(ayar.alfa * (exp(min(v, 0.0)) - 1.0), v, v > 0.0); }
-        case 6u: {
-            let olcek = 1.0507009873554805;
-            let alfa = 1.6732632423543772;
-            return select(olcek * alfa * (exp(min(v, 0.0)) - 1.0), olcek * v, v > 0.0);
-        }
-        case 7u: { return v * sigmoid(v); }
-        case 8u: { return 0.5 * v * (1.0 + erf_yaklasik(v * 0.7071067811865476)); }
-        case 9u: { return v * guvenli_tanh(softplus(v)); }
-        default: { return v; }
-    }
+    return aktivasyon(v, ayar.akt, ayar.alfa);
 }
 
 @compute @workgroup_size(16, 16, 1)
@@ -148,15 +111,22 @@ fn yogun(
     yaz(r + 3u, c, c3);
 }
 
+fn yaz1(i: u32, z: f32) {
+    if (ayar.z_yaz == 1u) {
+        Z[i] = z;
+    }
+    Y[i] = aktive(z);
+}
+
 fn yaz(r: u32, c: u32, v: vec4<f32>) {
     if (r >= ayar.m) {
         return;
     }
     let taban = r * ayar.n;
-    if (c < ayar.n) { Y[taban + c] = aktive(v.x + Bias[c]); }
-    if (c + 1u < ayar.n) { Y[taban + c + 1u] = aktive(v.y + Bias[c + 1u]); }
-    if (c + 2u < ayar.n) { Y[taban + c + 2u] = aktive(v.z + Bias[c + 2u]); }
-    if (c + 3u < ayar.n) { Y[taban + c + 3u] = aktive(v.w + Bias[c + 3u]); }
+    if (c < ayar.n) { yaz1(taban + c, v.x + Bias[c]); }
+    if (c + 1u < ayar.n) { yaz1(taban + c + 1u, v.y + Bias[c + 1u]); }
+    if (c + 2u < ayar.n) { yaz1(taban + c + 2u, v.z + Bias[c + 2u]); }
+    if (c + 3u < ayar.n) { yaz1(taban + c + 3u, v.w + Bias[c + 3u]); }
 }
 
 var<workgroup> indirgeme: array<f32, 256>;

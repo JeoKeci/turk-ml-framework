@@ -55,6 +55,12 @@ GPU sayılmaz ve reddedilir. Yalnızca test için `TURK_YAZILIM_GPU=1` ile kabul
 edilir; cihaz adı o zaman "Yazılımsal GPU (test)" olur. CI, wgpu yolunu
 (WGSL çekirdeği dahil) her PR'da bu yazılımsal sürücüyle çalıştırır.
 
+Arka uç `WGPU_BACKEND` ortam değişkeniyle seçilebilir (`vulkan`, `dx12`, `metal`).
+Seçilen arka uç `turk cihaz` çıktısında kartın adının yanında yazar. Arka uçlar
+veriyi GPU'ya farklı bellek türleri üzerinden yükler. Örneğin Vulkan'da yükleme
+tamponu ekran kartının kendi belleğinde olabilir; o zaman CPU'nun bu belleğe
+yazması yavaştır.
+
 ### GPU (CUDA, NVIDIA)
 
 ```bash

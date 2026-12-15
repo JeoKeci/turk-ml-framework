@@ -199,7 +199,8 @@ fn gpu_sigar(a: &ArrayView2<Float>, b: &ArrayView2<Float>) -> bool {
 }
 
 /// Son wgpu çarpımının süre dökümü (saniye): `[eşleme (yükleme tamponunu
-/// CPU'ya açma), yazma (f32 çevirme + yükleme tamponuna kopya), hesap
+/// CPU'ya açma beklemesi), yazma (geri kalan CPU hazırlığı: düzen kopyası,
+/// tampon kurulumu, f32 çevirme ve yükleme tamponuna kopya), hesap
 /// (GPU'ya kopya + çekirdek), geri okuma]`. Hazırlık = eşleme + yazma.
 /// CUDA ya da wgpu'suz derlemede `None`.
 pub fn son_gpu_dokumu() -> Option<[f64; 4]> {

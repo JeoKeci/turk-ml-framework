@@ -364,6 +364,27 @@ fn pcie_uyarisi(boyut: usize, gb_s: f64) -> String {
 }
 
 /// `boyut`³ çarpımın `sure` saniyedeki hızı (GFLOPS).
+/// Hiçbir PCIe bağlantısının (5.0 x16 ≈ 63 GB/s) ulaşamayacağı kopya hızı.
+/// Yükleme kopyası bundan hızlıysa yükleme tamponu ekran kartı belleğindedir
+/// (Vulkan'da sık): GPU saati yalnızca GPU içi kopyayı ölçer, PCIe aktarımı
+/// CPU'nun "yazma" süresine düşer.
+const PCIE_UST_SINIRI_GB_S: f64 = 64.0;
+
+/// Yükleme kopyasının açıklaması ve PCIe uyarısı için kullanılacak hız.
+fn yukleme_aciklamasi(yukleme_hizi: f64, okuma_hizi: f64) -> (String, f64) {
+    if yukleme_hizi > PCIE_UST_SINIRI_GB_S {
+        (
+            "GPU içi; PCIe aktarımı \"yazma\" süresinde".into(),
+            okuma_hizi,
+        )
+    } else {
+        (
+            format!("{yukleme_hizi:.1} GB/s"),
+            yukleme_hizi.min(okuma_hizi),
+        )
+    }
+}
+
 fn gflops(boyut: usize, sure: f64) -> f64 {
     #[allow(clippy::cast_precision_loss)]
     let islem = 2.0 * (boyut as f64).powi(3);
@@ -408,17 +429,17 @@ pub fn olcum_metni(boyut: usize, satirlar: &[OlcumSatiri]) -> String {
                         let matris_bayt = (boyut * boyut * 4) as f64;
                         let yukleme_hizi = 2.0 * matris_bayt / kopya.max(1e-12) / 1e9;
                         let okuma_hizi = matris_bayt / sonuc.max(1e-12) / 1e9;
+                        let (yukleme, pcie_hizi) = yukleme_aciklamasi(yukleme_hizi, okuma_hizi);
                         out.push_str(&format!(
-                            "  GPU saati: yükleme kopyası {:.2} ms ({:.1} GB/s), çekirdek {:.2} ms \
+                            "  GPU saati: yükleme kopyası {:.2} ms ({yukleme}), çekirdek {:.2} ms \
                              ({:.0} GFLOPS), sonuç kopyası {:.2} ms ({:.1} GB/s)\n",
                             kopya * 1e3,
-                            yukleme_hizi,
                             cekirdek * 1e3,
                             gflops(boyut, cekirdek),
                             sonuc * 1e3,
                             okuma_hizi
                         ));
-                        out.push_str(&pcie_uyarisi(boyut, yukleme_hizi.min(okuma_hizi)));
+                        out.push_str(&pcie_uyarisi(boyut, pcie_hizi));
                     }
                     None if !gpu_zaman_damgasi_var() => {
                         out.push_str("  GPU saati: bu kart / sürücü zaman damgası desteklemiyor\n")
@@ -617,6 +638,20 @@ mod tests {
         }
         let metin = olcum_metni(64, &satirlar);
         assert!(metin.contains("CPU"), "{metin}");
+    }
+
+    #[test]
+    fn gpu_ici_yukleme_kopyasi_pcie_hizi_sayilmaz() {
+        // RX 6600, Vulkan: 2048² f32 iki matris 0.4 ms'de (≈84 GB/s) GPU içinde
+        let (metin, hiz) = yukleme_aciklamasi(84.0, 6.0);
+        assert!(metin.contains("GPU içi"), "{metin}");
+        assert_eq!(hiz, 6.0);
+        // DX12: yükleme gerçekten PCIe'den
+        let (metin, hiz) = yukleme_aciklamasi(6.5, 6.7);
+        assert_eq!(metin, "6.5 GB/s");
+        assert_eq!(hiz, 6.5);
+        let (_, hiz) = yukleme_aciklamasi(120.0, 0.8);
+        assert!(!pcie_uyarisi(2048, hiz).is_empty());
     }
 
     #[test]

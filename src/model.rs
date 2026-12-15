@@ -1711,7 +1711,7 @@ impl Sequential {
     ) -> Result<Float> {
         self.set_training_mode(false);
         let sonuc = (|| {
-            let y_val_pred = self.forward(x_val)?;
+            let y_val_pred = self.cikarim_ileri(x_val)?;
             let loss_fn = self.loss_fn()?;
             loss_fn.loss(y_val, &y_val_pred.view())
         })();
@@ -1728,9 +1728,70 @@ impl Sequential {
     /// Model çıktısı
     pub fn predict<'a>(&mut self, x: &'a ArrayView2<'a, Float>) -> Result<Array2<Float>> {
         self.set_training_mode(false);
-        let out = self.forward(x);
+        let out = self.cikarim_ileri(x);
         self.set_training_mode(true);
         out
+    }
+
+    /// Çıkarım ileri geçişi (çağıran eğitim modunu kapatmış olmalı).
+    ///
+    /// Model GPU'daysa, wgpu kullanılıyorsa, bütün katmanlar GPU'da
+    /// çalışabiliyorsa ve iş GPU eşiğini aşıyorsa veri katmanlar arasında
+    /// GPU'da kalır: girdi bir kez yüklenir, katmanlar tek gönderimde
+    /// çalışır, yalnızca çıktı okunur. Aksi halde normal [`Self::forward`].
+    fn cikarim_ileri<'a>(&mut self, x: &'a ArrayView2<'a, Float>) -> Result<Array2<Float>> {
+        #[cfg(feature = "gpu")]
+        if let Some(sonuc) = self.gpu_cikarim(x) {
+            return sonuc;
+        }
+        self.forward(x)
+    }
+
+    /// GPU'da kalıcı tensörlerle çıkarım; uygun değilse `None`.
+    #[cfg(feature = "gpu")]
+    fn gpu_cikarim(&mut self, x: &ArrayView2<Float>) -> Option<Result<Array2<Float>>> {
+        if self.cihaz != Cihaz::Gpu || self.layers.is_empty() {
+            return None;
+        }
+        if let Err(e) = self.ensure_compiled().and_then(|_| self.cihaz.hazirla()) {
+            return Some(Err(e));
+        }
+        if !crate::hesap::wgpu_etkin() || !crate::hesap::gpu::kalici_cikarim_acik() {
+            return None;
+        }
+        if let Some(l) = self.layers.iter().find(|l| !l.gpu_destekler()) {
+            static UYARI: std::sync::Once = std::sync::Once::new();
+            let tur = l.layer_type();
+            UYARI.call_once(|| {
+                log::warn!(
+                    "{tur} katmanı GPU'da tam çalışmıyor: çıkarım katman katman yapılır \
+                     (yalnızca matris çarpımları GPU'da, veri her katmanda kopyalanır)"
+                )
+            });
+            return None;
+        }
+        // Küçük işte tek gönderimin gecikmesi bile CPU'dan uzun sürer.
+        let is: usize = self
+            .layers
+            .iter()
+            .map(|l| {
+                x.nrows()
+                    .saturating_mul(l.input_size())
+                    .saturating_mul(l.output_size())
+            })
+            .fold(0, usize::saturating_add);
+        if is < crate::hesap::gpu_esigi() {
+            return None;
+        }
+        Some((|| {
+            use crate::hesap::gpu::{GpuOturum, GpuTensor};
+            let mut oturum = GpuOturum::yeni()?;
+            let mut t = GpuTensor::yukle(x)?;
+            for layer in &mut self.layers {
+                t = layer.gpu_ileri(&mut oturum, &t)?;
+            }
+            oturum.oku(&t)
+        })())
     }
 
     /// Modeli değerlendirir
@@ -1748,7 +1809,7 @@ impl Sequential {
     ) -> Result<Float> {
         self.set_training_mode(false);
         let sonuc = (|| {
-            let y_pred = self.forward(x_val)?;
+            let y_pred = self.cikarim_ileri(x_val)?;
             tensor_ops::mse(&y_val.view(), &y_pred.view())
         })();
         self.set_training_mode(true);
@@ -2035,6 +2096,125 @@ impl Model for Sequential {
     ) -> Result<Float> {
         self.evaluate(x_val, y_val)
     }
+}
+
+/// `turk cihaz cikarim` ölçümü: 1024→4096→4096→1024→10 (GELU, ReLU, GELU,
+/// Softmax; ~25 M parametre) bir MLP'nin `predict` süresi, kullanılabilir her
+/// cihazda. GPU iki kez ölçülür: katman katman (yalnızca matris çarpımları
+/// GPU'da, veri her katmanda gidip gelir) ve kalıcı tensörlerle (girdi bir kez
+/// yüklenir, ağırlıklar GPU'da kalır, tek gönderim). İlk çağrı ayrıca yazılır
+/// (kalıcı yolda ağırlık yüklemesi buradadır). Fark: CPU çıktısına göre en
+/// büyük mutlak fark.
+// Float f64 derlemesinde `as f64` dönüşümü etkisizdir, f32'de gereklidir.
+#[allow(clippy::unnecessary_cast)]
+pub fn cikarim_olcum_metni(ornek: usize, tekrar: usize) -> Result<String> {
+    use rand::{Rng, SeedableRng};
+    use std::time::Instant;
+    let katmanlar = [
+        (1024, 4096, Activation::Gelu),
+        (4096, 4096, Activation::Relu),
+        (4096, 1024, Activation::Gelu),
+        (1024, 10, Activation::Softmax),
+    ];
+    let mut model = Sequential::new();
+    #[cfg(feature = "gpu")]
+    let mut agirliklar = Vec::new();
+    for (i, o, a) in katmanlar {
+        let d = Dense::new(
+            i,
+            o,
+            a,
+            Box::new(GlorotUniform::new()),
+            Box::new(Zeros::new()),
+            true,
+        )?;
+        #[cfg(feature = "gpu")]
+        agirliklar.push((d.weights.clone(), d.biases.clone()));
+        model.add(d);
+    }
+    model.compile(Adam::new(0.001, 0.9, 0.999, 1e-8));
+    let mut g = rand::rngs::StdRng::seed_from_u64(1);
+    let x = Array2::from_shape_fn((ornek, 1024), |_| g.gen_range(-1.0..1.0) as Float);
+    let parametre: usize = model.layers.iter().map(|l| l.param_count()).sum();
+
+    let mut satirlar: Vec<(String, Cihaz, bool)> = vec![("cpu".into(), Cihaz::Cpu, false)];
+    if Cihaz::Paralel.hazirla().is_ok() {
+        satirlar.push(("paralel".into(), Cihaz::Paralel, false));
+    }
+    if Cihaz::gpu_secilebilir() {
+        satirlar.push(("gpu (katman katman)".into(), Cihaz::Gpu, false));
+        #[cfg(feature = "gpu")]
+        if crate::hesap::wgpu_etkin() {
+            satirlar.push(("gpu (kalıcı tensör)".into(), Cihaz::Gpu, true));
+        }
+    }
+
+    let tekrar = tekrar.max(1);
+    let mut metin = format!(
+        "Çıkarım ölçümü: {} parametreli MLP, {ornek} örnek, {tekrar} tekrar (ortanca)\n",
+        parametre
+    );
+    let mut referans: Option<Array2<Float>> = None;
+    for (ad, cihaz, kalici) in satirlar {
+        #[cfg(feature = "gpu")]
+        crate::hesap::gpu::kalici_cikarim_ayarla(kalici);
+        let _ = kalici;
+        let mut m = model.clone();
+        m.set_cihaz(cihaz);
+        let t = Instant::now();
+        let y = m.predict(&x.view())?;
+        let ilk = t.elapsed().as_secs_f64();
+        let mut sureler = Vec::with_capacity(tekrar);
+        for _ in 0..tekrar {
+            let t = Instant::now();
+            m.predict(&x.view())?;
+            sureler.push(t.elapsed().as_secs_f64());
+        }
+        sureler.sort_by(|a, b| a.total_cmp(b));
+        let orta = sureler[sureler.len() / 2];
+        let fark = match &referans {
+            None => {
+                referans = Some(y);
+                0.0
+            }
+            Some(r) => r
+                .iter()
+                .zip(y.iter())
+                .fold(0.0f64, |e, (a, b)| e.max((a - b).abs() as f64)),
+        };
+        metin.push_str(&format!(
+            "  {ad:<22} ilk {:>9.2} ms   ortanca {:>9.2} ms   {:>10.0} örnek/sn   fark {fark:.1e}\n",
+            ilk * 1e3,
+            orta * 1e3,
+            ornek as f64 / orta
+        ));
+    }
+    #[cfg(feature = "gpu")]
+    {
+        crate::hesap::gpu::kalici_cikarim_ayarla(true);
+        if crate::hesap::wgpu_etkin() {
+            // Kalıcı yol her çağrıda ağırlıkların değişmediğini içerik
+            // parmak iziyle denetler; bu CPU maliyeti yukarıdaki süreye dahildir.
+            let mut sureler: Vec<f64> = (0..tekrar)
+                .map(|_| {
+                    let t = Instant::now();
+                    for (w, b) in &agirliklar {
+                        std::hint::black_box(crate::hesap::gpu::parmak_izi(&[
+                            &w.view(),
+                            &b.view(),
+                        ]));
+                    }
+                    t.elapsed().as_secs_f64()
+                })
+                .collect();
+            sureler.sort_by(|a, b| a.total_cmp(b));
+            metin.push_str(&format!(
+                "  (kalıcı yolun ağırlık denetimi, CPU'da parmak izi: {:.2} ms)\n",
+                sureler[sureler.len() / 2] * 1e3
+            ));
+        }
+    }
+    Ok(metin)
 }
 
 impl fmt::Display for Sequential {

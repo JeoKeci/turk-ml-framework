@@ -9,6 +9,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Kalıcı GPU tensörleriyle çıkarım (wgpu)** — `cihaz=gpu` modelde `predict`, `evaluate` ve
+  doğrulama kaybı, bütün katmanlar destekliyorsa veriyi katmanlar arasında GPU'da tutar: girdi
+  bir kez yüklenir, katmanlar tek gönderimde çalışır, yalnızca çıktı okunur. Dense için
+  matris çarpımı + bias + aktivasyon tek WGSL çekirdeğinde (bütün aktivasyonlar; Softmax ayrı
+  satır geçişi). Ağırlıklar GPU'da kalır ve içerik parmak iziyle denetlenir (doğrudan
+  değiştirilen `weights` alanı da yakalanır). Tamponlar boyut sınıfına göre havuzda yeniden
+  kullanılır. Yeni API: `turk::hesap::gpu::{GpuTensor, GpuOturum}`,
+  `Layer::gpu_destekler` / `Layer::gpu_ileri` (Dense ve Dropout uygular),
+  `turk::hesap::gpu::kalici_cikarim_ayarla`. Desteklenmeyen katmanda model bir kez uyarır ve
+  katman katman çalışır. CI'da lavapipe ile 7 eşdeğerlik testi (f64 ve f32): bütün
+  aktivasyonlar, büyük girdilerde taşma, geniş Softmax satırı, ağırlık değişimi.
+- `turk cihaz cikarim [örnek]` — 25 M parametreli bir MLP'de CPU, paralel CPU, katman katman GPU
+  ve kalıcı tensörlü GPU çıkarım süresi
+
 - **Taşınabilir GPU arka ucu (wgpu)** — `--features gpu` ile `cihaz=gpu`, büyük matris
   çarpımlarını Vulkan / DX12 / Metal üzerinden GPU'da yapar (AMD, NVIDIA, Intel, Apple).
   Kendi WGSL çekirdeği (64×64 karo). GPU f32 hesaplar; f64 derlemede veri çevrilir ve bir
@@ -109,6 +123,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `cihaz=gpu` günlüğü wgpu kullanılırken de "(cuBLAS)" yazıyordu; artık kartın adı ve
+  arka ucu yazılır (CUDA'da "(CUDA, cuBLAS)") ve her ileri geçişte değil bir kez yazılır
 - **ONNX dışa aktarma aktivasyonları kaybetmiyor** — LeakyReLU, ELU, SELU, GELU, Mish ve Swish
   önceden dışa aktarmada düşüyor, içe aktarılan model farklı tahmin veriyordu
 - SGD `decay` sayacı her katmanda değil her adımda bir artar (önceden katman sayısı kadar hızlı

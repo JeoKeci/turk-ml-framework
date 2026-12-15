@@ -265,6 +265,22 @@ pub fn gpu_carp(a: &ArrayView2<Float>, b: &ArrayView2<Float>) -> Result<Array2<F
 #[path = "hesap_wgpu.rs"]
 mod wgpu_arka;
 
+/// Kalıcı GPU tensörleri ve tek gönderimde çıkarım (wgpu).
+#[cfg(feature = "gpu")]
+#[path = "hesap_gpu.rs"]
+pub mod gpu;
+
+/// GPU işi wgpu ile mi yapılıyor? (CUDA derlenmiş ve çalışıyorsa önce o
+/// kullanılır; o zaman wgpu'ya özgü kalıcı tensör yolu devre dışıdır.)
+#[cfg(feature = "gpu")]
+pub fn wgpu_etkin() -> bool {
+    #[cfg(feature = "cuda")]
+    if cuda::baglam().is_ok() {
+        return false;
+    }
+    wgpu_arka::baglam().is_ok()
+}
+
 /// `turk cihaz olc` satırı: bir cihazda matris çarpımı ölçümü ve doğruluğu.
 #[derive(Debug, Clone)]
 pub struct OlcumSatiri {

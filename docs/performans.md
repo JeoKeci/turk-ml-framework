@@ -104,6 +104,32 @@ Kart önce anakartın chipset yuvasındaydı ve "x2 2.0" çalışıyordu: her y�
 çekirdekli CPU'dan 15.5 kat, 8 iş parçacıklı CPU'dan 4 kat hızlı oldu.
 `turk cihaz olc` kopya hızı 2 GB/s'nin altına düşerse bunu uyarıyla söyler.
 
+#### Kalıcı GPU tensörleriyle çıkarım
+
+`cihaz=gpu` modelde `predict` / `evaluate` (ve doğrulama kaybı), modelin bütün
+katmanları GPU'da çalışabiliyorsa veriyi katmanlar arasında GPU'da tutar:
+
+- Girdi bir kez yüklenir, katmanlar tek komut kodlayıcısına dizilir, tek
+  gönderimle çalışır ve yalnızca son çıktı okunur.
+- Dense katmanında `x·W + b` ve aktivasyon tek çekirdektedir (ara sonuç belleğe
+  yazılmaz). Bütün aktivasyonlar desteklenir; Softmax satır başına ayrı bir
+  geçiştir. GELU'daki erf, Abramowitz & Stegun 7.1.26 yaklaşımıdır (hata < 1.5e-7).
+- Ağırlıklar GPU'da kalır. Her çağrıda ağırlıkların değişip değişmediği içerik
+  parmak iziyle denetlenir; `weights` alanı doğrudan değiştirilse bile bayat
+  kopya kullanılmaz. Bu denetim CPU'da ağırlıkları bir kez okur (25 M parametre,
+  f64, 4 çekirdek: ~20 ms). Eğitim GPU'ya taşınınca (0.6.3) ağırlıkların asıl
+  kopyası GPU'da olacağından bu denetim kalkacak.
+- GPU tamponları boyut sınıfına göre bir havuzda yeniden kullanılır.
+- Dropout çıkarımda birim dönüşümdür. Desteklenmeyen bir katman (ör.
+  BatchNormalization, Conv2D, LSTM) varsa model bir kez uyarır ve katman katman
+  çalışır (matris çarpımları yine GPU'da).
+- Bu yol, iş (`örnek × Σ girdi × çıktı`) GPU eşiğinin altındaysa kullanılmaz.
+
+Ölçüm: `turk cihaz cikarim [örnek]` (varsayılan 256) 1024→4096→4096→1024→10
+bir MLP'nin (~25 M parametre) `predict` süresini CPU, paralel CPU, katman katman
+GPU ve kalıcı tensörlü GPU'da karşılaştırır ve ağırlık denetiminin süresini ayrıca
+yazar.
+
 ### GPU (CUDA, NVIDIA)
 
 ```bash

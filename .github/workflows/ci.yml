@@ -122,6 +122,8 @@ jobs:
       - run: cargo test --features gpu --lib
       - run: cargo test --features gpu --test cihaz_esdegerligi
       - run: cargo test --features "gpu f32" --test cihaz_esdegerligi
+      - run: cargo test --features gpu --test gpu_cikarim
+      - run: cargo test --features "gpu f32" --test gpu_cikarim
       # lavapipe zaman damgası destekler: GPU saati dökümü görünmeli
       - run: |
           cargo run -p turk-cli --features gpu -- cihaz olc 256 | tee olc.txt
@@ -157,6 +159,7 @@ jobs:
         run: |
           cargo run --locked --release -p turk-cli --features "gpu dxc" -- cihaz
           cargo test --locked --features "gpu dxc" --test cihaz_esdegerligi
+          cargo test --locked --features "gpu dxc" --test gpu_cikarim
 
   wasm:
     name: WASM check

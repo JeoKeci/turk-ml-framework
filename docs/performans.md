@@ -130,19 +130,22 @@ bir MLP'nin (~25 M parametre) `predict` süresini CPU, paralel CPU, katman katma
 GPU ve kalıcı tensörlü GPU'da karşılaştırır ve ağırlık denetiminin süresini ayrıca
 yazar.
 
-RX 6600 (Windows, Vulkan, `--features "gpu f32"`, 256 örnek, PCIe x8 3.0):
+RX 6600 (Windows, Vulkan, `--features "gpu f32"`, 256 örnek, PCIe x8 3.0,
+arka planda başka uygulama yokken):
 
 | Cihaz | Ortanca | Örnek/sn | CPU'ya göre | Fark |
 |---|---|---|---|---|
-| cpu | 518.4 ms | 494 | 1× | — |
-| paralel (8 iş parçacığı) | 287.6 ms | 890 | 1.8× | 0 |
-| gpu, katman katman | 134.2 ms | 1907 | 3.9× | 1e-7 |
-| gpu, kalıcı tensör | 16.4 ms | 15649 | 31.7× | 1e-7 |
+| cpu | 367.3 ms | 697 | 1× | — |
+| paralel (8 iş parçacığı) | 187.1 ms | 1368 | 2.0× | 0 |
+| gpu, katman katman | 71.9 ms | 3558 | 5.1× | 9e-8 |
+| gpu, kalıcı tensör | 20.7 ms | 12371 | 17.8× | 9e-8 |
 
-Kalıcı tensörler katman katman GPU yolundan 8.2 kat hızlı. 16.4 ms'nin 7.2 ms'si
-CPU'daki ağırlık denetimidir (parmak izi); GPU işi ~9 ms'dir (12.9 GFLOP, ~1.4
-TFLOPS). İlk çağrı 1.41 s sürer: çekirdeklerin derlenmesi ve 25 M ağırlığın ilk
-yüklemesi.
+Kalıcı tensörler katman katman GPU yolundan 3.5 kat hızlı. 20.7 ms'nin 5.2 ms'si
+CPU'daki ağırlık denetimidir (parmak izi). İlk çağrı 116 ms sürer (25 M ağırlığın
+ilk yüklemesi). Açık bir oyunla alınan ilk ölçümde CPU ve katman katman yol çok
+daha yavaştı (518 ms ve 134 ms), kalıcı yol ise 16.4 ms'de kaldı: veri GPU'da
+kaldığı için bu yol CPU'daki yükten en az etkilenen yoldur. Kısa GPU çağrıları
+saat hızına duyarlı olduğundan ölçüm en az 1 s sürdürülür.
 
 ### GPU (CUDA, NVIDIA)
 

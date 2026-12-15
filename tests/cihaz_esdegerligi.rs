@@ -216,6 +216,26 @@ mod gpu {
     }
 
     #[test]
+    fn gpu_zaman_damgalari_tutarli() {
+        gpu_var();
+        if !turk::hesap::gpu_zaman_damgasi_var() {
+            eprintln!("bu GPU zaman damgası desteklemiyor; döküm beklenmiyor");
+            return;
+        }
+        let (a, _) = veri(256, 256, 1, 4);
+        let (b, _) = veri(256, 256, 1, 5);
+        turk::hesap::gpu_carp(&a.view(), &b.view()).unwrap();
+        // Diğer GPU testleri aynı anda çalışabilir; döküm herhangi bir
+        // çarpıma ait olabilir, ama her zaman tutarlı olmalı.
+        let [kopya, cekirdek, sonuc] =
+            turk::hesap::son_gpu_zamani().expect("zaman damgası destekleniyor ama döküm yok");
+        for (ad, s) in [("kopya", kopya), ("çekirdek", cekirdek), ("sonuç", sonuc)] {
+            assert!(s.is_finite() && s >= 0.0, "{ad} süresi geçersiz: {s}");
+        }
+        assert!(cekirdek > 0.0, "çekirdek süresi sıfır");
+    }
+
+    #[test]
     #[ignore = "gerçek GPU gerekir (yazılımsal sürücüde anlamsız)"]
     fn gpu_buyuk_carpimda_cpudan_hizli() {
         gpu_var();

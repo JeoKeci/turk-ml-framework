@@ -82,13 +82,19 @@ kopyası. İki satır arasındaki fark, sürücünün işi başlatma ve bekleme 
 
 RX 6600 (Windows, f32, 2048³) ölçümleri:
 
-| Arka uç | Toplam | Hazırlık | Hesap | Geri okuma |
+| Yuva / arka uç | Toplam | Yükleme kopyası | Çekirdek | Sonuç kopyası |
 |---|---|---|---|---|
-| Vulkan | 84.2 ms | 46.4 ms | 34.2 ms | 2.5 ms |
-| DX12 (FXC) | 76.0 ms | 4.9 ms | 66.8 ms | 2.6 ms |
+| PCIe x2 2.0, DX12 + DXC | 74.9 ms | 41.4 ms (0.8 GB/s) | — ¹ | 19.3 ms (0.8 GB/s) |
+| PCIe x8 3.0, DX12 + FXC | 30.0 ms | 5.2 ms (6.5 GB/s) | 12.4 ms (1387 GFLOPS) | 2.5 ms (6.7 GB/s) |
+| PCIe x8 3.0, DX12 + DXC | 28.7 ms | 5.2 ms (6.5 GB/s) | 11.3 ms (1518 GFLOPS) | 2.5 ms (6.7 GB/s) |
 
-Vulkan'da yükleme ekran kartı belleğine yazıldığı için yavaştır; DX12'de yükleme
-hızlıdır ama FXC'nin derlediği çekirdek yavaştır.
+¹ Yavaş bağlantıda kopya ile çekirdek arasındaki zaman damgası sınırı güvenilir
+değildi (3.7 ms gösterdi); toplamlar tutarlıdır.
+
+Kart önce anakartın chipset yuvasındaydı ve "x2 2.0" çalışıyordu: her yönde
+0.8 GB/s. İşlemciye bağlı yuvaya taşınınca kopyalar 8 kat hızlandı ve GPU tek
+çekirdekli CPU'dan 15.5 kat, 8 iş parçacıklı CPU'dan 4 kat hızlı oldu.
+`turk cihaz olc` kopya hızı 2 GB/s'nin altına düşerse bunu uyarıyla söyler.
 
 ### GPU (CUDA, NVIDIA)
 

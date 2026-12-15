@@ -331,6 +331,22 @@ pub fn cihaz_olcumu(boyut: usize, tekrar: usize) -> Result<Vec<OlcumSatiri>> {
 }
 
 /// [`cihaz_olcumu`] sonucunu tablo olarak biçimlendirir.
+/// RAM ↔ GPU kopya hızı çok düşükse uyarı metni. Masaüstü kartlarda PCIe 3.0
+/// x8 bile ~7 GB/s taşır; 2 GB/s altı genellikle kartın yanlış yuvada (az hat
+/// ya da eski PCIe sürümü) çalıştığını gösterir. RX 6600 chipset yuvasında
+/// "x2 2.0" ile 0.8 GB/s ölçüldü. Küçük çarpımlarda sabit maliyet baskın
+/// olduğundan uyarı yalnızca ≥ 1024 boyutta verilir.
+fn pcie_uyarisi(boyut: usize, gb_s: f64) -> String {
+    if boyut >= 1024 && gb_s < 2.0 {
+        format!(
+            "  UYARI: RAM ↔ GPU kopyası {gb_s:.1} GB/s; PCIe bağlantısı yavaş görünüyor. \
+             Kartın işlemciye bağlı x16 yuvada olduğunu kontrol edin (GPU-Z: Bus Interface).\n"
+        )
+    } else {
+        String::new()
+    }
+}
+
 /// `boyut`³ çarpımın `sure` saniyedeki hızı (GFLOPS).
 fn gflops(boyut: usize, sure: f64) -> f64 {
     #[allow(clippy::cast_precision_loss)]
@@ -370,14 +386,24 @@ pub fn olcum_metni(boyut: usize, satirlar: &[OlcumSatiri]) -> String {
                     okuma * 1e3
                 ));
                 match son_gpu_zamani() {
-                    Some([kopya, cekirdek, sonuc]) => out.push_str(&format!(
-                        "  GPU saati: yükleme kopyası {:.2} ms, çekirdek {:.2} ms \
-                         ({:.0} GFLOPS), sonuç kopyası {:.2} ms\n",
-                        kopya * 1e3,
-                        cekirdek * 1e3,
-                        gflops(boyut, cekirdek),
-                        sonuc * 1e3
-                    )),
+                    Some([kopya, cekirdek, sonuc]) => {
+                        // f32: A ve B yüklenir (2·n²), C okunur (n²).
+                        #[allow(clippy::cast_precision_loss)]
+                        let matris_bayt = (boyut * boyut * 4) as f64;
+                        let yukleme_hizi = 2.0 * matris_bayt / kopya.max(1e-12) / 1e9;
+                        let okuma_hizi = matris_bayt / sonuc.max(1e-12) / 1e9;
+                        out.push_str(&format!(
+                            "  GPU saati: yükleme kopyası {:.2} ms ({:.1} GB/s), çekirdek {:.2} ms \
+                             ({:.0} GFLOPS), sonuç kopyası {:.2} ms ({:.1} GB/s)\n",
+                            kopya * 1e3,
+                            yukleme_hizi,
+                            cekirdek * 1e3,
+                            gflops(boyut, cekirdek),
+                            sonuc * 1e3,
+                            okuma_hizi
+                        ));
+                        out.push_str(&pcie_uyarisi(boyut, yukleme_hizi.min(okuma_hizi)));
+                    }
                     None if !gpu_zaman_damgasi_var() => {
                         out.push_str("  GPU saati: bu kart / sürücü zaman damgası desteklemiyor\n")
                     }
@@ -572,6 +598,13 @@ mod tests {
         }
         let metin = olcum_metni(64, &satirlar);
         assert!(metin.contains("CPU"), "{metin}");
+    }
+
+    #[test]
+    fn pcie_uyarisi_yalnizca_yavas_buyuk_kopyada() {
+        assert!(pcie_uyarisi(2048, 0.8).contains("PCIe"));
+        assert!(pcie_uyarisi(2048, 6.5).is_empty());
+        assert!(pcie_uyarisi(256, 0.1).is_empty());
     }
 
     #[test]

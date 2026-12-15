@@ -265,6 +265,22 @@ pub fn gpu_carp(a: &ArrayView2<Float>, b: &ArrayView2<Float>) -> Result<Array2<F
 #[path = "hesap_wgpu.rs"]
 mod wgpu_arka;
 
+/// Kalıcı GPU tensörleri ve tek gönderimde çıkarım (wgpu).
+#[cfg(feature = "gpu")]
+#[path = "hesap_gpu.rs"]
+pub mod gpu;
+
+/// GPU işi wgpu ile mi yapılıyor? (CUDA derlenmiş ve çalışıyorsa önce o
+/// kullanılır; o zaman wgpu'ya özgü kalıcı tensör yolu devre dışıdır.)
+#[cfg(feature = "gpu")]
+pub fn wgpu_etkin() -> bool {
+    #[cfg(feature = "cuda")]
+    if cuda::baglam().is_ok() {
+        return false;
+    }
+    wgpu_arka::baglam().is_ok()
+}
+
 /// `turk cihaz olc` satırı: bir cihazda matris çarpımı ölçümü ve doğruluğu.
 #[derive(Debug, Clone)]
 pub struct OlcumSatiri {
@@ -331,7 +347,44 @@ pub fn cihaz_olcumu(boyut: usize, tekrar: usize) -> Result<Vec<OlcumSatiri>> {
 }
 
 /// [`cihaz_olcumu`] sonucunu tablo olarak biçimlendirir.
+/// RAM ↔ GPU kopya hızı çok düşükse uyarı metni. Masaüstü kartlarda PCIe 3.0
+/// x8 bile ~7 GB/s taşır; 2 GB/s altı genellikle kartın yanlış yuvada (az hat
+/// ya da eski PCIe sürümü) çalıştığını gösterir. RX 6600 chipset yuvasında
+/// "x2 2.0" ile 0.8 GB/s ölçüldü. Küçük çarpımlarda sabit maliyet baskın
+/// olduğundan uyarı yalnızca ≥ 1024 boyutta verilir.
+fn pcie_uyarisi(boyut: usize, gb_s: f64) -> String {
+    if boyut >= 1024 && gb_s < 2.0 {
+        format!(
+            "  UYARI: RAM ↔ GPU kopyası {gb_s:.1} GB/s; PCIe bağlantısı yavaş görünüyor. \
+             Kartın işlemciye bağlı x16 yuvada olduğunu kontrol edin (GPU-Z: Bus Interface).\n"
+        )
+    } else {
+        String::new()
+    }
+}
+
 /// `boyut`³ çarpımın `sure` saniyedeki hızı (GFLOPS).
+/// Hiçbir PCIe bağlantısının (5.0 x16 ≈ 63 GB/s) ulaşamayacağı kopya hızı.
+/// Yükleme kopyası bundan hızlıysa yükleme tamponu ekran kartı belleğindedir
+/// (Vulkan'da sık): GPU saati yalnızca GPU içi kopyayı ölçer, PCIe aktarımı
+/// CPU'nun "yazma" süresine düşer.
+const PCIE_UST_SINIRI_GB_S: f64 = 64.0;
+
+/// Yükleme kopyasının açıklaması ve PCIe uyarısı için kullanılacak hız.
+fn yukleme_aciklamasi(yukleme_hizi: f64, okuma_hizi: f64) -> (String, f64) {
+    if yukleme_hizi > PCIE_UST_SINIRI_GB_S {
+        (
+            "GPU içi; PCIe aktarımı \"yazma\" süresinde".into(),
+            okuma_hizi,
+        )
+    } else {
+        (
+            format!("{yukleme_hizi:.1} GB/s"),
+            yukleme_hizi.min(okuma_hizi),
+        )
+    }
+}
+
 fn gflops(boyut: usize, sure: f64) -> f64 {
     #[allow(clippy::cast_precision_loss)]
     let islem = 2.0 * (boyut as f64).powi(3);
@@ -370,14 +423,24 @@ pub fn olcum_metni(boyut: usize, satirlar: &[OlcumSatiri]) -> String {
                     okuma * 1e3
                 ));
                 match son_gpu_zamani() {
-                    Some([kopya, cekirdek, sonuc]) => out.push_str(&format!(
-                        "  GPU saati: yükleme kopyası {:.2} ms, çekirdek {:.2} ms \
-                         ({:.0} GFLOPS), sonuç kopyası {:.2} ms\n",
-                        kopya * 1e3,
-                        cekirdek * 1e3,
-                        gflops(boyut, cekirdek),
-                        sonuc * 1e3
-                    )),
+                    Some([kopya, cekirdek, sonuc]) => {
+                        // f32: A ve B yüklenir (2·n²), C okunur (n²).
+                        #[allow(clippy::cast_precision_loss)]
+                        let matris_bayt = (boyut * boyut * 4) as f64;
+                        let yukleme_hizi = 2.0 * matris_bayt / kopya.max(1e-12) / 1e9;
+                        let okuma_hizi = matris_bayt / sonuc.max(1e-12) / 1e9;
+                        let (yukleme, pcie_hizi) = yukleme_aciklamasi(yukleme_hizi, okuma_hizi);
+                        out.push_str(&format!(
+                            "  GPU saati: yükleme kopyası {:.2} ms ({yukleme}), çekirdek {:.2} ms \
+                             ({:.0} GFLOPS), sonuç kopyası {:.2} ms ({:.1} GB/s)\n",
+                            kopya * 1e3,
+                            cekirdek * 1e3,
+                            gflops(boyut, cekirdek),
+                            sonuc * 1e3,
+                            okuma_hizi
+                        ));
+                        out.push_str(&pcie_uyarisi(boyut, pcie_hizi));
+                    }
                     None if !gpu_zaman_damgasi_var() => {
                         out.push_str("  GPU saati: bu kart / sürücü zaman damgası desteklemiyor\n")
                     }
@@ -439,7 +502,10 @@ mod cuda {
             return Err("NVIDIA GPU bulunamadı".into());
         }
         let ctx = CudaContext::new(0).map_err(|e| format!("GPU 0 açılamadı: {e}"))?;
-        let ad = ctx.name().unwrap_or_else(|_| "NVIDIA GPU".into());
+        let ad = format!(
+            "{} (CUDA, cuBLAS)",
+            ctx.name().unwrap_or_else(|_| "NVIDIA GPU".into())
+        );
         let akis = ctx.default_stream();
         let blas = CudaBlas::new(akis.clone()).map_err(|e| format!("cuBLAS başlatılamadı: {e}"))?;
         Ok(Baglam {
@@ -572,6 +638,27 @@ mod tests {
         }
         let metin = olcum_metni(64, &satirlar);
         assert!(metin.contains("CPU"), "{metin}");
+    }
+
+    #[test]
+    fn gpu_ici_yukleme_kopyasi_pcie_hizi_sayilmaz() {
+        // RX 6600, Vulkan: 2048² f32 iki matris 0.4 ms'de (≈84 GB/s) GPU içinde
+        let (metin, hiz) = yukleme_aciklamasi(84.0, 6.0);
+        assert!(metin.contains("GPU içi"), "{metin}");
+        assert_eq!(hiz, 6.0);
+        // DX12: yükleme gerçekten PCIe'den
+        let (metin, hiz) = yukleme_aciklamasi(6.5, 6.7);
+        assert_eq!(metin, "6.5 GB/s");
+        assert_eq!(hiz, 6.5);
+        let (_, hiz) = yukleme_aciklamasi(120.0, 0.8);
+        assert!(!pcie_uyarisi(2048, hiz).is_empty());
+    }
+
+    #[test]
+    fn pcie_uyarisi_yalnizca_yavas_buyuk_kopyada() {
+        assert!(pcie_uyarisi(2048, 0.8).contains("PCIe"));
+        assert!(pcie_uyarisi(2048, 6.5).is_empty());
+        assert!(pcie_uyarisi(256, 0.1).is_empty());
     }
 
     #[test]

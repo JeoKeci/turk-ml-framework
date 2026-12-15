@@ -20,11 +20,11 @@ pub const YAZILIM_GPU_DEGISKENI: &str = "TURK_YAZILIM_GPU";
 
 pub(super) struct Baglam {
     pub ad: String,
-    cihaz: wgpu::Device,
-    kuyruk: wgpu::Queue,
+    pub(super) cihaz: wgpu::Device,
+    pub(super) kuyruk: wgpu::Queue,
     hat: wgpu::ComputePipeline,
     duzen: wgpu::BindGroupLayout,
-    en_buyuk_tampon: u64,
+    pub(super) en_buyuk_tampon: u64,
     /// Çağrılar arasında yeniden kullanılan tamponlar. Her çağrıda GPU belleği
     /// ayırmak (ve wgpu'nun sıfırlaması) RX 6600'de 2048³ çarpımda hazırlığı
     /// 110 ms'ye çıkarıyordu.

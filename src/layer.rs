@@ -92,6 +92,28 @@ pub trait Layer: fmt::Debug + Send + Sync {
     fn layer_metadata(&self) -> HashMap<String, Float> {
         HashMap::new()
     }
+
+    /// Katman, çıkarım modunda [`Layer::gpu_ileri`] ile tamamen GPU'da
+    /// çalışabilir mi? Varsayılan: hayır (model o zaman CPU yolunu kullanır;
+    /// matris çarpımları yine etkin cihazda yapılır).
+    #[cfg(feature = "gpu")]
+    fn gpu_destekler(&self) -> bool {
+        false
+    }
+
+    /// Çıkarım ileri geçişi, veri GPU'da kalarak. Yalnızca
+    /// [`Layer::gpu_destekler`] `true` döndüğünde çağrılır.
+    #[cfg(feature = "gpu")]
+    fn gpu_ileri(
+        &mut self,
+        _oturum: &mut crate::hesap::gpu::GpuOturum,
+        _girdi: &crate::hesap::gpu::GpuTensor,
+    ) -> Result<crate::hesap::gpu::GpuTensor> {
+        Err(TurkError::LayerError(format!(
+            "{} katmanının GPU ileri geçişi yok",
+            self.layer_type()
+        )))
+    }
 }
 
 impl Clone for Box<dyn Layer> {
@@ -119,6 +141,11 @@ pub struct Dense {
     /// `weights` alanını doğrudan değiştiren kod `forward`'ı yeniden çağırmalı.
     #[serde(skip)]
     onbellek: Option<(Array2<Float>, Array2<Float>)>,
+    /// GPU'ya yüklenmiş ağırlıklar (içerik parmak iziyle doğrulanır; ağırlık
+    /// nasıl değişirse değişsin bayat kopya kullanılmaz).
+    #[cfg(feature = "gpu")]
+    #[serde(skip)]
+    gpu_agirlik: Option<crate::hesap::gpu::GpuAgirliklari>,
 }
 
 impl Dense {
@@ -155,6 +182,8 @@ impl Dense {
             trainable: true,
             batch_norm: false,
             onbellek: None,
+            #[cfg(feature = "gpu")]
+            gpu_agirlik: None,
         })
     }
 }
@@ -292,6 +321,34 @@ impl Layer for Dense {
 
     fn layer_type(&self) -> &'static str {
         "Dense"
+    }
+
+    #[cfg(feature = "gpu")]
+    fn gpu_destekler(&self) -> bool {
+        true
+    }
+
+    #[cfg(feature = "gpu")]
+    fn gpu_ileri(
+        &mut self,
+        oturum: &mut crate::hesap::gpu::GpuOturum,
+        girdi: &crate::hesap::gpu::GpuTensor,
+    ) -> Result<crate::hesap::gpu::GpuTensor> {
+        if girdi.sutun() != self.weights.nrows() {
+            return Err(TurkError::shape_mismatch(&format!(
+                "Dense katmanı GPU ileri geçişinde boyut uyuşmazlığı: giriş = {}, ağırlıklar = {}",
+                girdi.sutun(),
+                self.weights.nrows()
+            )));
+        }
+        // Geri yayılım önbelleği bu girdiye ait değil
+        self.onbellek = None;
+        let a = crate::hesap::gpu::agirliklari_hazirla(
+            &mut self.gpu_agirlik,
+            &self.weights.view(),
+            &self.biases.view(),
+        )?;
+        oturum.yogun(girdi, &a.w, &a.b, self.activation)
     }
 
     fn input_size(&self) -> usize {
@@ -529,6 +586,21 @@ impl Layer for Dropout {
 
     fn layer_type(&self) -> &'static str {
         "Dropout"
+    }
+
+    /// Çıkarımda Dropout birim dönüşümdür.
+    #[cfg(feature = "gpu")]
+    fn gpu_destekler(&self) -> bool {
+        !self.training || self.rate <= 0.0
+    }
+
+    #[cfg(feature = "gpu")]
+    fn gpu_ileri(
+        &mut self,
+        _oturum: &mut crate::hesap::gpu::GpuOturum,
+        girdi: &crate::hesap::gpu::GpuTensor,
+    ) -> Result<crate::hesap::gpu::GpuTensor> {
+        Ok(girdi.clone())
     }
 
     fn input_size(&self) -> usize {

@@ -64,7 +64,15 @@ yazması yavaştır.
 Windows'ta DX12 arka ucu WGSL'i varsayılan olarak eski FXC derleyicisiyle derler.
 `--features "gpu dxc"` DXC'yi programa gömer (derlemede önceden derlenmiş DXC
 indirilir; yalnızca x86_64 Windows MSVC, Visual Studio 2022 17.11+ gerekir. ARM64
-Windows ve GNU hedeflerinde DX12 FXC ile çalışmaya devam eder).
+Windows ve GNU hedeflerinde DX12 FXC ile çalışmaya devam eder). Gömülü DXC,
+Visual Studio'nun ATL kütüphanesine bağlanır: bağlama `LNK1104: atls.lib`
+hatasıyla durursa Visual Studio Installer → Değiştir → Tek tek bileşenler'den
+"C++ ATL for latest v143 build tools (x86 & x64)" kurulur.
+
+DLL ile DXC (derleme özelliği gerekmez): [DirectXShaderCompiler
+sürümlerinden](https://github.com/microsoft/DirectXShaderCompiler/releases)
+`dxcompiler.dll` ve `dxil.dll` (v1.8.2502 ya da yenisi) `turk.exe`'nin yanına
+konur ve `WGPU_DX12_COMPILER=dxc` ile çalıştırılır.
 
 `turk cihaz olc` son GPU çarpımını iki saatle döker. "Son GPU çarpımı" satırı
 CPU saatidir: hazırlık (eşleme + yazma), hesap (GPU işinin tamamı ve bekleme),
@@ -74,13 +82,53 @@ kopyası. İki satır arasındaki fark, sürücünün işi başlatma ve bekleme 
 
 RX 6600 (Windows, f32, 2048³) ölçümleri:
 
-| Arka uç | Toplam | Hazırlık | Hesap | Geri okuma |
+| Yuva / arka uç | Toplam | Yükleme kopyası | Çekirdek | Sonuç kopyası |
 |---|---|---|---|---|
-| Vulkan | 84.2 ms | 46.4 ms | 34.2 ms | 2.5 ms |
-| DX12 (FXC) | 76.0 ms | 4.9 ms | 66.8 ms | 2.6 ms |
+| PCIe x2 2.0, DX12 + DXC | 74.9 ms | 41.4 ms (0.8 GB/s) | — ¹ | 19.3 ms (0.8 GB/s) |
+| PCIe x8 3.0, Vulkan | 30.0 ms | 0.4 ms ² | 14.4 ms (1191 GFLOPS) | 2.7 ms (6.0 GB/s) |
+| PCIe x8 3.0, DX12 + FXC | 30.0 ms | 5.2 ms (6.5 GB/s) | 12.4 ms (1387 GFLOPS) | 2.5 ms (6.7 GB/s) |
+| PCIe x8 3.0, DX12 + DXC | 28.7 ms | 5.2 ms (6.5 GB/s) | 11.3 ms (1518 GFLOPS) | 2.5 ms (6.7 GB/s) |
 
-Vulkan'da yükleme ekran kartı belleğine yazıldığı için yavaştır; DX12'de yükleme
-hızlıdır ama FXC'nin derlediği çekirdek yavaştır.
+¹ Yavaş bağlantıda kopya ile çekirdek arasındaki zaman damgası sınırı güvenilir
+değildi (3.7 ms gösterdi); toplamlar tutarlıdır.
+² Vulkan'da yükleme tamponu ekran kartı belleğindedir: PCIe'yi geçen kısım CPU
+"yazma" süresinde görünür (8.0 ms, Resizable BAR kapalı); GPU içindeki kopya 0.4 ms.
+
+**Windows varsayılanı:** wgpu'nun kendi seçimi (Vulkan) korunur. Varsayılan
+derlemede Vulkan (30.0 ms) ve DX12 + FXC (30.0 ms) eşit; DX12 + DXC %4 daha hızlı
+(28.7 ms) ama `dxc` özelliği ve Visual Studio ATL gerektirir. En iyi sonuç için:
+`--features "gpu dxc"` ve `WGPU_BACKEND=dx12`.
+
+Kart önce anakartın chipset yuvasındaydı ve "x2 2.0" çalışıyordu: her yönde
+0.8 GB/s. İşlemciye bağlı yuvaya taşınınca kopyalar 8 kat hızlandı ve GPU tek
+çekirdekli CPU'dan 15.5 kat, 8 iş parçacıklı CPU'dan 4 kat hızlı oldu.
+`turk cihaz olc` kopya hızı 2 GB/s'nin altına düşerse bunu uyarıyla söyler.
+
+#### Kalıcı GPU tensörleriyle çıkarım
+
+`cihaz=gpu` modelde `predict` / `evaluate` (ve doğrulama kaybı), modelin bütün
+katmanları GPU'da çalışabiliyorsa veriyi katmanlar arasında GPU'da tutar:
+
+- Girdi bir kez yüklenir, katmanlar tek komut kodlayıcısına dizilir, tek
+  gönderimle çalışır ve yalnızca son çıktı okunur.
+- Dense katmanında `x·W + b` ve aktivasyon tek çekirdektedir (ara sonuç belleğe
+  yazılmaz). Bütün aktivasyonlar desteklenir; Softmax satır başına ayrı bir
+  geçiştir. GELU'daki erf, Abramowitz & Stegun 7.1.26 yaklaşımıdır (hata < 1.5e-7).
+- Ağırlıklar GPU'da kalır. Her çağrıda ağırlıkların değişip değişmediği içerik
+  parmak iziyle denetlenir; `weights` alanı doğrudan değiştirilse bile bayat
+  kopya kullanılmaz. Bu denetim CPU'da ağırlıkları bir kez okur (25 M parametre,
+  f64, 4 çekirdek: ~20 ms). Eğitim GPU'ya taşınınca (0.6.3) ağırlıkların asıl
+  kopyası GPU'da olacağından bu denetim kalkacak.
+- GPU tamponları boyut sınıfına göre bir havuzda yeniden kullanılır.
+- Dropout çıkarımda birim dönüşümdür. Desteklenmeyen bir katman (ör.
+  BatchNormalization, Conv2D, LSTM) varsa model bir kez uyarır ve katman katman
+  çalışır (matris çarpımları yine GPU'da).
+- Bu yol, iş (`örnek × Σ girdi × çıktı`) GPU eşiğinin altındaysa kullanılmaz.
+
+Ölçüm: `turk cihaz cikarim [örnek]` (varsayılan 256) 1024→4096→4096→1024→10
+bir MLP'nin (~25 M parametre) `predict` süresini CPU, paralel CPU, katman katman
+GPU ve kalıcı tensörlü GPU'da karşılaştırır ve ağırlık denetiminin süresini ayrıca
+yazar.
 
 ### GPU (CUDA, NVIDIA)
 

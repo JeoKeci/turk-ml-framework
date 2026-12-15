@@ -152,6 +152,15 @@ fn run() -> Result<()> {
                 let satirlar = turk::hesap::cihaz_olcumu(boyut, 5)?;
                 println!("{}", turk::hesap::olcum_metni(boyut, &satirlar));
             }
+            if args.get(2).map(String::as_str) == Some("cikarim") {
+                let ornek = match args.get(3) {
+                    Some(b) => b.parse::<usize>().ok().filter(|&n| n > 0).ok_or_else(|| {
+                        TurkError::SyntaxError(format!("Geçersiz örnek sayısı: '{b}' (ör. 256)"))
+                    })?,
+                    None => 256,
+                };
+                print!("{}", turk::model::cikarim_olcum_metni(ornek, 5)?);
+            }
             Ok(())
         }
 

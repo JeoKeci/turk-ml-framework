@@ -130,6 +130,20 @@ bir MLP'nin (~25 M parametre) `predict` süresini CPU, paralel CPU, katman katma
 GPU ve kalıcı tensörlü GPU'da karşılaştırır ve ağırlık denetiminin süresini ayrıca
 yazar.
 
+RX 6600 (Windows, Vulkan, `--features "gpu f32"`, 256 örnek, PCIe x8 3.0):
+
+| Cihaz | Ortanca | Örnek/sn | CPU'ya göre | Fark |
+|---|---|---|---|---|
+| cpu | 518.4 ms | 494 | 1× | — |
+| paralel (8 iş parçacığı) | 287.6 ms | 890 | 1.8× | 0 |
+| gpu, katman katman | 134.2 ms | 1907 | 3.9× | 1e-7 |
+| gpu, kalıcı tensör | 16.4 ms | 15649 | 31.7× | 1e-7 |
+
+Kalıcı tensörler katman katman GPU yolundan 8.2 kat hızlı. 16.4 ms'nin 7.2 ms'si
+CPU'daki ağırlık denetimidir (parmak izi); GPU işi ~9 ms'dir (12.9 GFLOP, ~1.4
+TFLOPS). İlk çağrı 1.41 s sürer: çekirdeklerin derlenmesi ve 25 M ağırlığın ilk
+yüklemesi.
+
 ### GPU (CUDA, NVIDIA)
 
 ```bash

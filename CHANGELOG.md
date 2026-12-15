@@ -28,6 +28,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   f32 çevirme ve yükleme tamponuna yazma artık tüm çekirdeklerde paralel, ara dizi olmadan
   yapılır; geri okuma da paraleldir. `turk cihaz olc` hazırlığı eşleme ve yazma olarak ayırır
 - wgpu arka ucu `WGPU_BACKEND` ortam değişkeniyle seçilebilir (ör. Windows'ta `dx12`)
+- `dxc` özelliği: Windows DX12'de GPU çekirdeği gömülü DXC ile derlenir
+  (`--features "gpu dxc"`). CI, DX12 + DXC yolunu Windows'ta WARP ile test eder
 - turk-cli'ye `f32` özelliği: `cargo run -p turk-cli --features "gpu f32"`
 
 - **Gerçek GPU arka ucu (deneysel)** — `--features cuda` ile `cihaz=gpu`, büyük matris

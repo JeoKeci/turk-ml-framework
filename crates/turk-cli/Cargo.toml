@@ -26,5 +26,6 @@ tempfile = "3.5.0"
 cuda = ["turk/cuda"]
 # Taşınabilir GPU (Vulkan / DX12 / Metal): cargo install --path crates/turk-cli --features gpu
 gpu = ["turk/gpu"]
+dxc = ["turk/dxc"]
 # Tek hassasiyet (Float = f32): GPU ile birlikte --features "gpu f32"
 f32 = ["turk/f32"]

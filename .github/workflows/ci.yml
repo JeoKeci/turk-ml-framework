@@ -142,6 +142,18 @@ jobs:
       # --locked: Cargo.lock'taki windows sürümü eşlemesi (aşağıdaki nota bakın) korunmalı
       - run: cargo clippy --locked --all-targets --features gpu -- -D warnings
       - run: "cargo test --locked --features gpu --test cihaz_esdegerligi -- --skip gpu::"
+      # dxc: gömülü DXC derleyicisi (derlemede indirilir). Runner'da gerçek GPU yok;
+      # DX12'nin yazılımsal sürücüsü (WARP) ile WGSL çekirdeği DXC'den geçerek
+      # doğrulanır.
+      - run: cargo clippy --locked --all-targets --features "gpu dxc" -- -D warnings
+      - name: GPU testleri (DX12 + DXC, WARP)
+        env:
+          TURK_YAZILIM_GPU: "1"
+          WGPU_BACKEND: dx12
+          WGPU_DX12_COMPILER: staticdxc
+        run: |
+          cargo run --locked --release -p turk-cli --features "gpu dxc" -- cihaz
+          cargo test --locked --features "gpu dxc" --test cihaz_esdegerligi
 
   wasm:
     name: WASM check

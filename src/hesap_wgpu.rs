@@ -38,6 +38,9 @@ struct Tamponlar {
     c: Option<wgpu::Buffer>,
     okuma: Option<wgpu::Buffer>,
     boyut: Option<wgpu::Buffer>,
+    /// Kalıcı yükleme tamponu (MAP_WRITE). `queue.write_buffer` her çağrıda
+    /// yeni bir ara tampon ayırıyordu: RX 6600'de 2048³ için 63 ms.
+    yukleme: Option<wgpu::Buffer>,
 }
 
 /// `yer` en az `bayt` büyüklüğünde değilse yenisini (2'nin kuvveti) ayırır.
@@ -199,9 +202,15 @@ pub(super) fn sigar(a: &ArrayView2<Float>, b: &ArrayView2<Float>) -> bool {
     en_buyuk <= bg.en_buyuk_tampon
 }
 
-fn f32e(v: &ArrayView2<Float>) -> Vec<f32> {
+/// Matrisi GPU'nun okuyacağı f32 dizisine çevirir. f32 derlemesinde bellekte
+/// bitişik bir matris kopyalanmadan doğrudan kullanılır.
+fn f32e<'a>(v: &'a ArrayView2<Float>) -> std::borrow::Cow<'a, [f32]> {
+    #[cfg(feature = "f32")]
+    if let Some(dilim) = v.to_slice() {
+        return std::borrow::Cow::Borrowed(dilim);
+    }
     #[allow(clippy::unnecessary_cast)] // f32 derlemesinde dönüşüm etkisiz
-    v.iter().map(|&x| x as f32).collect()
+    std::borrow::Cow::Owned(v.iter().map(|&x| x as f32).collect())
 }
 
 fn baytlar(v: &[f32]) -> &[u8] {
@@ -254,6 +263,7 @@ pub(super) fn carp(a: &ArrayView2<Float>, b: &ArrayView2<Float>) -> Result<Array
         c: tc,
         okuma: tok,
         boyut: tu,
+        yukleme: tyuk,
     } = &mut *tm;
     let depo = wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST;
     let a_t = tampon_al(
@@ -296,8 +306,38 @@ pub(super) fn carp(a: &ArrayView2<Float>, b: &ArrayView2<Float>) -> Result<Array
         "boyut",
         bg.en_buyuk_tampon,
     );
-    bg.kuyruk.write_buffer(a_t, 0, baytlar(&a32));
-    bg.kuyruk.write_buffer(b_t, 0, baytlar(&b32));
+    let a_bayt = (a32.len() * 4) as u64;
+    let b_bayt = (b32.len() * 4) as u64;
+    let yukleme = tampon_al(
+        &bg.cihaz,
+        tyuk,
+        a_bayt + b_bayt,
+        wgpu::BufferUsages::MAP_WRITE | wgpu::BufferUsages::COPY_SRC,
+        "yukleme",
+        bg.en_buyuk_tampon,
+    );
+    {
+        // Boştaki tampon hemen eşlenir; bellek kalıcı olduğu için her çağrıda
+        // yeni sayfa ayrılmaz.
+        let (gonder, al) = std::sync::mpsc::channel();
+        yukleme.map_async(wgpu::MapMode::Write, ..a_bayt + b_bayt, move |r| {
+            let _ = gonder.send(r);
+        });
+        bg.cihaz
+            .poll(wgpu::PollType::wait_indefinitely())
+            .map_err(hata)?;
+        al.recv().map_err(hata)?.map_err(hata)?;
+        let mut gorunum = yukleme
+            .get_mapped_range_mut(..a_bayt + b_bayt)
+            .map_err(hata)?;
+        gorunum
+            .slice(..a_bayt as usize)
+            .copy_from_slice(baytlar(&a32));
+        gorunum
+            .slice(a_bayt as usize..)
+            .copy_from_slice(baytlar(&b32));
+    }
+    yukleme.unmap();
     bg.kuyruk.write_buffer(u_t, 0, boyut_bayt);
     // Tamponlar gerekenden büyük olabilir: bağlamalar tam boyutla sınırlanır.
     fn bagla(t: &wgpu::Buffer, bayt: u64) -> wgpu::BindingResource<'_> {
@@ -334,6 +374,8 @@ pub(super) fn carp(a: &ArrayView2<Float>, b: &ArrayView2<Float>) -> Result<Array
     let mut kodlayici = bg
         .cihaz
         .create_command_encoder(&wgpu::CommandEncoderDescriptor { label: None });
+    kodlayici.copy_buffer_to_buffer(yukleme, 0, a_t, 0, a_bayt);
+    kodlayici.copy_buffer_to_buffer(yukleme, a_bayt, b_t, 0, b_bayt);
     {
         let mut gecis = kodlayici.begin_compute_pass(&wgpu::ComputePassDescriptor {
             label: None,

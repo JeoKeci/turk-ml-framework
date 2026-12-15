@@ -74,7 +74,8 @@ Bilinen sınırlar (bu sürüm):
 - Ağırlıklar GPU'da kalıcı tutulmaz: her büyük çarpımda veri GPU'ya kopyalanıp
   geri alınır. Bu yüzden `m·k·n < 2²¹` olan çarpımlar CPU'da (paralel) yapılır
   (`hesap::GPU_ESIGI`, `hesap::gpu_esigini_ayarla` ile değişir). Küçük modellerde
-  GPU hızlandırmaz.
+  GPU hızlandırmaz. GPU tamponları (yükleme tamponu dahil) çağrılar arasında yeniden
+  kullanılır; böylece her çarpımda yeni GPU belleği ayrılmaz.
 - GPU tampon sınırını aşan tek bir çarpım (wgpu) CPU'da yapılır.
 - RNN adımları, aktivasyonlar, kayıplar ve optimizer CPU'dadır.
 

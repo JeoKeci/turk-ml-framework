@@ -2371,21 +2371,27 @@ pub fn cikarim_olcum_metni(ornek: usize, tekrar: usize) -> Result<String> {
 pub fn egitim_olcum_metni(ornek: usize, tekrar: usize) -> Result<String> {
     use rand::{Rng, SeedableRng};
     use std::time::Instant;
+    // Başlangıç ağırlıkları da tohumlu: ayrı çalıştırmaların kayıpları karşılaştırılabilir
+    crate::rastgele::tohum_ayarla(Some(7));
     let mut model = Sequential::new();
     for (i, o, a) in [
         (784, 512, Activation::Relu),
         (512, 512, Activation::Relu),
         (512, 10, Activation::Softmax),
     ] {
-        model.add(Dense::new(
-            i,
-            o,
-            a,
-            Box::new(GlorotUniform::new()),
-            Box::new(Zeros::new()),
-            true,
-        )?);
+        model.add(
+            Dense::new(
+                i,
+                o,
+                a,
+                Box::new(GlorotUniform::new()),
+                Box::new(Zeros::new()),
+                true,
+            )
+            .inspect_err(|_| crate::rastgele::tohum_ayarla(None))?,
+        );
     }
+    crate::rastgele::tohum_ayarla(None);
     model.compile_with_loss(
         Box::new(Adam::new(0.001, 0.9, 0.999, 1e-8)),
         Box::new(crate::loss::CategoricalCrossEntropy),

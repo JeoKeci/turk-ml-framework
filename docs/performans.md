@@ -183,7 +183,26 @@ bu yüzden binde birkaç ayrışabilir, kayıp eğrisi etkilenmez.
 
 Ölçüm: `turk cihaz egitim [örnek]` (varsayılan 8192) 784→512→512→10 bir MLP'nin
 (~670 K parametre, Adam, kategorik çapraz entropi, batch 128) bir epoch'unu CPU,
-paralel CPU, katman katman GPU ve bütünüyle GPU'da ölçer.
+paralel CPU, katman katman GPU ve bütünüyle GPU'da ölçer. Başlangıç ağırlıkları,
+veri, karıştırma ve Dropout tohumludur: kayıp sütunu çalıştırmadan çalıştırmaya
+aynıdır.
+
+RX 6600 (Windows, Vulkan, `--features "gpu f32"`, 8192 örnek, 8 iş parçacıklı
+CPU), iki ayrı çalıştırma:
+
+| Yol                  | Ortanca epoch (1. / 2.) | Örnek/sn (2.) | Kayıp farkı (2.) |
+|----------------------|-------------------------|---------------|------------------|
+| cpu                  | 1401.5 / 1364.9 ms      | 6002          | 0                |
+| paralel              | 937.4 / 858.7 ms        | 9540          | 0                |
+| gpu (katman katman)  | 1143.9 / 1038.2 ms      | 7890          | 6.4e-8           |
+| gpu (bütünüyle GPU)  | 92.6 / 82.0 ms          | 99855         | 1.1e-4           |
+
+Bütünüyle GPU yolu paralel CPU'dan 10.1× / 10.5×, katman katman GPU yolundan
+12.4× / 12.7× hızlıdır. Katman katman yol her batch'te veriyi taşıyıp CPU'yu
+beklediği için paralel CPU'yu geçemez; 0.6.3'ün kazancı bu beklemelerin
+kalkmasıdır. Kayıp farkı f32 hesabından gelir ve 1e-3 ölçütünün içindedir.
+Bütünüyle GPU yolunun ilk epoch'u ilk çalıştırmada 1030 ms, ikincisinde 97 ms
+sürdü: fark gölgelendirici derlemesidir ve sürücü bunu önbelleğe alır.
 
 ### GPU (CUDA, NVIDIA)
 

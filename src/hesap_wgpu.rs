@@ -91,7 +91,9 @@ fn yazilim_kabul() -> bool {
 }
 
 async fn kur() -> std::result::Result<Baglam, String> {
-    let ornek = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
+    // WGPU_BACKEND (ör. "dx12", "vulkan") arka ucu seçmeye izin verir.
+    let ornek =
+        wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle().with_env());
     let adaptor = ornek
         .request_adapter(&wgpu::RequestAdapterOptions {
             power_preference: wgpu::PowerPreference::HighPerformance,

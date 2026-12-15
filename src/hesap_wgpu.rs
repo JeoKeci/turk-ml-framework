@@ -343,7 +343,7 @@ pub(super) fn carp(a: &ArrayView2<Float>, b: &ArrayView2<Float>) -> Result<Array
         gecis.set_bind_group(0, &grup, &[]);
         gecis.dispatch_workgroups(nu.div_ceil(64), mu.div_ceil(64), 1);
     }
-    kodlayici.copy_buffer_to_buffer(&c_t, 0, &okuma, 0, c_bayt);
+    kodlayici.copy_buffer_to_buffer(c_t, 0, okuma, 0, c_bayt);
     bg.kuyruk.submit(Some(kodlayici.finish()));
 
     bg.cihaz

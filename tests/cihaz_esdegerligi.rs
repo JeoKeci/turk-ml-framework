@@ -75,7 +75,12 @@ fn cnn() -> Sequential {
     m.add(Conv2D::new(12, 12, 2, 8, 3, Activation::Relu).unwrap());
     m.add(Flatten::new(10 * 10 * 8));
     m.add(yogun(800, 4, Activation::Sigmoid));
-    m.compile(Adam::new(0.01, 0.9, 0.999, 1e-8));
+    // CNN GPU'da bütünüyle f32 eğitilir (Adam adımı dahil). ε = 1e-8 ile
+    // gradyanı sıfıra çok yakın ağırlıkların adımı m/√v'nin işaretine bağlı
+    // kalır ve f32 / f64 farkı ±lr'lik adımlara dönüşür: en büyük ağırlık
+    // farkı 1.05e-3 ölçüldü. ε = 1e-3 ile aynı karşılaştırma 8.7e-7 verdi
+    // (bkz. tests/gpu_egitim.rs, AdamW).
+    m.compile(Adam::new(0.01, 0.9, 0.999, 1e-3));
     m
 }
 

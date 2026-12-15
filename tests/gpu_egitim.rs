@@ -379,3 +379,85 @@ fn desteklenmeyen_katmanda_katman_katman_egitir() {
         assert!((a - b).abs() <= 1e-4 * b.abs());
     }
 }
+
+/// Küçük bir CNN: Conv2D → MaxPool2D (kenarda havuza girmeyen satır/sütun
+/// kalır) → Conv2D → Flatten → Dropout → Dense.
+fn cnn(opt: OptKurucu, son: Activation, kayip: fn() -> Box<dyn Loss>) -> Kurucu {
+    Box::new(move || {
+        let mut m = Sequential::new();
+        // 12×12×2 → 10×10×6 → (havuz 3) 3×3×6 → 2×2×5 → 20
+        m.add(Conv2D::new(12, 12, 2, 6, 3, Activation::Relu).unwrap());
+        m.add(MaxPool2D::new(10, 10, 6, 3).unwrap());
+        m.add(Conv2D::new(3, 3, 6, 5, 2, Activation::Tanh).unwrap());
+        m.add(Flatten::new(20));
+        m.add(Dropout::new(0.2));
+        m.add(yogun(20, 4, son));
+        m.compile_with_loss(opt(), kayip());
+        m
+    })
+}
+
+#[test]
+fn cnn_cpu_ile_ayni() {
+    let _k = kilit();
+    // 70 örnek, batch 32: ilk evrişimde 32·100 = 3200 satır, ağırlık
+    // gradyanı birden çok parçada toplanır; son batch küçük
+    let (x, _) = veri(70, 12 * 12 * 2, 1, 9);
+    let y = tek_sicak(70, 4, 10);
+    let adam: OptKurucu = || Box::new(Adam::new(0.01, 0.9, 0.999, 1e-8));
+    karsilastir(
+        "cnn adam + softmax",
+        cnn(adam, Activation::Softmax, || {
+            Box::new(CategoricalCrossEntropy)
+        }),
+        &x,
+        &y,
+        3,
+        32,
+    );
+    karsilastir(
+        "cnn sgd momentum + mse",
+        cnn(
+            || Box::new(SGD::new(0.05, Some(0.9), false)),
+            Activation::Sigmoid,
+            mse,
+        ),
+        &x,
+        &y,
+        3,
+        32,
+    );
+}
+
+#[test]
+fn conv1d_ve_dondurulmus_evrisim() {
+    let _k = kilit();
+    // Conv1D adımlı (stride 2): 20 uzunluk, 3 kanal, çekirdek 4 → 9 konum
+    let (x, y) = veri(48, 20 * 3, 3, 11);
+    let kur: Kurucu = Box::new(|| {
+        let mut m = Sequential::new();
+        m.add(Conv1D::new(3, 4, 4, 2, 20, Activation::Gelu).unwrap());
+        m.add(Conv1D::new(4, 2, 3, 1, 9, Activation::Relu).unwrap());
+        m.add(yogun(14, 3, Activation::Sigmoid));
+        m.compile(Adam::new(0.01, 0.9, 0.999, 1e-8));
+        m
+    });
+    karsilastir("conv1d", kur, &x, &y, 3, 16);
+
+    // İlk evrişim dondurulmuş: değişmemeli, sonrakiler CPU ile aynı öğrenmeli
+    let kur: Kurucu = Box::new(|| {
+        let mut m = Sequential::new();
+        m.add(Conv1D::new(3, 4, 4, 2, 20, Activation::Gelu).unwrap());
+        m.add(Conv1D::new(4, 2, 3, 1, 9, Activation::Relu).unwrap());
+        m.add(yogun(14, 3, Activation::Sigmoid));
+        m.compile(Adam::new(0.01, 0.9, 0.999, 1e-8));
+        m.layers[0].set_trainable(false);
+        m
+    });
+    tohum_ayarla(Some(11));
+    let ilk = agirliklar(&kur())[0].clone();
+    tohum_ayarla(None);
+    let (m, _) = egit(&kur, Cihaz::Gpu, &x, &y, 2, 16);
+    assert_eq!(agirliklar(&m)[0], ilk, "dondurulmuş evrişim değişti");
+    karsilastir("dondurulmuş conv1d", kur, &x, &y, 3, 16);
+}

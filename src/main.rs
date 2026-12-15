@@ -147,7 +147,7 @@ fn run() -> Result<()> {
             {
                 return Err(TurkError::SyntaxError(format!(
                     "Bilinmeyen 'turk cihaz' alt komutu: '{alt}'. Geçerli olanlar: \
-                     olc [boyut], cikarim [örnek], egitim [örnek]"
+                     olc [boyut], cikarim [örnek], egitim [cnn] [örnek]"
                 )));
             }
             println!("{BANNER}");
@@ -172,13 +172,18 @@ fn run() -> Result<()> {
                 print!("{}", turk::model::cikarim_olcum_metni(ornek, 5)?);
             }
             if args.get(2).map(String::as_str) == Some("egitim") {
-                let ornek = match args.get(3) {
+                // turk cihaz egitim [cnn] [örnek]
+                let cnn = args.get(3).map(String::as_str) == Some("cnn");
+                let ornek = match args.get(if cnn { 4 } else { 3 }) {
                     Some(b) => b.parse::<usize>().ok().filter(|&n| n > 0).ok_or_else(|| {
-                        TurkError::SyntaxError(format!("Geçersiz örnek sayısı: '{b}' (ör. 8192)"))
+                        TurkError::SyntaxError(format!(
+                            "Geçersiz örnek sayısı: '{b}' (ör. 8192; CNN için 'cnn 2048')"
+                        ))
                     })?,
+                    None if cnn => 2048,
                     None => 8192,
                 };
-                print!("{}", turk::model::egitim_olcum_metni(ornek, 3)?);
+                print!("{}", turk::model::egitim_olcum_metni(ornek, 3, cnn)?);
             }
             Ok(())
         }

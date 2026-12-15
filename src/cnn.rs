@@ -308,6 +308,19 @@ impl Layer for Conv2D {
     fn layer_type(&self) -> &'static str {
         "Conv2D"
     }
+
+    #[cfg(feature = "gpu")]
+    fn gpu_egitim_tarifi(&self) -> Option<crate::hesap::gpu::egitim::KatmanTarifi> {
+        Some(crate::hesap::gpu::egitim::KatmanTarifi::Evrisim {
+            w: self.weights.clone(),
+            b: self.biases.clone(),
+            akt: self.activation,
+            egitilebilir: self.trainable,
+            kaynak: self.kaynak_tablosu(),
+            girdi: self.girdi_boyutu_flat(),
+            p: self.out_h * self.out_w,
+        })
+    }
     fn input_size(&self) -> usize {
         self.girdi_boyutu_flat()
     }
@@ -498,6 +511,18 @@ impl Layer for MaxPool2D {
     fn layer_type(&self) -> &'static str {
         "MaxPool2D"
     }
+
+    #[cfg(feature = "gpu")]
+    fn gpu_egitim_tarifi(&self) -> Option<crate::hesap::gpu::egitim::KatmanTarifi> {
+        Some(crate::hesap::gpu::egitim::KatmanTarifi::Havuz {
+            in_h: self.in_h,
+            in_w: self.in_w,
+            kanal: self.channels,
+            boy: self.pool_size,
+            out_h: self.out_h,
+            out_w: self.out_w,
+        })
+    }
     fn input_size(&self) -> usize {
         self.girdi_flat()
     }
@@ -601,6 +626,11 @@ impl Layer for Flatten {
     }
     fn layer_type(&self) -> &'static str {
         "Flatten"
+    }
+
+    #[cfg(feature = "gpu")]
+    fn gpu_egitim_tarifi(&self) -> Option<crate::hesap::gpu::egitim::KatmanTarifi> {
+        Some(crate::hesap::gpu::egitim::KatmanTarifi::Ozdes)
     }
     fn input_size(&self) -> usize {
         self.size
@@ -801,6 +831,19 @@ impl Layer for Conv1D {
     }
     fn layer_type(&self) -> &'static str {
         "Conv1D"
+    }
+
+    #[cfg(feature = "gpu")]
+    fn gpu_egitim_tarifi(&self) -> Option<crate::hesap::gpu::egitim::KatmanTarifi> {
+        Some(crate::hesap::gpu::egitim::KatmanTarifi::Evrisim {
+            w: self.weights.clone(),
+            b: self.biases.clone(),
+            akt: self.activation,
+            egitilebilir: self.trainable,
+            kaynak: self.kaynak_tablosu(),
+            girdi: self.girdi_flat(),
+            p: self.out_len,
+        })
     }
     fn input_size(&self) -> usize {
         self.girdi_flat()

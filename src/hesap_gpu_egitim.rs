@@ -8,7 +8,8 @@
 //! kez okunur. Epoch sonunda ağırlıklar ve optimizer durumu CPU'ya indirilir;
 //! böylece checkpoint, erken durdurma, kayıt ve doğrulama değişmeden çalışır.
 //!
-//! Desteklenen: Dense (bütün aktivasyonlar) ve Dropout katmanları; MSE, ikili
+//! Desteklenen: Dense, Conv1D, Conv2D (bütün aktivasyonlar), MaxPool2D,
+//! Flatten ve Dropout katmanları; MSE, ikili
 //! ve kategorik çapraz entropi; SGD (momentum, Nesterov, azalma), Adam,
 //! AdamW; global norm gradyan kırpması. Dropout maskeleri CPU'nun rastgele
 //! üretecinden aynı sırayla üretilip yüklenir: GPU ve CPU eğitimi aynı
@@ -40,6 +41,52 @@ pub enum KatmanTarifi {
     Dropout {
         oran: Float,
     },
+    /// im2col evrişimi (Conv1D / Conv2D): `kaynak[q·k + j]` çıkış konumu
+    /// `q`'nun `j`. yama elemanının girdi satırındaki indeksi; `w` (k, oc).
+    Evrisim {
+        w: Array2<Float>,
+        b: Array2<Float>,
+        akt: Activation,
+        egitilebilir: bool,
+        kaynak: Vec<usize>,
+        /// Girdi genişliği (örnek başına)
+        girdi: usize,
+        /// Çıkış konumu sayısı
+        p: usize,
+    },
+    /// Örtüşmeyen 2B en büyük havuzlama (HWC düzeni).
+    Havuz {
+        in_h: usize,
+        in_w: usize,
+        kanal: usize,
+        boy: usize,
+        out_h: usize,
+        out_w: usize,
+    },
+    /// Veriyi olduğu gibi geçirir (Flatten).
+    Ozdes,
+}
+
+impl KatmanTarifi {
+    /// Eğitilebilir ağırlıklı katmanın (W, b) ağırlıkları.
+    fn agirlik(&self) -> Option<(&Array2<Float>, &Array2<Float>, Activation, bool)> {
+        match self {
+            Self::Yogun {
+                w,
+                b,
+                akt,
+                egitilebilir,
+            }
+            | Self::Evrisim {
+                w,
+                b,
+                akt,
+                egitilebilir,
+                ..
+            } => Some((w, b, *akt, *egitilebilir)),
+            _ => None,
+        }
+    }
 }
 
 /// GPU'da desteklenen kayıplar ([`crate::loss::Loss::name`] ile seçilir).
@@ -171,6 +218,11 @@ struct EgitimHatlari {
     son_topla: wgpu::ComputePipeline,
     softmax_geri: wgpu::ComputePipeline,
     optimizer: wgpu::ComputePipeline,
+    im2col: wgpu::ComputePipeline,
+    col2im: wgpu::ComputePipeline,
+    havuz_ileri: wgpu::ComputePipeline,
+    havuz_geri: wgpu::ComputePipeline,
+    sutun_parca: wgpu::ComputePipeline,
     carp: wgpu::ComputePipeline,
 }
 
@@ -220,6 +272,11 @@ fn egitim_hatlari(bg: &Baglam) -> &'static EgitimHatlari {
             son_topla: h("son_topla"),
             softmax_geri: h("softmax_geri"),
             optimizer: h("optimizer_adimi"),
+            im2col: h("im2col"),
+            col2im: h("col2im"),
+            havuz_ileri: h("havuz_ileri"),
+            havuz_geri: h("havuz_geri"),
+            sutun_parca: h("sutun_parca"),
             carp: hat(bg, &cm, &carp_duzen, "carp"),
             eleman_duzen,
             carp_duzen,
@@ -266,8 +323,28 @@ fn u32ler(d: &[u32]) -> [u8; AYAR_BAYT] {
 
 /// Genel çarpım ayarı: C (m×n) = A'(m×k)·B'(k×n), adımlar satır/sütun.
 fn carp_ayari(m: u32, n: u32, k: u32, a: (u32, u32), b: (u32, u32)) -> [u8; AYAR_BAYT] {
-    u32ler(&[m, n, k, 0, a.0, a.1, b.0, b.1])
+    carp_ayari_parcali(m, n, k, 0, a, b)
 }
+
+/// [`carp_ayari`], toplama ekseni `k_parca`'lık parçalara bölünmüş (split-K).
+fn carp_ayari_parcali(
+    m: u32,
+    n: u32,
+    k: u32,
+    k_parca: u32,
+    a: (u32, u32),
+    b: (u32, u32),
+) -> [u8; AYAR_BAYT] {
+    u32ler(&[m, n, k, k_parca, a.0, a.1, b.0, b.1])
+}
+
+/// Split-K parça boyu: en az 1024, en çok 256 parça, 16'nın katı.
+fn k_parca_boyu(k_en_cok: usize) -> usize {
+    k_en_cok.div_ceil(256).max(1024).next_multiple_of(16)
+}
+
+/// Sütun toplamı ilk aşamasında parça başına satır.
+const SUTUN_PARCA: u32 = 256;
 
 /// `hesap_katman.wgsl` `Ayar` yapısı, z_yaz = 1.
 fn yogun_ayari(m: u32, n: u32, k: u32, akt: u32, alfa: f32) -> [u8; AYAR_BAYT] {
@@ -353,6 +430,19 @@ impl Tamponlar {
             bg.kuyruk.write_buffer(&self.liste[i], 0, f32_bayt(veri));
         }
     }
+
+    /// u32 dizisini yeni bir tampona yükler.
+    fn u32_yeni(&mut self, bg: &Baglam, ad: &str, veri: &[u32]) -> Result<usize> {
+        let i = self.yeni(bg, ad, veri.len())?;
+        if !veri.is_empty() {
+            // SAFETY: u32 dizisi hizalı ve doldurma içermez.
+            let bayt = unsafe {
+                std::slice::from_raw_parts(veri.as_ptr().cast::<u8>(), std::mem::size_of_val(veri))
+            };
+            bg.kuyruk.write_buffer(&self.liste[i], 0, bayt);
+        }
+        Ok(i)
+    }
 }
 
 fn f32_bayt(v: &[f32]) -> &[u8] {
@@ -433,17 +523,49 @@ pub(crate) fn epoch(
 
     // Katman sınırlarındaki genişlikler
     let mut gen = vec![g.x.ncols()];
+    let uyusmaz = || TurkError::shape_mismatch("GPU eğitimi: katman boyutları uyuşmuyor");
     for k in g.katmanlar {
+        let onceki = *gen.last().expect("boş değil");
         let sonraki = match k {
             KatmanTarifi::Yogun { w, .. } => {
-                if w.nrows() != *gen.last().expect("boş değil") {
-                    return Err(TurkError::shape_mismatch(
-                        "GPU eğitimi: katman boyutları uyuşmuyor",
-                    ));
+                if w.nrows() != onceki {
+                    return Err(uyusmaz());
                 }
                 w.ncols()
             }
-            KatmanTarifi::Dropout { .. } => *gen.last().expect("boş değil"),
+            KatmanTarifi::Evrisim {
+                w,
+                kaynak,
+                girdi,
+                p,
+                ..
+            } => {
+                if *girdi != onceki
+                    || kaynak.len() != p * w.nrows()
+                    || kaynak.iter().any(|&q| q >= onceki)
+                {
+                    return Err(uyusmaz());
+                }
+                p * w.ncols()
+            }
+            KatmanTarifi::Havuz {
+                in_h,
+                in_w,
+                kanal,
+                boy,
+                out_h,
+                out_w,
+            } => {
+                if in_h * in_w * kanal != onceki
+                    || *boy == 0
+                    || out_h * boy > *in_h
+                    || out_w * boy > *in_w
+                {
+                    return Err(uyusmaz());
+                }
+                out_h * out_w * kanal
+            }
+            KatmanTarifi::Dropout { .. } | KatmanTarifi::Ozdes => onceki,
         };
         gen.push(sonraki);
     }
@@ -475,6 +597,22 @@ pub(crate) fn epoch(
     let kayip_kismi = t.yeni(bg, "kayip_kismi", kayip_kismi_sayi)?;
     let olcum = t.yeni(bg, "olcum", 2 * n_batch)?;
 
+    /// Evrişim katmanının ek tamponları. Evrişim, satırları örnek · konum
+    /// olan bir yoğun katman gibi hesaplanır: yama matrisi (m·p, k) · W (k, oc).
+    struct EvrT {
+        /// Çıkış konumu sayısı
+        p: u32,
+        /// [kaynak (p·k) | ters başlangıçlar (gi+1) | ters liste (p·k)], u32
+        tablo: usize,
+        yama: usize,
+        /// Yama gradyanı (ilk katmanda yok)
+        dyama: Option<usize>,
+        /// Split-K: parça boyu ve parça sonuçları (dW)
+        k_parca: u32,
+        dw_kismi: usize,
+        /// Bias gradyanı parça toplamları
+        db_kismi: usize,
+    }
     struct YogunT {
         w: usize,
         b: usize,
@@ -485,29 +623,105 @@ pub(crate) fn epoch(
         d: Durum,
         akt: Activation,
         egitilebilir: bool,
+        evr: Option<EvrT>,
+    }
+    struct HavuzT {
+        bitler: [f32; 4],
     }
     let mut yogun: Vec<Option<YogunT>> = Vec::with_capacity(katman_sayisi);
+    let mut havuz: Vec<Option<HavuzT>> = Vec::with_capacity(katman_sayisi);
     let mut maske_t: Vec<Option<(usize, Float)>> = Vec::with_capacity(katman_sayisi);
     let (bir, iki) = opt.durumlar();
     for (i, k) in g.katmanlar.iter().enumerate() {
-        match k {
-            KatmanTarifi::Yogun {
-                w,
-                b,
-                akt,
-                egitilebilir,
-            } => {
+        if let KatmanTarifi::Havuz {
+            in_w,
+            kanal,
+            boy,
+            out_w,
+            ..
+        } = k
+        {
+            let b = |x: usize| u(x).map(f32::from_bits);
+            havuz.push(Some(HavuzT {
+                bitler: [b(*in_w)?, b(*kanal)?, b(*out_w)?, b(*boy)?],
+            }));
+        } else {
+            havuz.push(None);
+        }
+        match k.agirlik() {
+            Some((w, b, akt, egitilebilir)) => {
+                let akt = &akt;
+                let egitilebilir = &egitilebilir;
                 let (wi, wo) = w.dim();
+                // Evrişimde satır sayısı örnek · konum
+                let p_k = match k {
+                    KatmanTarifi::Evrisim { p, .. } => *p,
+                    _ => 1,
+                };
                 let w_t = t.yeni(bg, "W", wi * wo)?;
                 let b_t = t.yeni(bg, "b", wo)?;
                 t.yukle(bg, w_t, &f32e(&w.view()));
                 t.yukle(bg, b_t, &f32e(&b.view()));
-                let z = t.yeni(bg, "Z", bmax * wo)?;
-                let dz = t.yeni(bg, "dZ", bmax * wo)?;
+                let z = t.yeni(bg, "Z", bmax * p_k * wo)?;
+                let dz = t.yeni(bg, "dZ", bmax * p_k * wo)?;
                 let (dw, db) = if *egitilebilir {
                     (t.yeni(bg, "dW", wi * wo)?, t.yeni(bg, "db", wo)?)
                 } else {
                     (usize::MAX, usize::MAX)
+                };
+                let evr = match k {
+                    KatmanTarifi::Evrisim {
+                        kaynak, girdi, p, ..
+                    } => {
+                        // Ters tablo (col2im): her girdi elemanına düşen yama
+                        // elemanları, artan sırada
+                        let mut say = vec![0u32; girdi + 1];
+                        for &q in kaynak {
+                            say[q + 1] += 1;
+                        }
+                        for j in 0..*girdi {
+                            say[j + 1] += say[j];
+                        }
+                        let mut dolu = say.clone();
+                        let mut liste = vec![0u32; kaynak.len()];
+                        for (qi, &q) in kaynak.iter().enumerate() {
+                            liste[dolu[q] as usize] = u(qi)?;
+                            dolu[q] += 1;
+                        }
+                        let mut tablo: Vec<u32> =
+                            kaynak.iter().map(|&q| u(q)).collect::<Result<_>>()?;
+                        tablo.extend(say);
+                        tablo.extend(liste);
+                        let satir_en_cok = bmax * p;
+                        let k_parca = k_parca_boyu(satir_en_cok);
+                        let parca = satir_en_cok.div_ceil(k_parca);
+                        Some(EvrT {
+                            p: u(*p)?,
+                            tablo: t.u32_yeni(bg, "tablo", &tablo)?,
+                            yama: t.yeni(bg, "yama", satir_en_cok * wi)?,
+                            dyama: if i > 0 {
+                                Some(t.yeni(bg, "dyama", satir_en_cok * wi)?)
+                            } else {
+                                None
+                            },
+                            k_parca: u(k_parca)?,
+                            dw_kismi: if *egitilebilir {
+                                t.yeni(bg, "dW_kismi", parca * wi * wo)?
+                            } else {
+                                usize::MAX
+                            },
+                            db_kismi: if *egitilebilir {
+                                t.yeni(
+                                    bg,
+                                    "db_kismi",
+                                    satir_en_cok.div_ceil(SUTUN_PARCA as usize) * wo,
+                                )?
+                            } else {
+                                usize::MAX
+                            },
+                        })
+                    }
+                    _ => None,
                 };
                 let onceki = g.opt.katmanlar.iter().find(|d| d.katman == i);
                 let mut d = Durum {
@@ -546,15 +760,17 @@ pub(crate) fn epoch(
                     d,
                     akt: *akt,
                     egitilebilir: *egitilebilir,
+                    evr,
                 }));
                 maske_t.push(None);
             }
-            KatmanTarifi::Dropout { oran } => {
+            None => {
                 yogun.push(None);
-                maske_t.push(if *oran > 0.0 {
-                    Some((t.yeni(bg, "maske", bmax * gen[i])?, *oran))
-                } else {
-                    None
+                maske_t.push(match k {
+                    KatmanTarifi::Dropout { oran } if *oran > 0.0 => {
+                        Some((t.yeni(bg, "maske", bmax * gen[i])?, *oran))
+                    }
+                    _ => None,
                 });
             }
         }
@@ -596,7 +812,7 @@ pub(crate) fn epoch(
     // Ayar tamponu adım sayısı belli olunca ayrılır; bağlama grupları ona
     // başvurduğu için önce adımlar sayılır, sonra kurulur. Bunun yerine
     // yeterince büyük bir üst sınır ayrılır.
-    let ust_adim = 8 + katman_sayisi * 12 + norm_parcalari.len() + 2;
+    let ust_adim = 8 + katman_sayisi * 14 + norm_parcalari.len() + 2;
     let ayar_t = bg.cihaz.create_buffer(&wgpu::BufferDescriptor {
         label: Some("turk_egitim_ayar"),
         size: ayar_adimi * ust_adim as u64,
@@ -707,18 +923,59 @@ pub(crate) fn epoch(
         ));
     }
 
+    // Ağırlıklı katmanın çarpım boyutları: (girdi sütunu, çıkış sütunu,
+    // örnek başına satır). Yoğunda (gi, go, 1), evrişimde (k, oc, p).
+    let carpim = |i: usize| -> Result<(u32, u32, u32)> {
+        let (w, ..) = g.katmanlar[i].agirlik().expect("ağırlıklı katman");
+        let p = yogun[i]
+            .as_ref()
+            .and_then(|y| y.evr.as_ref())
+            .map_or(1, |e| e.p);
+        Ok((u(w.nrows())?, u(w.ncols())?, p))
+    };
+
     // 2) İleri geçiş
     for i in 0..katman_sayisi {
         let (gi, go) = (u(gen[i])?, u(gen[i + 1])?);
         if let Some(y) = &yogun[i] {
             let (kod, alfa, softmax) = super::aktivasyon_kodu(y.akt);
+            let (ki, ko, pk) = carpim(i)?;
+            let girdi = match &y.evr {
+                Some(e) => {
+                    // Yamaları topla: (m·p, k)
+                    let pk_k = pk * ki;
+                    adimlar.push(eleman(
+                        &h.im2col,
+                        Baglamalar {
+                            a: Some(a[i]),
+                            c: Some(e.yama),
+                            sira: Some(e.tablo),
+                            ..Baglamalar::bos()
+                        },
+                        Box::new(move |bi| {
+                            (
+                                P {
+                                    n: bi.m * pk_k,
+                                    m: pk_k,
+                                    ofs: gi,
+                                    ..P::default()
+                                }
+                                .bayt(),
+                                grup256(bi.m * pk_k),
+                            )
+                        }),
+                    ));
+                    e.yama
+                }
+                None => a[i],
+            };
             let grup = bg.cihaz.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some("turk_yogun_egitim"),
                 layout: &kh.yogun_duzen,
                 entries: &[
                     wgpu::BindGroupEntry {
                         binding: 0,
-                        resource: tl[a[i]].as_entire_binding(),
+                        resource: tl[girdi].as_entire_binding(),
                     },
                     wgpu::BindGroupEntry {
                         binding: 1,
@@ -750,9 +1007,10 @@ pub(crate) fn epoch(
                 hat: &kh.yogun,
                 grup,
                 ayar: Box::new(move |bi| {
+                    let satir = bi.m * pk;
                     (
-                        yogun_ayari(bi.m, go, gi, kod, alfa),
-                        [go.div_ceil(64).max(1), bi.m.div_ceil(64).max(1), 1],
+                        yogun_ayari(satir, ko, ki, kod, alfa),
+                        [ko.div_ceil(64).max(1), satir.div_ceil(64).max(1), 1],
                     )
                 }),
             });
@@ -786,6 +1044,31 @@ pub(crate) fn epoch(
                     }),
                 });
             }
+        } else if let Some(hv) = &havuz[i] {
+            let bitler = hv.bitler;
+            adimlar.push(eleman(
+                &h.havuz_ileri,
+                Baglamalar {
+                    a: Some(a[i]),
+                    c: Some(a[i + 1]),
+                    ..Baglamalar::bos()
+                },
+                Box::new(move |bi| {
+                    (
+                        P {
+                            n: bi.m * go,
+                            m: go,
+                            ofs: gi,
+                            f: [
+                                bitler[0], bitler[1], bitler[2], bitler[3], 0.0, 0.0, 0.0, 0.0,
+                            ],
+                            ..P::default()
+                        }
+                        .bayt(),
+                        grup256(bi.m * go),
+                    )
+                }),
+            ));
         } else if let Some((m_t, _)) = maske_t[i] {
             adimlar.push(eleman(
                 &h.eleman_carp,
@@ -925,7 +1208,87 @@ pub(crate) fn epoch(
                     }),
                 ));
             }
-            if y.egitilebilir {
+            let (ki, ko, pk) = carpim(i)?;
+            if let (Some(e), true) = (&y.evr, y.egitilebilir) {
+                // dW = Yamaᵀ · dZ  (k × oc), toplama ekseni m·p: split-K
+                let kp = e.k_parca;
+                adimlar.push(carp(
+                    e.yama,
+                    y.dz,
+                    e.dw_kismi,
+                    Box::new(move |bi| {
+                        let satir = bi.m * pk;
+                        (
+                            carp_ayari_parcali(ki, ko, satir, kp, (1, ki), (ko, 1)),
+                            [
+                                ko.div_ceil(64).max(1),
+                                ki.div_ceil(64).max(1),
+                                satir.div_ceil(kp).max(1),
+                            ],
+                        )
+                    }),
+                ));
+                adimlar.push(eleman(
+                    &h.sutun_topla,
+                    Baglamalar {
+                        a: Some(e.dw_kismi),
+                        c: Some(y.dw),
+                        ..Baglamalar::bos()
+                    },
+                    Box::new(move |bi| {
+                        (
+                            P {
+                                n: ki * ko,
+                                m: (bi.m * pk).div_ceil(kp),
+                                ..P::default()
+                            }
+                            .bayt(),
+                            grup256(ki * ko),
+                        )
+                    }),
+                ));
+                // db: satır parçalarının sütun toplamları, sonra parçaların toplamı
+                adimlar.push(eleman(
+                    &h.sutun_parca,
+                    Baglamalar {
+                        a: Some(y.dz),
+                        c: Some(e.db_kismi),
+                        ..Baglamalar::bos()
+                    },
+                    Box::new(move |bi| {
+                        let satir = bi.m * pk;
+                        (
+                            P {
+                                n: ko,
+                                m: satir,
+                                ofs: SUTUN_PARCA,
+                                ..P::default()
+                            }
+                            .bayt(),
+                            grup256(satir.div_ceil(SUTUN_PARCA) * ko),
+                        )
+                    }),
+                ));
+                adimlar.push(eleman(
+                    &h.sutun_topla,
+                    Baglamalar {
+                        a: Some(e.db_kismi),
+                        c: Some(y.db),
+                        ..Baglamalar::bos()
+                    },
+                    Box::new(move |bi| {
+                        (
+                            P {
+                                n: ko,
+                                m: (bi.m * pk).div_ceil(SUTUN_PARCA),
+                                ..P::default()
+                            }
+                            .bayt(),
+                            grup256(ko),
+                        )
+                    }),
+                ));
+            } else if y.egitilebilir {
                 // dW = Aᵀ · dZ  (gi × go), k = m
                 adimlar.push(carp(
                     a[i],
@@ -958,7 +1321,44 @@ pub(crate) fn epoch(
                     }),
                 ));
             }
-            if i > 0 {
+            if let (Some(e), Some(dyama)) = (&y.evr, y.evr.as_ref().and_then(|e| e.dyama)) {
+                // dYama = dZ · Wᵀ  (m·p × k), sonra col2im
+                adimlar.push(carp(
+                    y.dz,
+                    y.w,
+                    dyama,
+                    Box::new(move |bi| {
+                        let satir = bi.m * pk;
+                        (
+                            carp_ayari(satir, ki, ko, (ko, 1), (1, ko)),
+                            [ki.div_ceil(64).max(1), satir.div_ceil(64).max(1), 1],
+                        )
+                    }),
+                ));
+                let pk_k = pk * ki;
+                adimlar.push(eleman(
+                    &h.col2im,
+                    Baglamalar {
+                        a: Some(dyama),
+                        c: Some(gr[i]),
+                        sira: Some(e.tablo),
+                        ..Baglamalar::bos()
+                    },
+                    Box::new(move |bi| {
+                        (
+                            P {
+                                n: bi.m * gi,
+                                m: gi,
+                                kod: pk_k,
+                                ofs: pk_k,
+                                ..P::default()
+                            }
+                            .bayt(),
+                            grup256(bi.m * gi),
+                        )
+                    }),
+                ));
+            } else if i > 0 {
                 // dX = dZ · Wᵀ  (m × gi), k = go
                 adimlar.push(carp(
                     y.dz,
@@ -973,7 +1373,33 @@ pub(crate) fn epoch(
                 ));
             }
         } else if i > 0 {
-            if let Some((m_t, _)) = maske_t[i] {
+            if let Some(hv) = &havuz[i] {
+                let bitler = hv.bitler;
+                adimlar.push(eleman(
+                    &h.havuz_geri,
+                    Baglamalar {
+                        a: Some(a[i]),
+                        b: Some(gr[i + 1]),
+                        c: Some(gr[i]),
+                        ..Baglamalar::bos()
+                    },
+                    Box::new(move |bi| {
+                        (
+                            P {
+                                n: bi.m * gi,
+                                m: gi,
+                                ofs: go,
+                                f: [
+                                    bitler[0], bitler[1], bitler[2], bitler[3], 0.0, 0.0, 0.0, 0.0,
+                                ],
+                                ..P::default()
+                            }
+                            .bayt(),
+                            grup256(bi.m * gi),
+                        )
+                    }),
+                ));
+            } else if let Some((m_t, _)) = maske_t[i] {
                 adimlar.push(eleman(
                     &h.eleman_carp,
                     Baglamalar {
@@ -1209,8 +1635,8 @@ pub(crate) fn epoch(
         .cloned()
         .collect();
     for (i, k) in g.katmanlar.iter().enumerate() {
-        match (k, &yogun[i]) {
-            (KatmanTarifi::Yogun { w, .. }, Some(y)) if y.egitilebilir => {
+        match (k.agirlik(), &yogun[i]) {
+            (Some((w, ..)), Some(y)) if y.egitilebilir => {
                 let (wi, wo) = w.dim();
                 let w_y = dizi(parca.next().expect("W"), wi, wo)?;
                 let b_y = dizi(parca.next().expect("b"), 1, wo)?;

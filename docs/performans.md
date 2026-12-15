@@ -149,7 +149,8 @@ saat hızına duyarlı olduğundan ölçüm en az 1 s sürdürülür.
 
 #### GPU'da eğitim
 
-`cihaz=gpu` modelde `fit`, modelin bütün katmanları Dense ya da Dropout ise, kayıp
+`cihaz=gpu` modelde `fit`, modelin bütün katmanları Dense, Conv1D, Conv2D,
+MaxPool2D, Flatten ya da Dropout ise, kayıp
 MSE, ikili ya da kategorik çapraz entropiyse ve optimizer SGD (momentum, Nesterov,
 azalma dahil), Adam ya da AdamW ise bir epoch'u bütünüyle GPU'da çalıştırır:
 
@@ -163,6 +164,13 @@ azalma dahil), Adam ya da AdamW ise bir epoch'u bütünüyle GPU'da çalıştır
   doğrulama, checkpoint, erken durdurma, öğrenme oranı planı ve kayıt eskisi gibi
   çalışır; eğitime sonradan devam eden bir `fit` optimizer durumunu kaldığı
   yerden alır.
+- Evrişim, CPU yolu gibi im2col ile yapılır: yamalar GPU'da toplanır,
+  evrişim (örnek · konum, yama) × (yama, çıkış kanalı) bir çarpım olur. Yama
+  gradyanları girdiye ters bir indeks tablosuyla, yarışsız ve CPU ile aynı
+  sırada toplanır. Ağırlık gradyanının toplama ekseni (örnek · konum) uzun
+  olduğu için parçalara bölünür (split-K) ve parçalar ayrıca toplanır.
+- MaxPool2D en büyüğü CPU ile aynı kuralla seçer (penceredeki ilk en büyük);
+  geri yayılımda indeks saklanmaz, pencere yeniden taranır.
 - Karıştırma ve Dropout maskeleri CPU yoluyla aynı üreteçten, aynı sırayla
   alınır: aynı tohumla GPU ve CPU eğitimi aynı batch'leri ve maskeleri görür.
 - Iraksama (kayıp ya da gradyan normu sonsuz) CPU yoluyla aynı hatayı verir; o
@@ -172,8 +180,9 @@ azalma dahil), Adam ya da AdamW ise bir epoch'u bütünüyle GPU'da çalıştır
 - `turk::hesap::gpu::gpu_egitim_ayarla(false)` bu yolu kapatır (ölçüm için).
 
 Doğruluk (`tests/gpu_egitim.rs`, lavapipe, f64 ve f32): 6 optimizer ayarı, 3
-kayıp, bütün aktivasyonlar, gradyan kırpma, dondurulmuş katman ve iki ayrı
-`fit` ile devam; kayıp eğrisi CPU ile göreli 1e-4, ağırlıklar 1e-3 içinde. 50
+kayıp, bütün aktivasyonlar, gradyan kırpma, dondurulmuş katman, iki ayrı
+`fit` ile devam, Conv2D + MaxPool2D (kenarı havuza girmeyen) + Flatten +
+Dropout'lu bir CNN ve adımlı Conv1D (dondurulmuş evrişim dahil); kayıp eğrisi CPU ile göreli 1e-4, ağırlıklar 1e-3 içinde. 50
 epoch'luk eğitimde kayıp eğrisi f64 derlemede göreli 2e-6 içinde kaldı.
 
 Adam'da ε çok küçükken (1e-8) gradyanı sıfıra çok yakın ağırlıkların adımı
@@ -183,7 +192,9 @@ bu yüzden binde birkaç ayrışabilir, kayıp eğrisi etkilenmez.
 
 Ölçüm: `turk cihaz egitim [örnek]` (varsayılan 8192) 784→512→512→10 bir MLP'nin
 (~670 K parametre, Adam, kategorik çapraz entropi, batch 128) bir epoch'unu CPU,
-paralel CPU, katman katman GPU ve bütünüyle GPU'da ölçer. Başlangıç ağırlıkları,
+paralel CPU, katman katman GPU ve bütünüyle GPU'da ölçer. `turk cihaz egitim cnn
+[örnek]` (varsayılan 2048) aynı ölçümü 28×28×1 girdili bir CNN'de yapar: Conv2D
+16 (3×3) → MaxPool 2 → Conv2D 32 (3×3) → MaxPool 2 → Flatten → Dense 10. Başlangıç ağırlıkları,
 veri, karıştırma ve Dropout tohumludur: kayıp sütunu çalıştırmadan çalıştırmaya
 aynıdır.
 

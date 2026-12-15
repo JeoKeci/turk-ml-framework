@@ -21,7 +21,7 @@ cargo bench --bench tensor_benchmarks
 |----------|----------|-------|
 | `cpu` | Tek iş parçacığı; matris çarpımı `matrixmultiply` ile (çalışma anında AVX/FMA seçen SIMD çekirdekleri) | Referans |
 | `paralel` | Matris çarpımının satır blokları Rayon ile bütün çekirdeklere dağıtılır | `cpu` ile **bit bit aynı** (`tests/cihaz_esdegerligi.rs`) |
-| `gpu` | Yalnızca `--features cuda` derlemesinde ve gerçek NVIDIA GPU'da: büyük matris çarpımları cuBLAS ile | Kayan nokta yuvarlaması kadar farklı |
+| `gpu` | Yalnızca GPU'lu derlemede ve gerçek GPU'da: büyük matris çarpımları GPU'da. `--features gpu` (wgpu: Vulkan / DX12 / Metal; AMD, NVIDIA, Intel, Apple) ya da `--features cuda` (NVIDIA cuBLAS) | wgpu f32 hesaplar: CPU'dan ~1e-6 göreli fark |
 
 Neler bu cihazlardan yararlanır: Dense, Conv1D, Conv2D (im2col ile tek matris
 çarpımı) ve öz-dikkat izdüşümleri. RNN/LSTM/GRU adımları, aktivasyonlar,
@@ -33,30 +33,50 @@ Kendi makinenizde ölçmek ve doğrulamak için:
 turk cihaz olc 1024      # her cihazda matris çarpımı süresi ve CPU'dan fark
 ```
 
-### GPU (CUDA)
+### GPU (wgpu: AMD, NVIDIA, Intel, Apple)
+
+```bash
+cargo install --path crates/turk-cli --features gpu    # ya da --features "gpu f32"
+turk cihaz                                            # gpu satırı ✓ ve kartın adı
+turk cihaz olc 2048                                   # GPU / CPU hız ve doğruluk
+cargo test --features gpu --test cihaz_esdegerligi -- --include-ignored
+cargo bench --features gpu --bench hesap_benchmarks
+```
+
+Test komutu üç şeyi doğrular: matris çarpımı CPU ile aynı (göreli 1e-4 içinde),
+MLP / CNN / öz-dikkat eğitimi GPU'dan geçerek CPU ile aynı kayıp eğrisini veriyor
+(göreli 1e-4) ve 2048³ çarpımda GPU CPU'dan hızlı.
+
+WGSL'de f64 olmadığından GPU f32 hesaplar. Varsayılan `f64` derlemede veri f32'ye
+çevrilir ve bunu bir kez uyarıyla söyler; tam f32 için `--features "gpu f32"`.
+
+Yazılımsal sürücüler (Mesa llvmpipe/lavapipe gibi CPU'da çalışan Vulkan) gerçek
+GPU sayılmaz ve reddedilir. Yalnızca test için `TURK_YAZILIM_GPU=1` ile kabul
+edilir; cihaz adı o zaman "Yazılımsal GPU (test)" olur. CI, wgpu yolunu
+(WGSL çekirdeği dahil) her PR'da bu yazılımsal sürücüyle çalıştırır.
+
+### GPU (CUDA, NVIDIA)
 
 ```bash
 cargo install --path crates/turk-cli --features cuda   # CUDA kurulmadan derlenir
-turk cihaz                                             # gpu satırı ✓ olmalı
-cargo test --features cuda --test cihaz_esdegerligi -- --ignored   # GPU testleri
+cargo test --features cuda --test cihaz_esdegerligi -- --include-ignored
 ```
 
-Çalışma anında NVIDIA sürücüsü ve CUDA 12 cuBLAS kütüphanesi (`libcublas`)
-gerekir. GPU yoksa `cihaz=gpu` sebebini yazan bir hata verir; sessizce CPU'ya
-düşmez. Kaydedilmiş bir `gpu` modeli GPU'suz makinede uyarıyla `paralel`
-cihazda açılır.
+Çalışma anında NVIDIA sürücüsü ve CUDA 12 cuBLAS kütüphanesi gerekir. İki özellik
+birlikte derlenirse önce CUDA denenir. CUDA yolu henüz gerçek bir GPU'da
+çalıştırılmadı.
+
+GPU yoksa `cihaz=gpu` sebebini yazan bir hata verir; sessizce CPU'ya düşmez.
+Kaydedilmiş bir `gpu` modeli GPU'suz makinede uyarıyla `paralel` cihazda açılır.
 
 Bilinen sınırlar (bu sürüm):
 
 - Ağırlıklar GPU'da kalıcı tutulmaz: her büyük çarpımda veri GPU'ya kopyalanıp
   geri alınır. Bu yüzden `m·k·n < 2²¹` olan çarpımlar CPU'da (paralel) yapılır
-  (`hesap::GPU_ESIGI`). Küçük modellerde GPU hızlandırmaz.
-- Varsayılan hassasiyet `f64`'tür; tüketici GPU'larında f64 hızı f32'nin
-  1/32–1/64'üdür. GPU için `--features "cuda f32"` önerilir.
-- **GPU yolu bu sürümde gerçek bir GPU'da çalıştırılmadı**: geliştirme ve CI
-  makinelerinde NVIDIA GPU yok. CI, CUDA'lı derlemenin derlendiğini ve
-  GPU'suz davranışı test eder; GPU üzerindeki eşdeğerlik ve hız testleri
-  (`#[ignore]`) GPU'lu bir makinede çalıştırılmalıdır.
+  (`hesap::GPU_ESIGI`, `hesap::gpu_esigini_ayarla` ile değişir). Küçük modellerde
+  GPU hızlandırmaz.
+- GPU tampon sınırını aşan tek bir çarpım (wgpu) CPU'da yapılır.
+- RNN adımları, aktivasyonlar, kayıplar ve optimizer CPU'dadır.
 
 ## Ölçümler (Aşama 2)
 

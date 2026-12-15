@@ -3,9 +3,12 @@
 //!
 //! - `paralel` matris çarpımı CPU ile **bit bit aynı** sonuç verir; eğitim de
 //!   bit bit aynı olmalı.
-//! - `gpu` testleri gerçek bir NVIDIA GPU ister ve varsayılan olarak
-//!   çalışmaz: `cargo test --features cuda --test cihaz_esdegerligi -- --ignored`.
-//!   GPU'da toplama sırası farklı olduğu için sonuç toleransla karşılaştırılır.
+//! - `gpu` modülü yalnızca GPU'lu derlemede (`--features gpu` ya da `cuda`)
+//!   derlenir ve bir GPU ister. GPU f32 hesapladığı ve toplama sırası farklı
+//!   olduğu için sonuçlar toleransla karşılaştırılır. Hız testi `#[ignore]`:
+//!   `cargo test --features gpu --test cihaz_esdegerligi -- --include-ignored`
+//! - CI gerçek GPU yerine yazılımsal Vulkan (Mesa lavapipe) kullanır:
+//!   `TURK_YAZILIM_GPU=1` ile doğruluk testleri her PR'da koşar.
 
 use ndarray::Array2;
 use rand::{Rng, SeedableRng};
@@ -41,6 +44,9 @@ fn egit(
     x: &Array2<Float>,
     y: &Array2<Float>,
 ) -> (Vec<Float>, Vec<Array2<Float>>) {
+    // Tohum süreç geneli: aynı anda koşan testler birbirinin tohumunu bozmasın
+    static KILIT: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _kilit = KILIT.lock().unwrap_or_else(|e| e.into_inner());
     tohum_ayarla(Some(7));
     let mut m = kur();
     m.set_cihaz(cihaz);
@@ -125,83 +131,92 @@ fn gpu_yoksa_model_gpu_ile_calismaz() {
     assert!(m.predict(&x.view()).is_err());
 }
 
-#[cfg(feature = "cuda")]
+#[cfg(any(feature = "cuda", feature = "gpu"))]
 mod gpu {
     use super::*;
-
-    const GPU_GEREKIR: &str = "gerçek NVIDIA GPU gerekir";
 
     fn gpu_var() {
         assert!(
             Cihaz::gpu_secilebilir(),
-            "GPU bulunamadı: {:?}",
+            "GPU bulunamadı: {:?} (yazılımsal Vulkan ile denemek için TURK_YAZILIM_GPU=1)",
             turk::hesap::gpu_durumu()
         );
+        eprintln!("GPU: {:?}", turk::hesap::gpu_durumu());
     }
+
+    /// GPU f32 hesaplar: matris çarpımında göreli hata ~√k · 6e-8.
+    const CARPIM_TOL: Float = 1e-4;
 
     fn yakin(a: &Array2<Float>, b: &Array2<Float>, tol: Float, ad: &str) {
         assert_eq!(a.dim(), b.dim(), "{ad}");
         let olcek = b.iter().fold(1.0 as Float, |m, v| m.max(v.abs()));
-        for (x, y) in a.iter().zip(b.iter()) {
-            assert!((x - y).abs() <= tol * olcek, "{ad}: {x} != {y}");
-        }
-    }
-
-    fn tol() -> Float {
-        if std::mem::size_of::<Float>() == 4 {
-            1e-4
-        } else {
-            1e-10
-        }
+        let fark = a
+            .iter()
+            .zip(b.iter())
+            .fold(0.0 as Float, |m, (x, y)| m.max((x - y).abs()));
+        assert!(
+            fark <= tol * olcek,
+            "{ad}: en büyük fark {fark}, ölçek {olcek}"
+        );
     }
 
     #[test]
-    #[ignore = "gerçek NVIDIA GPU gerekir"]
     fn gpu_matris_carpimi_cpu_ile_ayni() {
         gpu_var();
-        let _ = GPU_GEREKIR;
         let sekiller = [
             (1, 1, 1),
             (3, 5, 7),
+            (63, 65, 64),
             (128, 784, 256),
             (257, 63, 129),
-            (1024, 1024, 1024),
+            (512, 512, 512),
             (0, 4, 3),
         ];
         for (m, k, n) in sekiller {
             let (a, _) = veri(m, k, 1, 1);
             let (b, _) = veri(k, n, 1, 2);
             let g = turk::hesap::gpu_carp(&a.view(), &b.view()).unwrap();
-            yakin(&g, &a.dot(&b), tol(), &format!("{m}x{k}x{n}"));
+            yakin(&g, &a.dot(&b), CARPIM_TOL, &format!("{m}x{k}x{n}"));
             // Devrik görünümler (geri yayılımdaki gibi)
             let (at, _) = veri(k, m, 1, 3);
             let g = turk::hesap::gpu_carp(&at.t(), &b.view()).unwrap();
-            yakin(&g, &at.t().dot(&b), tol(), &format!("devrik {m}x{k}x{n}"));
+            yakin(
+                &g,
+                &at.t().dot(&b),
+                CARPIM_TOL,
+                &format!("devrik {m}x{k}x{n}"),
+            );
         }
     }
 
     #[test]
-    #[ignore = "gerçek NVIDIA GPU gerekir"]
     fn gpu_egitim_cpu_ile_ayni_sonuc() {
         gpu_var();
+        // Küçük çarpımlar da GPU'da yapılsın: eğitim gerçekten GPU'dan geçer
+        turk::hesap::gpu_esigini_ayarla(0);
         for (ad, kur, d) in MODELLER {
             let (x, y) = veri(256, d, 4, 1);
             let (k_cpu, w_cpu) = egit(kur, Cihaz::Cpu, &x, &y);
             let (k_gpu, w_gpu) = egit(kur, Cihaz::Gpu, &x, &y);
+            eprintln!("{ad}: cpu {k_cpu:?}\n{ad}: gpu {k_gpu:?}");
             for (a, b) in k_gpu.iter().zip(&k_cpu) {
                 assert!(
-                    (a - b).abs() <= 1e3 * tol() * (1.0 + b.abs()),
+                    (a - b).abs() <= 1e-4 * b.abs(),
                     "{ad}: {k_gpu:?} vs {k_cpu:?}"
                 );
             }
             for (a, b) in w_gpu.iter().zip(&w_cpu) {
-                yakin(a, b, 1e3 * tol(), ad);
+                yakin(a, b, 1e-3, ad);
             }
+            assert!(
+                k_gpu.last() < k_gpu.first(),
+                "{ad}: GPU'da öğrenmedi {k_gpu:?}"
+            );
         }
     }
 
     #[test]
-    #[ignore = "gerçek NVIDIA GPU gerekir"]
+    #[ignore = "gerçek GPU gerekir (yazılımsal sürücüde anlamsız)"]
     fn gpu_buyuk_carpimda_cpudan_hizli() {
         gpu_var();
         let satirlar = turk::hesap::cihaz_olcumu(2048, 5).unwrap();

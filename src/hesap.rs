@@ -198,6 +198,20 @@ fn gpu_sigar(a: &ArrayView2<Float>, b: &ArrayView2<Float>) -> bool {
     true
 }
 
+/// Son wgpu çarpımının süre dökümü (saniye): `[hazırlık (f32 çevirme +
+/// GPU'ya yükleme), hesap (çekirdek), geri okuma]`. CUDA ya da wgpu'suz
+/// derlemede `None`.
+pub fn son_gpu_dokumu() -> Option<[f64; 3]> {
+    #[cfg(feature = "gpu")]
+    {
+        wgpu_arka::son_dokum()
+    }
+    #[cfg(not(feature = "gpu"))]
+    {
+        None
+    }
+}
+
 /// `a · b` çarpımını eşik gözetmeden GPU'da yapar. GPU yoksa hata döner.
 pub fn gpu_carp(a: &ArrayView2<Float>, b: &ArrayView2<Float>) -> Result<Array2<Float>> {
     boyut_denetle(a, b)?;
@@ -309,7 +323,17 @@ pub fn olcum_metni(boyut: usize, satirlar: &[OlcumSatiri]) -> String {
         ));
     }
     match gpu_durumu() {
-        GpuDurumu::Var(ad) => out.push_str(&format!("  GPU: {ad}\n")),
+        GpuDurumu::Var(ad) => {
+            out.push_str(&format!("  GPU: {ad}\n"));
+            if let Some([hazirlik, hesap, okuma]) = son_gpu_dokumu() {
+                out.push_str(&format!(
+                    "  Son GPU çarpımı: hazırlık {:.2} ms, hesap {:.2} ms, geri okuma {:.2} ms\n",
+                    hazirlik * 1e3,
+                    hesap * 1e3,
+                    okuma * 1e3
+                ));
+            }
+        }
         GpuDurumu::Yok(sebep) => out.push_str(&format!("  GPU ölçülmedi: {sebep}\n")),
         GpuDurumu::Derlenmedi => {
             out.push_str("  GPU ölçülmedi: bu derleme GPU'suz (--features gpu ya da cuda)\n")

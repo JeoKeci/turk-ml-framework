@@ -17,6 +17,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   öz-dikkat eğitimi CPU ile göreli 1e-4 içinde aynı. Gerçek GPU hız testi:
   `cargo test --features gpu --test cihaz_esdegerligi -- --include-ignored`
 - `turk::hesap::gpu_esigini_ayarla` — küçük çarpımları CPU'da tutan eşiği değiştirir
+- `turk cihaz olc` son GPU çarpımının süre dökümünü yazar (hazırlık / hesap / geri okuma)
+- **Gerçek GPU'da doğrulandı:** AMD Radeon RX 6600 (Vulkan, Windows) üzerinde çarpım ve
+  eğitim eşdeğerlik testleri geçti. İlk çekirdek 2048³ çarpımda 85 GFLOPS verdi (paralel
+  CPU 102); çekirdek vec4 yazmaç toplayıcılarla yeniden yazıldı
 
 - **Gerçek GPU arka ucu (deneysel)** — `--features cuda` ile `cihaz=gpu`, büyük matris
   çarpımlarını NVIDIA GPU'da cuBLAS ile yapar. Kütüphaneler çalışma anında yüklenir,

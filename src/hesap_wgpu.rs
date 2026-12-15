@@ -30,6 +30,14 @@ pub(super) struct Baglam {
 
 static BAGLAM: OnceLock<std::result::Result<Baglam, String>> = OnceLock::new();
 
+/// Son GPU çarpımının süre dökümü (saniye): hazırlık (f32 çevirme + GPU'ya
+/// yükleme), hesap (çekirdek + sonuç kopyası), geri okuma.
+static SON_DOKUM: std::sync::Mutex<Option<[f64; 3]>> = std::sync::Mutex::new(None);
+
+pub(super) fn son_dokum() -> Option<[f64; 3]> {
+    *SON_DOKUM.lock().unwrap_or_else(|e| e.into_inner())
+}
+
 pub(super) fn baglam() -> std::result::Result<&'static Baglam, &'static String> {
     BAGLAM
         .get_or_init(|| {
@@ -193,6 +201,7 @@ pub(super) fn carp(a: &ArrayView2<Float>, b: &ArrayView2<Float>) -> Result<Array
     let boyut = |x: usize| u32::try_from(x).map_err(|_| hata("matris GPU için çok büyük"));
     let (mu, nu, ku) = (boyut(m)?, boyut(n)?, boyut(k)?);
 
+    let t0 = std::time::Instant::now();
     let a32 = f32e(a);
     let b32 = f32e(b);
     let c_bayt = (m * n * 4) as u64;
@@ -251,6 +260,7 @@ pub(super) fn carp(a: &ArrayView2<Float>, b: &ArrayView2<Float>) -> Result<Array
         ],
     });
 
+    let t1 = std::time::Instant::now();
     let mut kodlayici = bg
         .cihaz
         .create_command_encoder(&wgpu::CommandEncoderDescriptor { label: None });
@@ -266,6 +276,10 @@ pub(super) fn carp(a: &ArrayView2<Float>, b: &ArrayView2<Float>) -> Result<Array
     kodlayici.copy_buffer_to_buffer(&c_t, 0, &okuma, 0, c_bayt);
     bg.kuyruk.submit(Some(kodlayici.finish()));
 
+    bg.cihaz
+        .poll(wgpu::PollType::wait_indefinitely())
+        .map_err(hata)?;
+    let t2 = std::time::Instant::now();
     let (gonder, al) = std::sync::mpsc::channel();
     okuma.map_async(wgpu::MapMode::Read, .., move |r| {
         let _ = gonder.send(r);
@@ -283,5 +297,11 @@ pub(super) fn carp(a: &ArrayView2<Float>, b: &ArrayView2<Float>) -> Result<Array
             .collect()
     };
     okuma.unmap();
+    let t3 = std::time::Instant::now();
+    *SON_DOKUM.lock().unwrap_or_else(|e| e.into_inner()) = Some([
+        (t1 - t0).as_secs_f64(),
+        (t2 - t1).as_secs_f64(),
+        (t3 - t2).as_secs_f64(),
+    ]);
     Array2::from_shape_vec((m, n), c).map_err(hata)
 }

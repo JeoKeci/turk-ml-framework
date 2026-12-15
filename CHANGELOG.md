@@ -21,7 +21,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Gerçek GPU'da doğrulandı:** AMD Radeon RX 6600 (Vulkan, Windows) üzerinde çarpım ve
   eğitim eşdeğerlik testleri geçti. İlk çekirdek 2048³ çarpımda 85 GFLOPS verdi (paralel
   CPU 102); çekirdek vec4 yazmaç toplayıcılarla yeniden yazıldı (hesap 36 ms). Hazırlık
-  110 ms'ydi: GPU tamponları artık çağrılar arasında yeniden kullanılır
+  110 ms'ydi: GPU tamponları artık çağrılar arasında yeniden kullanılır (RX 6600'de 63 ms).
+  Kalan hazırlık süresinin nedeni `queue.write_buffer`'ın her çağrıda 32 MB'lık yeni bir ara
+  tampon ayırmasıydı. Veri artık kalıcı, eşlenebilir bir yükleme tamponundan GPU'ya kopyalanır;
+  f32 derlemesinde bitişik matrisler f32'ye çevrilmeden doğrudan okunur
 - turk-cli'ye `f32` özelliği: `cargo run -p turk-cli --features "gpu f32"`
 
 - **Gerçek GPU arka ucu (deneysel)** — `--features cuda` ile `cihaz=gpu`, büyük matris

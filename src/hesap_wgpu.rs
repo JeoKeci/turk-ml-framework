@@ -67,11 +67,12 @@ fn tampon_al<'a>(
 
 static BAGLAM: OnceLock<std::result::Result<Baglam, String>> = OnceLock::new();
 
-/// Son GPU çarpımının süre dökümü (saniye): hazırlık (f32 çevirme + GPU'ya
-/// yükleme), hesap (çekirdek + sonuç kopyası), geri okuma.
-static SON_DOKUM: std::sync::Mutex<Option<[f64; 3]>> = std::sync::Mutex::new(None);
+/// Son GPU çarpımının süre dökümü (saniye): eşleme (yükleme tamponunu
+/// CPU'ya açma), yazma (f32 çevirme + yükleme tamponuna kopya), hesap
+/// (GPU'ya kopya + çekirdek + sonuç kopyası), geri okuma.
+static SON_DOKUM: std::sync::Mutex<Option<[f64; 4]>> = std::sync::Mutex::new(None);
 
-pub(super) fn son_dokum() -> Option<[f64; 3]> {
+pub(super) fn son_dokum() -> Option<[f64; 4]> {
     *SON_DOKUM.lock().unwrap_or_else(|e| e.into_inner())
 }
 
@@ -202,20 +203,31 @@ pub(super) fn sigar(a: &ArrayView2<Float>, b: &ArrayView2<Float>) -> bool {
     en_buyuk <= bg.en_buyuk_tampon
 }
 
-/// Matrisi GPU'nun okuyacağı f32 dizisine çevirir. f32 derlemesinde bellekte
-/// bitişik bir matris kopyalanmadan doğrudan kullanılır.
-fn f32e<'a>(v: &'a ArrayView2<Float>) -> std::borrow::Cow<'a, [f32]> {
-    #[cfg(feature = "f32")]
-    if let Some(dilim) = v.to_slice() {
-        return std::borrow::Cow::Borrowed(dilim);
-    }
-    #[allow(clippy::unnecessary_cast)] // f32 derlemesinde dönüşüm etkisiz
-    std::borrow::Cow::Owned(v.iter().map(|&x| x as f32).collect())
-}
+/// Paralel yazmada bir iş parçacığına düşen en az eleman sayısı.
+const PARCA: usize = 1 << 16;
 
-fn baytlar(v: &[f32]) -> &[u8] {
-    // SAFETY: f32 dizisi hizalı ve doldurma içermez; bayt görünümü aynı belleği okur.
-    unsafe { std::slice::from_raw_parts(v.as_ptr().cast::<u8>(), std::mem::size_of_val(v)) }
+/// `kaynak`ı f32'ye çevirip eşlenmiş GPU belleğine yazar. Parçalar iş
+/// parçacıklarına dağıtılır: hem f64→f32 çevirme hem de (çoğu zaman yazma
+/// birleştirmeli) GPU belleğine kopya paralel yapılır.
+fn f32_yaz(kaynak: &[Float], mut hedef: wgpu::WriteOnly<'_, [[u8; 4]]>) {
+    use rayon::prelude::*;
+    let mut parcalar = Vec::with_capacity(kaynak.len().div_ceil(PARCA));
+    for k in kaynak.chunks(PARCA) {
+        let (bu, kalan) = std::mem::take(&mut hedef).split_at(k.len());
+        parcalar.push((k, bu));
+        hedef = kalan;
+    }
+    // Her parça önce önbellekteki geçici diziye çevrilir, sonra tek bir
+    // memcpy ile GPU belleğine yazılır: yazma birleştirmeli bellekte geniş,
+    // sıralı yazmalar en hızlısıdır.
+    parcalar
+        .into_par_iter()
+        .for_each_init(Vec::new, |gecici: &mut Vec<[u8; 4]>, (k, mut h)| {
+            gecici.clear();
+            #[allow(clippy::unnecessary_cast)] // f32 derlemesinde dönüşüm etkisiz
+            gecici.extend(k.iter().map(|&x| (x as f32).to_le_bytes()));
+            h.copy_from_slice(gecici);
+        });
 }
 
 // f32 derlemesinde Float::from(f32) etkisizdir
@@ -246,8 +258,12 @@ pub(super) fn carp(a: &ArrayView2<Float>, b: &ArrayView2<Float>) -> Result<Array
     let (mu, nu, ku) = (boyut(m)?, boyut(n)?, boyut(k)?);
 
     let t0 = std::time::Instant::now();
-    let a32 = f32e(a);
-    let b32 = f32e(b);
+    // Bitişik olmayan (ör. devrik) görünümler önce bitişik hale getirilir;
+    // bitişik matrisler kopyalanmaz.
+    let a_s = a.as_standard_layout();
+    let b_s = b.as_standard_layout();
+    let a_dilim = a_s.as_slice().ok_or_else(|| hata("A bitişik değil"))?;
+    let b_dilim = b_s.as_slice().ok_or_else(|| hata("B bitişik değil"))?;
     let c_bayt = (m * n * 4) as u64;
     let boyutlar = [mu, nu, ku, 0u32];
     // SAFETY: u32 dizisi hizalı ve doldurma içermez.
@@ -269,7 +285,7 @@ pub(super) fn carp(a: &ArrayView2<Float>, b: &ArrayView2<Float>) -> Result<Array
     let a_t = tampon_al(
         &bg.cihaz,
         ta,
-        (a32.len() * 4) as u64,
+        (a_dilim.len() * 4) as u64,
         depo,
         "A",
         bg.en_buyuk_tampon,
@@ -277,7 +293,7 @@ pub(super) fn carp(a: &ArrayView2<Float>, b: &ArrayView2<Float>) -> Result<Array
     let b_t = tampon_al(
         &bg.cihaz,
         tb,
-        (b32.len() * 4) as u64,
+        (b_dilim.len() * 4) as u64,
         depo,
         "B",
         bg.en_buyuk_tampon,
@@ -306,8 +322,8 @@ pub(super) fn carp(a: &ArrayView2<Float>, b: &ArrayView2<Float>) -> Result<Array
         "boyut",
         bg.en_buyuk_tampon,
     );
-    let a_bayt = (a32.len() * 4) as u64;
-    let b_bayt = (b32.len() * 4) as u64;
+    let a_bayt = (a_dilim.len() * 4) as u64;
+    let b_bayt = (b_dilim.len() * 4) as u64;
     let yukleme = tampon_al(
         &bg.cihaz,
         tyuk,
@@ -316,7 +332,7 @@ pub(super) fn carp(a: &ArrayView2<Float>, b: &ArrayView2<Float>) -> Result<Array
         "yukleme",
         bg.en_buyuk_tampon,
     );
-    {
+    let (t_esleme, t_yazma) = {
         // Boştaki tampon hemen eşlenir; bellek kalıcı olduğu için her çağrıda
         // yeni sayfa ayrılmaz.
         let (gonder, al) = std::sync::mpsc::channel();
@@ -330,13 +346,13 @@ pub(super) fn carp(a: &ArrayView2<Float>, b: &ArrayView2<Float>) -> Result<Array
         let mut gorunum = yukleme
             .get_mapped_range_mut(..a_bayt + b_bayt)
             .map_err(hata)?;
-        gorunum
-            .slice(..a_bayt as usize)
-            .copy_from_slice(baytlar(&a32));
-        gorunum
-            .slice(a_bayt as usize..)
-            .copy_from_slice(baytlar(&b32));
-    }
+        let t_esleme = std::time::Instant::now();
+        let (hedef, _) = gorunum.slice(..).into_chunks::<4>();
+        let (a_hedef, b_hedef) = hedef.split_at(a_dilim.len());
+        f32_yaz(a_dilim, a_hedef);
+        f32_yaz(b_dilim, b_hedef);
+        (t_esleme, std::time::Instant::now())
+    };
     yukleme.unmap();
     bg.kuyruk.write_buffer(u_t, 0, boyut_bayt);
     // Tamponlar gerekenden büyük olabilir: bağlamalar tam boyutla sınırlanır.
@@ -353,11 +369,11 @@ pub(super) fn carp(a: &ArrayView2<Float>, b: &ArrayView2<Float>) -> Result<Array
         entries: &[
             wgpu::BindGroupEntry {
                 binding: 0,
-                resource: bagla(a_t, (a32.len() * 4) as u64),
+                resource: bagla(a_t, (a_dilim.len() * 4) as u64),
             },
             wgpu::BindGroupEntry {
                 binding: 1,
-                resource: bagla(b_t, (b32.len() * 4) as u64),
+                resource: bagla(b_t, (b_dilim.len() * 4) as u64),
             },
             wgpu::BindGroupEntry {
                 binding: 2,
@@ -370,7 +386,6 @@ pub(super) fn carp(a: &ArrayView2<Float>, b: &ArrayView2<Float>) -> Result<Array
         ],
     });
 
-    let t1 = std::time::Instant::now();
     let mut kodlayici = bg
         .cihaz
         .create_command_encoder(&wgpu::CommandEncoderDescriptor { label: None });
@@ -401,18 +416,21 @@ pub(super) fn carp(a: &ArrayView2<Float>, b: &ArrayView2<Float>) -> Result<Array
         .map_err(hata)?;
     al.recv().map_err(hata)?.map_err(hata)?;
     let c: Vec<Float> = {
+        use rayon::prelude::*;
         let gorunum = okuma.get_mapped_range(..c_bayt).map_err(hata)?;
         let (parcalar, _) = gorunum.as_chunks::<4>();
         parcalar
-            .iter()
+            .par_iter()
+            .with_min_len(PARCA)
             .map(|b| Float::from(f32::from_le_bytes(*b)))
             .collect()
     };
     okuma.unmap();
     let t3 = std::time::Instant::now();
     *SON_DOKUM.lock().unwrap_or_else(|e| e.into_inner()) = Some([
-        (t1 - t0).as_secs_f64(),
-        (t2 - t1).as_secs_f64(),
+        (t_esleme - t0).as_secs_f64(),
+        (t_yazma - t_esleme).as_secs_f64(),
+        (t2 - t_yazma).as_secs_f64(),
         (t3 - t2).as_secs_f64(),
     ]);
     Array2::from_shape_vec((m, n), c).map_err(hata)

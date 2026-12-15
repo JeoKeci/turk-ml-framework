@@ -24,7 +24,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   110 ms'ydi: GPU tamponları artık çağrılar arasında yeniden kullanılır (RX 6600'de 63 ms).
   Kalan hazırlık süresinin nedeni `queue.write_buffer`'ın her çağrıda 32 MB'lık yeni bir ara
   tampon ayırmasıydı. Veri artık kalıcı, eşlenebilir bir yükleme tamponundan GPU'ya kopyalanır;
-  f32 derlemesinde bitişik matrisler f32'ye çevrilmeden doğrudan okunur
+  f32 derlemesinde bitişik matrisler f32'ye çevrilmeden doğrudan okunur (RX 6600, f32: 47 ms).
+  f32 çevirme ve yükleme tamponuna yazma artık tüm çekirdeklerde paralel, ara dizi olmadan
+  yapılır; geri okuma da paraleldir. `turk cihaz olc` hazırlığı eşleme ve yazma olarak ayırır
 - turk-cli'ye `f32` özelliği: `cargo run -p turk-cli --features "gpu f32"`
 
 - **Gerçek GPU arka ucu (deneysel)** — `--features cuda` ile `cihaz=gpu`, büyük matris

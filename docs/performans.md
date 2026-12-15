@@ -63,7 +63,8 @@ yazması yavaştır.
 
 Windows'ta DX12 arka ucu WGSL'i varsayılan olarak eski FXC derleyicisiyle derler.
 `--features "gpu dxc"` DXC'yi programa gömer (derlemede önceden derlenmiş DXC
-indirilir; MSVC ve Visual Studio 2022 17.11+ gerekir).
+indirilir; yalnızca x86_64 Windows MSVC, Visual Studio 2022 17.11+ gerekir. ARM64
+Windows ve GNU hedeflerinde DX12 FXC ile çalışmaya devam eder).
 
 RX 6600 (Windows, f32, 2048³) ölçümleri:
 

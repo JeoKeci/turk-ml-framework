@@ -43,9 +43,12 @@ fn w_oku(r: u32, c: u32) -> f32 {
     return 0.0;
 }
 
-// Taşmaya dayanıklı tanh: büyük |v| için bazı sürücülerde exp taşar.
+// Taşmaya dayanıklı tanh, yerleşik tanh yerine: DX12'nin yazılımsal
+// sürücüsü (WARP) büyük girdilerde yerleşik tanh'ta 0.5'e varan hata verdi.
+// e^(-2|v|) hiçbir zaman taşmaz.
 fn guvenli_tanh(v: f32) -> f32 {
-    return tanh(clamp(v, -15.0, 15.0));
+    let e = exp(-2.0 * abs(v));
+    return sign(v) * (1.0 - e) / (1.0 + e);
 }
 
 fn sigmoid(v: f32) -> f32 {

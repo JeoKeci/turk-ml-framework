@@ -276,9 +276,10 @@ pub(super) fn carp(a: &ArrayView2<Float>, b: &ArrayView2<Float>) -> Result<Array
     al.recv().map_err(hata)?.map_err(hata)?;
     let c: Vec<Float> = {
         let gorunum = okuma.get_mapped_range(..).map_err(hata)?;
-        gorunum
-            .chunks_exact(4)
-            .map(|b| Float::from(f32::from_le_bytes([b[0], b[1], b[2], b[3]])))
+        let (parcalar, _) = gorunum.as_chunks::<4>();
+        parcalar
+            .iter()
+            .map(|b| Float::from(f32::from_le_bytes(*b)))
             .collect()
     };
     okuma.unmap();

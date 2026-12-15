@@ -3,8 +3,9 @@
 //! - `cpu`: tek iş parçacığı, SIMD (AVX/FMA) matris çekirdekleri.
 //! - `paralel`: matris çarpımları Rayon ile bütün çekirdeklere dağıtılır;
 //!   sonuç `cpu` ile bit bit aynıdır (`--features parallel`, varsayılan).
-//! - `gpu`: **yalnızca gerçek bir NVIDIA GPU**. TÜRK `--features cuda` ile
-//!   derlenmiş ve makinede NVIDIA sürücüsü + CUDA 12 cuBLAS bulunuyor olmalı.
+//! - `gpu`: **yalnızca gerçek bir GPU**. TÜRK `--features gpu` (wgpu: AMD,
+//!   NVIDIA, Intel, Apple) ya da `--features cuda` (NVIDIA cuBLAS) ile
+//!   derlenmiş ve makinede uygun sürücü bulunuyor olmalı.
 //!   Aksi halde `cihaz=gpu` sessizce CPU'ya düşmez, sebebini söyleyen bir hata
 //!   verir. Hesabın nasıl dağıtıldığı için bkz. [`crate::hesap`].
 
@@ -14,8 +15,9 @@ use serde::{Deserialize, Serialize};
 use std::fmt;
 
 /// TÜRK `cuda` özelliği olmadan derlendiğinde `cihaz=gpu` hatası.
-pub const GPU_DERLENMEDI: &str = "Bu TÜRK derlemesinde GPU desteği yok. NVIDIA GPU için \
-     `--features cuda` ile derleyin; çok çekirdekli CPU için cihaz=paralel kullanın.";
+pub const GPU_DERLENMEDI: &str = "Bu TÜRK derlemesinde GPU desteği yok. `--features gpu` \
+     (AMD / NVIDIA / Intel, Vulkan-DX12-Metal) ya da `--features cuda` (NVIDIA) ile derleyin; \
+     çok çekirdekli CPU için cihaz=paralel kullanın.";
 
 /// Hesaplama cihazı
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -24,7 +26,7 @@ pub enum Cihaz {
     Cpu,
     /// Rayon ile çok çekirdekli CPU.
     Paralel,
-    /// Gerçek NVIDIA GPU (cuBLAS). Yalnızca `cuda` derlemesinde seçilebilir.
+    /// Gerçek GPU (wgpu ya da CUDA). Yalnızca GPU'lu derlemede seçilebilir.
     Gpu,
 }
 
@@ -56,7 +58,7 @@ impl Cihaz {
         match self {
             Cihaz::Cpu => "CPU",
             Cihaz::Paralel => "Paralel CPU",
-            Cihaz::Gpu => "GPU (CUDA)",
+            Cihaz::Gpu => "GPU",
         }
     }
 
@@ -153,7 +155,7 @@ pub fn mevcut_cihazlar() -> Vec<CihazDurumu> {
             GpuDurumu::Var(ad) => CihazDurumu {
                 ad: "gpu",
                 mevcut: true,
-                aciklama: format!("NVIDIA {ad}").replace("NVIDIA NVIDIA", "NVIDIA"),
+                aciklama: ad,
             },
             GpuDurumu::Yok(sebep) => CihazDurumu {
                 ad: "gpu",
@@ -163,7 +165,7 @@ pub fn mevcut_cihazlar() -> Vec<CihazDurumu> {
             GpuDurumu::Derlenmedi => CihazDurumu {
                 ad: "gpu",
                 mevcut: false,
-                aciklama: "Yok: CUDA'sız derleme (--features cuda)".into(),
+                aciklama: "Yok: GPU'suz derleme (--features gpu)".into(),
             },
         },
     ]

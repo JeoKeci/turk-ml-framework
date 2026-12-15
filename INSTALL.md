@@ -302,7 +302,7 @@ C: Temel kullanım için minimum gereksinimler:
 Daha büyük modeller için:
 - 8+ GB RAM
 - 4+ çekirdekli CPU
-- GPU gerekmez: `cihaz=paralel` bütün CPU çekirdeklerini kullanır. NVIDIA GPU için `--features cuda` ile derleyin (CUDA 12 sürücüsü ve cuBLAS gerekir); GPU desteği henüz gerçek bir GPU'da doğrulanmadı, bkz. [docs/performans.md](docs/performans.md).
+- GPU gerekmez: `cihaz=paralel` bütün CPU çekirdeklerini kullanır. GPU için `--features gpu` ile derleyin (Vulkan / DX12 / Metal: AMD, NVIDIA, Intel, Apple) ya da NVIDIA'ya özel `--features cuda`. Ayrıntılar ve doğrulama komutları: [docs/performans.md](docs/performans.md).
 
 **S: TÜRK'ü Python ile nasıl kullanabilirim?**  
 C: TÜRK'ün Python bağlayıcısı şu anda geliştirme aşamasındadır. `/python` dizininde Python bağlayıcıları hakkında daha fazla bilgi bulabilirsiniz.

@@ -24,3 +24,5 @@ tempfile = "3.5.0"
 [features]
 # Gerçek NVIDIA GPU (cuBLAS): cargo install --path crates/turk-cli --features cuda
 cuda = ["turk/cuda"]
+# Taşınabilir GPU (Vulkan / DX12 / Metal): cargo install --path crates/turk-cli --features gpu
+gpu = ["turk/gpu"]

@@ -11,8 +11,10 @@
 //! - **paralel**: aynı çekirdek, satır blokları Rayon ile çekirdeklere dağıtılır.
 //!   Her çıktı elemanı aynı sırayla toplandığı için sonuç `cpu` ile **bit bit
 //!   aynıdır**. Küçük çarpımlar (bkz. [`PARALEL_ESIGI`]) tek iş parçacığında kalır.
-//! - **gpu**: yalnızca `--features cuda` derlemesinde ve gerçek bir NVIDIA GPU
-//!   bulunduğunda. Çarpım cuBLAS ile GPU'da yapılır. Veri her çağrıda GPU'ya
+//! - **gpu**: yalnızca GPU'lu derlemede ve gerçek bir GPU bulunduğunda.
+//!   `--features gpu`: wgpu (Vulkan / DX12 / Metal; AMD, NVIDIA, Intel, Apple),
+//!   GPU'da f32 hesaplanır. `--features cuda`: NVIDIA cuBLAS. İkisi birden
+//!   derlenmişse önce CUDA denenir. Veri her çağrıda GPU'ya
 //!   kopyalanıp geri alınır; bu yüzden [`GPU_ESIGI`] altındaki küçük çarpımlar
 //!   CPU'da (paralel) kalır. GPU sonucu CPU ile kayan nokta yuvarlaması
 //!   kadar farklı olabilir (toplama sırası farklıdır).
@@ -29,9 +31,23 @@ use crate::error::Result;
 /// (iş parçacığı başlatma maliyeti kazancı aşar).
 pub const PARALEL_ESIGI: usize = 1 << 15;
 
-/// `m·k·n` bu değerin altındaysa `gpu` cihazı çarpımı CPU'da (paralel) yapar:
-/// GPU'ya kopyalama maliyeti küçük çarpımlarda hesaptan uzun sürer.
+/// Varsayılan GPU eşiği: `m·k·n` bu değerin altındaysa `gpu` cihazı çarpımı
+/// CPU'da (paralel) yapar, çünkü GPU'ya kopyalama maliyeti küçük çarpımlarda
+/// hesaptan uzun sürer. [`gpu_esigini_ayarla`] ile değiştirilebilir.
 pub const GPU_ESIGI: usize = 1 << 21;
+
+static GPU_ESIK: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(GPU_ESIGI);
+
+/// GPU eşiğini değiştirir (bütün süreç için). `0`: GPU varken her çarpım
+/// GPU'da yapılır (eşdeğerlik testleri bunu kullanır).
+pub fn gpu_esigini_ayarla(esik: usize) {
+    GPU_ESIK.store(esik, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Geçerli GPU eşiği.
+pub fn gpu_esigi() -> usize {
+    GPU_ESIK.load(std::sync::atomic::Ordering::Relaxed)
+}
 
 thread_local! {
     static ETKIN: Cell<Cihaz> = const { Cell::new(Cihaz::Cpu) };
@@ -77,7 +93,7 @@ pub fn carp_cihazda(
         Cihaz::Cpu => Ok(a.dot(b)),
         Cihaz::Paralel => Ok(paralel_carp(a, b)),
         Cihaz::Gpu => {
-            if is_hacmi(a, b) < GPU_ESIGI {
+            if is_hacmi(a, b) < gpu_esigi() || !gpu_sigar(a, b) {
                 Ok(paralel_carp(a, b))
             } else {
                 gpu_carp(a, b)
@@ -149,33 +165,63 @@ pub enum GpuDurumu {
 /// GPU durumunu döndürür. İlk çağrıda NVIDIA sürücüsü ve cuBLAS yüklenmeye
 /// çalışılır; sonuç önbelleğe alınır.
 pub fn gpu_durumu() -> GpuDurumu {
+    #[allow(unused_mut)]
+    let mut sebepler: Vec<String> = Vec::new();
     #[cfg(feature = "cuda")]
-    {
-        match cuda::baglam() {
-            Ok(b) => GpuDurumu::Var(b.ad.clone()),
-            Err(e) => GpuDurumu::Yok(e.clone()),
-        }
+    match cuda::baglam() {
+        Ok(b) => return GpuDurumu::Var(b.ad.clone()),
+        Err(e) => sebepler.push(format!("CUDA: {e}")),
     }
-    #[cfg(not(feature = "cuda"))]
-    {
+    #[cfg(feature = "gpu")]
+    match wgpu_arka::baglam() {
+        Ok(b) => return GpuDurumu::Var(b.ad.clone()),
+        Err(e) => sebepler.push(e.clone()),
+    }
+    if sebepler.is_empty() {
         GpuDurumu::Derlenmedi
+    } else {
+        GpuDurumu::Yok(sebepler.join("; "))
     }
+}
+
+/// GPU, bu boyuttaki çarpımı tek seferde alabilir mi? (wgpu tampon sınırı)
+fn gpu_sigar(a: &ArrayView2<Float>, b: &ArrayView2<Float>) -> bool {
+    #[cfg(feature = "cuda")]
+    if cuda::baglam().is_ok() {
+        return true;
+    }
+    #[cfg(feature = "gpu")]
+    if wgpu_arka::baglam().is_ok() {
+        return wgpu_arka::sigar(a, b);
+    }
+    let _ = (a, b);
+    true
 }
 
 /// `a · b` çarpımını eşik gözetmeden GPU'da yapar. GPU yoksa hata döner.
 pub fn gpu_carp(a: &ArrayView2<Float>, b: &ArrayView2<Float>) -> Result<Array2<Float>> {
     boyut_denetle(a, b)?;
     #[cfg(feature = "cuda")]
-    {
-        cuda::carp(a, b)
+    if cuda::baglam().is_ok() {
+        return cuda::carp(a, b);
     }
-    #[cfg(not(feature = "cuda"))]
-    {
-        Err(crate::error::TurkError::RuntimeError(
+    #[cfg(feature = "gpu")]
+    if wgpu_arka::baglam().is_ok() {
+        return wgpu_arka::carp(a, b);
+    }
+    match gpu_durumu() {
+        GpuDurumu::Derlenmedi => Err(crate::error::TurkError::RuntimeError(
             crate::cihaz::GPU_DERLENMEDI.into(),
-        ))
+        )),
+        GpuDurumu::Yok(sebep) | GpuDurumu::Var(sebep) => Err(
+            crate::error::TurkError::RuntimeError(format!("GPU kullanılamıyor: {sebep}")),
+        ),
     }
 }
+
+#[cfg(feature = "gpu")]
+#[path = "hesap_wgpu.rs"]
+mod wgpu_arka;
 
 /// `turk cihaz olc` satırı: bir cihazda matris çarpımı ölçümü ve doğruluğu.
 #[derive(Debug, Clone)]
@@ -263,10 +309,10 @@ pub fn olcum_metni(boyut: usize, satirlar: &[OlcumSatiri]) -> String {
         ));
     }
     match gpu_durumu() {
-        GpuDurumu::Var(_) => {}
+        GpuDurumu::Var(ad) => out.push_str(&format!("  GPU: {ad}\n")),
         GpuDurumu::Yok(sebep) => out.push_str(&format!("  GPU ölçülmedi: {sebep}\n")),
         GpuDurumu::Derlenmedi => {
-            out.push_str("  GPU ölçülmedi: bu derleme CUDA'sız (--features cuda)\n")
+            out.push_str("  GPU ölçülmedi: bu derleme GPU'suz (--features gpu ya da cuda)\n")
         }
     }
     out
@@ -445,7 +491,7 @@ mod tests {
         for s in &satirlar {
             assert!(s.sure > 0.0 && s.gflops > 0.0);
             match s.cihaz {
-                Cihaz::Gpu => assert!(s.fark < 1e-5, "{s:?}"),
+                Cihaz::Gpu => assert!(s.fark < 1e-4, "{s:?}"),
                 _ => assert_eq!(s.fark, 0.0, "{s:?}"),
             }
         }

@@ -9,6 +9,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Taşınabilir GPU arka ucu (wgpu)** — `--features gpu` ile `cihaz=gpu`, büyük matris
+  çarpımlarını Vulkan / DX12 / Metal üzerinden GPU'da yapar (AMD, NVIDIA, Intel, Apple).
+  Kendi WGSL çekirdeği (64×64 karo). GPU f32 hesaplar; f64 derlemede veri çevrilir ve bir
+  kez uyarılır. Yazılımsal sürücüler gerçek GPU sayılmaz (`TURK_YAZILIM_GPU=1` yalnızca test
+  için). CI, wgpu yolunu Mesa lavapipe ile her PR'da çalıştırır: matris çarpımı ve MLP / CNN /
+  öz-dikkat eğitimi CPU ile göreli 1e-4 içinde aynı. Gerçek GPU hız testi:
+  `cargo test --features gpu --test cihaz_esdegerligi -- --include-ignored`
+- `turk::hesap::gpu_esigini_ayarla` — küçük çarpımları CPU'da tutan eşiği değiştirir
+
 - **Gerçek GPU arka ucu (deneysel)** — `--features cuda` ile `cihaz=gpu`, büyük matris
   çarpımlarını NVIDIA GPU'da cuBLAS ile yapar. Kütüphaneler çalışma anında yüklenir,
   derlemek için CUDA gerekmez. GPU yoksa `cihaz=gpu` sebebini yazan bir hata verir.

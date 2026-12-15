@@ -260,3 +260,152 @@ fn optimizer_adimi(
         }
     }
 }
+
+// --- Evrişim ve havuzlama ---------------------------------------------------
+
+// im2col: C[i] = A[(i / m) · ofs + Sira[i % m]]. n toplam eleman (örnek ·
+// konum · yama), m örnek başına yama elemanı (p·k), ofs girdi genişliği.
+// Sira[0..p·k] her yama elemanının girdi satırındaki kaynağıdır.
+@compute @workgroup_size(256)
+fn im2col(
+    @builtin(workgroup_id) w: vec3<u32>,
+    @builtin(num_workgroups) sayi: vec3<u32>,
+    @builtin(local_invocation_id) l: vec3<u32>,
+) {
+    let i = sira_no(w, sayi, l);
+    if (i >= p.n) {
+        return;
+    }
+    C[i] = A[(i / p.m) * p.ofs + Sira[i % p.m]];
+}
+
+// col2im (yama gradyanlarını kaynaklarına toplar, yarışsız): her girdi
+// elemanı kendisine düşen yama elemanlarını okur. n toplam (örnek · girdi
+// genişliği), m girdi genişliği, ofs örnek başına yama elemanı (p·k),
+// kod Sira'da ters tablonun başı: Sira[kod + j .. kod + j + 1] j'nin
+// listedeki aralığı, liste Sira[kod + m + 1 ..]'dan başlar (artan sırada,
+// CPU'daki toplama sırasıyla aynı).
+@compute @workgroup_size(256)
+fn col2im(
+    @builtin(workgroup_id) w: vec3<u32>,
+    @builtin(num_workgroups) sayi: vec3<u32>,
+    @builtin(local_invocation_id) l: vec3<u32>,
+) {
+    let i = sira_no(w, sayi, l);
+    if (i >= p.n) {
+        return;
+    }
+    let r = i / p.m;
+    let j = i % p.m;
+    let bas = Sira[p.kod + j];
+    let son = Sira[p.kod + j + 1u];
+    let liste = p.kod + p.m + 1u;
+    var t = 0.0;
+    for (var q = bas; q < son; q = q + 1u) {
+        t = t + A[r * p.ofs + Sira[liste + q]];
+    }
+    C[i] = t;
+}
+
+// Havuz penceresindeki en büyük elemanın örnek içi indeksi (CPU ile aynı:
+// ilk en büyük, kesin büyüktür karşılaştırması, başlangıç indeksi 0).
+fn havuz_en_buyuk(taban: u32, oh: u32, ow: u32, c: u32) -> vec2<f32> {
+    let iw_n = bitcast<u32>(p.f0);
+    let ch = bitcast<u32>(p.f1);
+    let ps = bitcast<u32>(p.f3);
+    var en = bitcast<f32>(0xff800000u);
+    var arg = 0u;
+    for (var ph = 0u; ph < ps; ph = ph + 1u) {
+        for (var pw = 0u; pw < ps; pw = pw + 1u) {
+            let idx = ((oh * ps + ph) * iw_n + ow * ps + pw) * ch + c;
+            let v = A[taban + idx];
+            if (v > en) {
+                en = v;
+                arg = idx;
+            }
+        }
+    }
+    return vec2<f32>(en, bitcast<f32>(arg));
+}
+
+// 2B en büyük havuzlama, ileri. n toplam (örnek · çıkış genişliği),
+// m çıkış genişliği, ofs girdi genişliği; f0..f3 (u32 bitleri): girdi
+// genişliği (piksel), kanal, çıkış genişliği (piksel), havuz boyu.
+@compute @workgroup_size(256)
+fn havuz_ileri(
+    @builtin(workgroup_id) w: vec3<u32>,
+    @builtin(num_workgroups) sayi: vec3<u32>,
+    @builtin(local_invocation_id) l: vec3<u32>,
+) {
+    let i = sira_no(w, sayi, l);
+    if (i >= p.n) {
+        return;
+    }
+    let ch = bitcast<u32>(p.f1);
+    let ow_n = bitcast<u32>(p.f2);
+    let r = i / p.m;
+    let o = i % p.m;
+    let c = o % ch;
+    let ow = (o / ch) % ow_n;
+    let oh = o / (ch * ow_n);
+    C[i] = havuz_en_buyuk(r * p.ofs, oh, ow, c).x;
+}
+
+// 2B en büyük havuzlama, geri: C girdi gradyanı, A ileri girdisi, B çıkış
+// gradyanı. n toplam (örnek · girdi genişliği), m girdi genişliği, ofs çıkış
+// genişliği; f0..f3 havuz_ileri ile aynı. Pencereler örtüşmez: her girdi
+// elemanı en çok bir pencereye düşer ve o pencerenin en büyüğüyse onun
+// gradyanını alır.
+@compute @workgroup_size(256)
+fn havuz_geri(
+    @builtin(workgroup_id) w: vec3<u32>,
+    @builtin(num_workgroups) sayi: vec3<u32>,
+    @builtin(local_invocation_id) l: vec3<u32>,
+) {
+    let i = sira_no(w, sayi, l);
+    if (i >= p.n) {
+        return;
+    }
+    let iw_n = bitcast<u32>(p.f0);
+    let ch = bitcast<u32>(p.f1);
+    let ow_n = bitcast<u32>(p.f2);
+    let ps = bitcast<u32>(p.f3);
+    let r = i / p.m;
+    let j = i % p.m;
+    let c = j % ch;
+    let iw = (j / ch) % iw_n;
+    let ih = j / (ch * iw_n);
+    let oh = ih / ps;
+    let ow = iw / ps;
+    let oh_n = p.ofs / (ch * ow_n);
+    var g = 0.0;
+    if (oh < oh_n && ow < ow_n) {
+        let arg = bitcast<u32>(havuz_en_buyuk(r * p.m, oh, ow, c).y);
+        if (arg == j) {
+            g = B[r * p.ofs + (oh * ow_n + ow) * ch + c];
+        }
+    }
+    C[i] = g;
+}
+
+// Sütun toplamının ilk aşaması: satırlar ofs'luk parçalara bölünür,
+// C[parça · n + j] = Σ_{parçadaki r} A[r, j]; n sütun, m satır.
+@compute @workgroup_size(256)
+fn sutun_parca(
+    @builtin(workgroup_id) w: vec3<u32>,
+    @builtin(num_workgroups) sayi: vec3<u32>,
+    @builtin(local_invocation_id) l: vec3<u32>,
+) {
+    let i = sira_no(w, sayi, l);
+    let j = i % p.n;
+    let r0 = (i / p.n) * p.ofs;
+    if (r0 >= p.m) {
+        return;
+    }
+    let r1 = min(r0 + p.ofs, p.m);
+    var t = 0.0;
+    for (var r = r0; r < r1; r = r + 1u) {
+        t = t + A[r * p.n + j];
+    }
+    C[i] = t;
+}

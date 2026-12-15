@@ -1481,7 +1481,7 @@ impl Sequential {
                 use ndarray_rand::{rand_distr::Uniform, RandomExt};
                 let oran = match &tarifler[_katman] {
                     egitim::KatmanTarifi::Dropout { oran } => *oran,
-                    egitim::KatmanTarifi::Yogun { .. } => 0.0,
+                    _ => 0.0,
                 };
                 // layer::Dropout::forward ile aynı üretim
                 let mut m: Array2<Float> =
@@ -2361,25 +2361,23 @@ pub fn cikarim_olcum_metni(ornek: usize, tekrar: usize) -> Result<String> {
 
 /// `turk cihaz egitim` ölçümü: 784→512→512→10 (ReLU, ReLU, Softmax; ~670 K
 /// parametre) bir MLP'nin bir epoch eğitim süresi (Adam, kategorik çapraz
-/// entropi, batch 128), kullanılabilir her cihazda. GPU iki kez ölçülür:
+/// entropi, batch 128), kullanılabilir her cihazda. `cnn` ise 28×28×1
+/// girdili bir CNN ölçülür: Conv2D 16 (3×3, ReLU) → MaxPool 2 → Conv2D 32
+/// (3×3, ReLU) → MaxPool 2 → Flatten → Dense 10 (Softmax). GPU iki kez ölçülür:
 /// katman katman (yalnızca matris çarpımları GPU'da) ve bütünüyle GPU'da.
 /// Her cihaz aynı başlangıç modelinden ve aynı tohumla eğitilir; ilk epoch
 /// ayrıca yazılır (çekirdek derleme ve ilk yüklemeler). Fark: epoch kaybının
 /// CPU'ya göre göreli farkı.
 // Float f64 derlemesinde `as f64` dönüşümü etkisizdir, f32'de gereklidir.
 #[allow(clippy::unnecessary_cast)]
-pub fn egitim_olcum_metni(ornek: usize, tekrar: usize) -> Result<String> {
+pub fn egitim_olcum_metni(ornek: usize, tekrar: usize, cnn: bool) -> Result<String> {
     use rand::{Rng, SeedableRng};
     use std::time::Instant;
     // Başlangıç ağırlıkları da tohumlu: ayrı çalıştırmaların kayıpları karşılaştırılabilir
     crate::rastgele::tohum_ayarla(Some(7));
-    let mut model = Sequential::new();
-    for (i, o, a) in [
-        (784, 512, Activation::Relu),
-        (512, 512, Activation::Relu),
-        (512, 10, Activation::Softmax),
-    ] {
-        model.add(
+    let model = (|| -> Result<Sequential> {
+        let mut model = Sequential::new();
+        let yogun = |i, o, a| {
             Dense::new(
                 i,
                 o,
@@ -2388,10 +2386,28 @@ pub fn egitim_olcum_metni(ornek: usize, tekrar: usize) -> Result<String> {
                 Box::new(Zeros::new()),
                 true,
             )
-            .inspect_err(|_| crate::rastgele::tohum_ayarla(None))?,
-        );
-    }
+        };
+        if cnn {
+            use crate::cnn::{Conv2D, Flatten, MaxPool2D};
+            model.add(Conv2D::new(28, 28, 1, 16, 3, Activation::Relu)?);
+            model.add(MaxPool2D::new(26, 26, 16, 2)?);
+            model.add(Conv2D::new(13, 13, 16, 32, 3, Activation::Relu)?);
+            model.add(MaxPool2D::new(11, 11, 32, 2)?);
+            model.add(Flatten::new(5 * 5 * 32));
+            model.add(yogun(5 * 5 * 32, 10, Activation::Softmax)?);
+        } else {
+            for (i, o, a) in [
+                (784, 512, Activation::Relu),
+                (512, 512, Activation::Relu),
+                (512, 10, Activation::Softmax),
+            ] {
+                model.add(yogun(i, o, a)?);
+            }
+        }
+        Ok(model)
+    })();
     crate::rastgele::tohum_ayarla(None);
+    let mut model = model?;
     model.compile_with_loss(
         Box::new(Adam::new(0.001, 0.9, 0.999, 1e-8)),
         Box::new(crate::loss::CategoricalCrossEntropy),
@@ -2417,8 +2433,9 @@ pub fn egitim_olcum_metni(ornek: usize, tekrar: usize) -> Result<String> {
     }
     let tekrar = tekrar.max(1);
     let mut metin = format!(
-        "Eğitim ölçümü: {parametre} parametreli MLP, {ornek} örnek, batch 128, Adam, \
-         bir epoch'un ortanca süresi ({tekrar} tekrar)\n"
+        "Eğitim ölçümü: {parametre} parametreli {}, {ornek} örnek, batch 128, Adam, \
+         bir epoch'un ortanca süresi ({tekrar} tekrar)\n",
+        if cnn { "CNN" } else { "MLP" }
     );
     let mut referans: Option<Float> = None;
     // Her epoch'un "Epoch 1/1" günlük satırı ölçüm çıktısını boğmasın

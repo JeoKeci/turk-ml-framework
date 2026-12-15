@@ -20,6 +20,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   katman yol. Yeni WGSL çekirdekleri: devrik okuyabilen genel matris çarpımı, kayıp ve
   gradyanı, aktivasyon türevleri, softmax geri yayılımı, bias gradyanı, indirgeme, optimizer
   adımları. CI'da lavapipe ve WARP ile 7 eşdeğerlik testi (`tests/gpu_egitim.rs`)
+- **CNN'ler GPU'da eğitilir** — Conv2D, Conv1D (adımlı dahil), MaxPool2D ve Flatten GPU eğitim
+  yolunda. Evrişim im2col ile; yama gradyanları ters indeks tablosuyla yarışsız toplanır;
+  ağırlık gradyanı split-K çarpımla. MaxPool2D en büyüğü CPU ile aynı kuralla seçer. İki yeni
+  eşdeğerlik testi (CNN, Conv1D)
+- `turk cihaz egitim cnn [örnek]` — 28×28×1 girdili bir CNN'de aynı ölçüm
 - `turk cihaz egitim [örnek]` — ~670 K parametreli bir MLP'de bir epoch eğitim süresi: CPU,
   paralel CPU, katman katman GPU ve bütünüyle GPU (tohumlu; kayıplar çalıştırmalar arasında aynı)
 - **RX 6600'de ölçüldü (Vulkan, f32, 8192 örnek):** bütünüyle GPU'da bir epoch 82 ms

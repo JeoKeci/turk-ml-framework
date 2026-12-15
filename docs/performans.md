@@ -85,11 +85,19 @@ RX 6600 (Windows, f32, 2048³) ölçümleri:
 | Yuva / arka uç | Toplam | Yükleme kopyası | Çekirdek | Sonuç kopyası |
 |---|---|---|---|---|
 | PCIe x2 2.0, DX12 + DXC | 74.9 ms | 41.4 ms (0.8 GB/s) | — ¹ | 19.3 ms (0.8 GB/s) |
+| PCIe x8 3.0, Vulkan | 30.0 ms | 0.4 ms ² | 14.4 ms (1191 GFLOPS) | 2.7 ms (6.0 GB/s) |
 | PCIe x8 3.0, DX12 + FXC | 30.0 ms | 5.2 ms (6.5 GB/s) | 12.4 ms (1387 GFLOPS) | 2.5 ms (6.7 GB/s) |
 | PCIe x8 3.0, DX12 + DXC | 28.7 ms | 5.2 ms (6.5 GB/s) | 11.3 ms (1518 GFLOPS) | 2.5 ms (6.7 GB/s) |
 
 ¹ Yavaş bağlantıda kopya ile çekirdek arasındaki zaman damgası sınırı güvenilir
 değildi (3.7 ms gösterdi); toplamlar tutarlıdır.
+² Vulkan'da yükleme tamponu ekran kartı belleğindedir: PCIe'yi geçen kısım CPU
+"yazma" süresinde görünür (8.0 ms, Resizable BAR kapalı); GPU içindeki kopya 0.4 ms.
+
+**Windows varsayılanı:** wgpu'nun kendi seçimi (Vulkan) korunur. Varsayılan
+derlemede Vulkan (30.0 ms) ve DX12 + FXC (30.0 ms) eşit; DX12 + DXC %4 daha hızlı
+(28.7 ms) ama `dxc` özelliği ve Visual Studio ATL gerektirir. En iyi sonuç için:
+`--features "gpu dxc"` ve `WGPU_BACKEND=dx12`.
 
 Kart önce anakartın chipset yuvasındaydı ve "x2 2.0" çalışıyordu: her yönde
 0.8 GB/s. İşlemciye bağlı yuvaya taşınınca kopyalar 8 kat hızlandı ve GPU tek

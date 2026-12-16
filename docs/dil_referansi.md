@@ -13,6 +13,7 @@ planlanan yapılar en sonda ayrı bir bölümde listelenir.
 - [Koşullar ve döngüler](#koşullar-ve-döngüler)
 - [İşlevler](#işlevler)
 - [Tipler](#tipler)
+- [Yapılar](#yapılar)
 - [Hata yakalama](#hata-yakalama)
 - [Yerleşik işlevler](#yerleşik-işlevler)
 - [Yöntemler](#yöntemler)
@@ -244,6 +245,7 @@ işlev selamla(ad: Metin, kez) {   # tipsiz parametre de olur
 | `Demet` | `boyut(...)` gibi işlevlerin döndürdüğü demet |
 | `Model`, `Katman`, `Veri`, `Optimizer`, `Modül` | model, katman, veri, optimizer ve `kullan` ile açılan modül değerleri |
 | `Yok` | `yok`; değer döndürmeyen işlevler için `-> Yok` |
+| Yapı adı (`Nokta`) | o yapının nesneleri; bkz. [Yapılar](#yapılar) |
 | `Herhangi` | her değer (tip yazılmamış gibi) |
 
 Tip adları büyük harfle başlar; ASCII yazım da geçerlidir (`Sayi`, `Mantiksal`,
@@ -271,6 +273,54 @@ farklı tiplerde değerler atanıyorsa tipi bilinmiyor sayılır ve hata verilme
 denetleyici yalnızca kesin olan hataları bildirir. Her yerleşik ve modül işlevinin
 bir imzası vardır (`karekok` sayı, `uzunluk` liste/metin/sözlük, `metin.bicimle`
 ilk argüman olarak metin bekler); `tekrarla` sayı bekler.
+
+## Yapılar
+
+`yapı` ile kendi veri türünüzü tanımlarsınız: alanlar ve `bu` ile nesnenin
+kendisine erişen yöntemler.
+
+```turk
+yapı Nokta {
+    x: Sayı
+    y: Sayı = 0           # varsayılan değer
+    etiket = "nokta"      # tipsiz alan: her değeri alır
+
+    işlev uzaklik() -> Sayı {
+        döndür karekok(bu.x * bu.x + bu.y * bu.y)
+    }
+
+    işlev tasi(dx: Sayı, dy: Sayı) {
+        bu.x = bu.x + dx
+        bu.y = bu.y + dy
+    }
+}
+
+p = Nokta(3, 4)                 # alanlar sırayla
+q = Nokta(x=1, etiket="q")      # ya da adıyla; verilmeyen varsayılanından
+yazdir(p, p.uzaklik())          # Nokta(x=3, y=4, etiket="nokta") 5
+p.tasi(1, 1)
+p.x = 10                        # alan ataması
+noktalar: Liste[Nokta] = [p, q] # yapı adı bir tiptir
+```
+
+- Alanlar `ad`, `ad: Tip` ya da `ad: Tip = varsayılan` biçiminde, her biri ayrı
+  satırda yazılır. Varsayılanı olan alanlar sonda gelir. Varsayılan her
+  kurulumda yeniden hesaplanır (iki nesne aynı listeyi paylaşmaz).
+- Kurarken eksik zorunlu alan, fazla argüman, bilinmeyen ya da iki kez verilen
+  alan hata verir. Tip yazılmış alana uymayan değer, kurarken de atarken de
+  `Tip hatası` verir.
+- Yöntemler `işlev` ile yazılır, `nesne.yontem(...)` ile çağrılır; içinde `bu`
+  nesnenin kendisidir. Yöntem adları yerleşik adlarla çakışabilir (`p.uzunluk()`).
+- Yapı değerleri model gibi paylaşılır: `r = p` aynı nesneyi gösterir, `r.x = 1`
+  `p.x`'i de değiştirir; `==` aynı nesne olup olmadığına bakar.
+- Yapılar işlevler gibi dosyanın herhangi bir yerinde tanımlanabilir ve
+  `kullan "dosya.turk"` ile başka dosyalardan alınır.
+- `turk denetle` kurucuyu (eksik, fazla, bilinmeyen alan), tipi bilinen
+  nesnelerde alan ve yöntem adlarını, alan ve parametre tiplerini, yöntemlerin
+  dönüş tiplerini çalıştırmadan denetler.
+
+Kalıtım ve arayüz yoktur (bilerek ertelendi). Tam örnek:
+`examples/deneyler.turk`.
 
 ## Hata yakalama
 

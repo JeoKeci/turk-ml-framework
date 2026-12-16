@@ -10,8 +10,8 @@ use std::rc::Rc;
 use super::sozcuk::{konumlu_hata, sozcuklere_bol, tek_satir, Sozcuk, Tur};
 use super::tip::Tip;
 use super::{
-    katla, oneri, Deger, Deyim, DslArgumanlari, Ifade, Islec, Islev, Kullanim, DSL_KOMUTLARI,
-    YERLESIK_ISLEVLER,
+    katla, nesne, oneri, Alan, Deger, Deyim, DslArgumanlari, Ifade, Islec, Islev, Kullanim,
+    YapiTanimi, DSL_KOMUTLARI, YERLESIK_ISLEVLER,
 };
 use crate::error::{Result, TurkError};
 
@@ -272,60 +272,16 @@ impl<'a> Ayristirici<'a> {
             }
             "islev" => {
                 self.ilerle();
-                let kullanim = "Kullanım: işlev ad(a, b) {";
-                let (ad, ad_s) = match self.bak() {
-                    Tur::Ad(a) => (a.clone(), self.su_an().clone()),
-                    _ => return Err(self.hata_burada(kullanim)),
-                };
+                Ok(Deyim::Islev(Rc::new(
+                    self.islev_tanimi(&bas, false, hatalar)?,
+                )))
+            }
+            "yapi"
+                if matches!(self.bak_n(1), Tur::Ad(_))
+                    && matches!(self.bak_n(2), Tur::Sembol("{")) =>
+            {
                 self.ilerle();
-                if !self.sembol_mu("(") {
-                    return Err(self.hata_burada(kullanim));
-                }
-                let mut parametreler = Vec::new();
-                let mut parametre_tipleri = Vec::new();
-                if !self.sembol_mu(")") {
-                    loop {
-                        match self.bak() {
-                            Tur::Ad(p) => {
-                                parametreler.push(p.clone());
-                                self.ilerle();
-                            }
-                            _ => return Err(self.hata_burada("Geçersiz parametre adı")),
-                        }
-                        parametre_tipleri.push(if self.sembol_mu(":") {
-                            Some(self.tip()?)
-                        } else {
-                            None
-                        });
-                        if self.sembol_mu(",") {
-                            continue;
-                        }
-                        self.bekle(")")?;
-                        break;
-                    }
-                }
-                let katli = katla(&ad);
-                if DSL_KOMUTLARI.contains(&katli.as_str())
-                    || YERLESIK_ISLEVLER.contains(&katli.as_str())
-                {
-                    return Err(
-                        self.hata_at(&ad_s, format!("'{ad}' yerleşik bir ad; başka bir ad seçin"))
-                    );
-                }
-                let donus = if self.sembol_mu("->") {
-                    Some(self.tip()?)
-                } else {
-                    None
-                };
-                let govde = self.govde(&bas, "işlev", hatalar)?;
-                Ok(Deyim::Islev(Rc::new(Islev {
-                    ad,
-                    parametreler,
-                    parametre_tipleri,
-                    donus,
-                    govde,
-                    satir,
-                })))
+                Ok(Deyim::Yapi(Rc::new(self.yapi_tanimi(&bas, hatalar)?)))
             }
             "dondur" => {
                 self.ilerle();
@@ -446,6 +402,20 @@ impl<'a> Ayristirici<'a> {
                     Ok(i) => i,
                     Err(e) => return Err(self.bilinmeyen_komut(bas_i, e)),
                 };
+                // Alan ataması: `nokta.x = 5`
+                let ifade = match ifade {
+                    Ifade::Uye(nesne, alan) if matches!(self.bak(), Tur::Sembol("=")) => {
+                        self.ilerle();
+                        let ifade = self.ifade()?;
+                        return Ok(Deyim::AlanAtama {
+                            nesne: *nesne,
+                            alan,
+                            ifade,
+                            satir,
+                        });
+                    }
+                    diger => diger,
+                };
                 if !self.deyim_sonu_mu() {
                     let e = self.hata_burada("Beklenmeyen ifade devamı");
                     return Err(self.bilinmeyen_komut(bas_i, e));
@@ -457,6 +427,168 @@ impl<'a> Ayristirici<'a> {
                 })
             }
         }
+    }
+
+    /// `işlev` sözcüğünden sonrası: `ad(a: Tip, b) -> Tip { ... }`.
+    /// `yontem`: bir `yapı`nın yöntemi (adı yerleşik adlarla çakışabilir).
+    fn islev_tanimi(
+        &mut self,
+        bas: &Sozcuk,
+        yontem: bool,
+        hatalar: &mut Vec<TurkError>,
+    ) -> Sonuc<Islev> {
+        let kullanim = "Kullanım: işlev ad(a, b) {";
+        let (ad, ad_s) = match self.bak() {
+            Tur::Ad(a) => (a.clone(), self.su_an().clone()),
+            _ => return Err(self.hata_burada(kullanim)),
+        };
+        self.ilerle();
+        if !self.sembol_mu("(") {
+            return Err(self.hata_burada(kullanim));
+        }
+        let mut parametreler = Vec::new();
+        let mut parametre_tipleri = Vec::new();
+        if !self.sembol_mu(")") {
+            loop {
+                match self.bak() {
+                    Tur::Ad(p) => {
+                        parametreler.push(p.clone());
+                        self.ilerle();
+                    }
+                    _ => return Err(self.hata_burada("Geçersiz parametre adı")),
+                }
+                parametre_tipleri.push(if self.sembol_mu(":") {
+                    Some(self.tip()?)
+                } else {
+                    None
+                });
+                if self.sembol_mu(",") {
+                    continue;
+                }
+                self.bekle(")")?;
+                break;
+            }
+        }
+        let katli = katla(&ad);
+        if !yontem
+            && (DSL_KOMUTLARI.contains(&katli.as_str())
+                || YERLESIK_ISLEVLER.contains(&katli.as_str()))
+        {
+            return Err(self.hata_at(&ad_s, format!("'{ad}' yerleşik bir ad; başka bir ad seçin")));
+        }
+        let donus = if self.sembol_mu("->") {
+            Some(self.tip()?)
+        } else {
+            None
+        };
+        let govde = self.govde(bas, "işlev", hatalar)?;
+        Ok(Islev {
+            ad,
+            parametreler,
+            parametre_tipleri,
+            donus,
+            govde,
+            satir: bas.satir,
+        })
+    }
+
+    /// `yapı` sözcüğünden sonrası:
+    /// `Ad { alan: Tip = varsayılan  ...  işlev yontem() { ... } }`.
+    fn yapi_tanimi(&mut self, bas: &Sozcuk, hatalar: &mut Vec<TurkError>) -> Sonuc<YapiTanimi> {
+        let ad_s = self.su_an().clone();
+        let Tur::Ad(ad) = &ad_s.tur else {
+            unreachable!("çağıran denetledi")
+        };
+        let ad = ad.clone();
+        self.ilerle();
+        let katli = katla(&ad);
+        if DSL_KOMUTLARI.contains(&katli.as_str())
+            || YERLESIK_ISLEVLER.contains(&katli.as_str())
+            || !matches!(Tip::addan(&ad), Tip::Ad(_))
+            || katli == "katman"
+            || nesne::OPTIMIZERLER.contains(&katli.as_str())
+        {
+            return Err(self.hata_at(&ad_s, format!("'{ad}' yerleşik bir ad; başka bir ad seçin")));
+        }
+        self.bekle("{")?;
+        let mut alanlar: Vec<Alan> = Vec::new();
+        let mut yontemler: Vec<Rc<Islev>> = Vec::new();
+        let mut adlar: Vec<String> = Vec::new();
+        loop {
+            self.satir_sonlarini_atla();
+            if self.sembol_mu("}") {
+                break;
+            }
+            let oge = self.su_an().clone();
+            let oge_adi =
+                match &oge.tur {
+                    Tur::Son => return Err(self.hata_at(bas, "Blok kapanmadı: '}' eksik")),
+                    Tur::Ad(a) => a.clone(),
+                    _ => return Err(self.hata_burada(
+                        "yapı içinde alan (ad: Tip) ya da yöntem (işlev ad() { ... }) bekleniyordu",
+                    )),
+                };
+            self.ilerle();
+            let (yeni_ad, konum) = if katla(&oge_adi) == "islev" {
+                let islev = self.islev_tanimi(&oge, true, hatalar)?;
+                if islev.parametreler.iter().any(|p| katla(p) == "bu") {
+                    return Err(self.hata_at(
+                        &oge,
+                        format!(
+                            "'{}' yönteminde 'bu' parametre adı olamaz; nesnenin kendisidir",
+                            islev.ad
+                        ),
+                    ));
+                }
+                let ad = islev.ad.clone();
+                yontemler.push(Rc::new(islev));
+                (ad, self.s[self.i - 1].clone())
+            } else {
+                let tip = if self.sembol_mu(":") {
+                    Some(self.tip()?)
+                } else {
+                    None
+                };
+                let varsayilan = if self.sembol_mu("=") {
+                    Some(self.ifade()?)
+                } else {
+                    None
+                };
+                alanlar.push(Alan {
+                    ad: oge_adi.clone(),
+                    tip,
+                    varsayilan,
+                });
+                (oge_adi, oge.clone())
+            };
+            if adlar.iter().any(|a| katla(a) == katla(&yeni_ad)) {
+                return Err(self.hata_at(
+                    &konum,
+                    format!("'{ad}' yapısında '{yeni_ad}' iki kez tanımlı"),
+                ));
+            }
+            adlar.push(yeni_ad);
+            if !matches!(self.bak(), Tur::YeniSatir | Tur::Sembol("}")) {
+                return Err(self.hata_burada("Beklenmeyen ifade devamı"));
+            }
+        }
+        if let Some(i) = alanlar.iter().position(|a| a.varsayilan.is_some()) {
+            if let Some(a) = alanlar[i..].iter().find(|a| a.varsayilan.is_none()) {
+                return Err(self.hata_at(
+                    &ad_s,
+                    format!(
+                        "'{ad}' yapısında varsayılan değeri olmayan '{}' alanı, varsayılanı olan '{}' alanından sonra gelemez",
+                        a.ad, alanlar[i].ad
+                    ),
+                ));
+            }
+        }
+        Ok(YapiTanimi {
+            ad,
+            alanlar,
+            yontemler,
+            satir: bas.satir,
+        })
     }
 
     /// Tip: `Sayı`, `Liste[Sayı]`, `Sözlük[Metin, Sayı]`.

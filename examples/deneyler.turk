@@ -1,0 +1,56 @@
+# TÜRK — Kendi veri türün: yapı ve yöntemler (0.7.3)
+# Çalıştır: cargo run -- run examples/deneyler.turk
+#
+# Her deney bir `yapı` değeri: ayarlarını alanlarında tutar, modelini kendi
+# yöntemiyle kurar ve sonucunu kendine yazar. Tipler isteğe bağlıdır;
+# yazıldıkları yerde `turk denetle` hataları çalıştırmadan bulur.
+
+yapı Deney {
+    ad: Metin
+    gizli: Sayı
+    oran: Sayı = 0.05
+    epoch: Sayı = 300
+    dogruluk: Sayı = 0
+
+    işlev model_kur() -> Model {
+        model = Model(
+            Katman.Giris(2),
+            Katman.Yogun(bu.gizli, aktivasyon="tanh"),
+            Katman.Yogun(1, aktivasyon="sigmoid")
+        )
+        model.derle(Adam(bu.oran), kayip="ikili_capraz_entropi")
+        döndür model
+    }
+
+    işlev calistir(veri: Veri) -> Sayı {
+        model = bu.model_kur()
+        model.egit(veri, epoch=bu.epoch, batch=4)
+        bu.dogruluk = model.dogruluk(veri)
+        döndür bu.dogruluk
+    }
+
+    işlev ozet() -> Metin {
+        döndür bu.ad + " (gizli=" + bu.gizli + ", oran=" + bu.oran + "): %" + yuvarla(bu.dogruluk * 100, 1)
+    }
+}
+
+tohum(7)
+veri = veri_yukle("xor")
+
+deneyler: Liste[Deney] = [
+    Deney("küçük", 2),
+    Deney("orta", 8),
+    Deney("hızlı", 8, oran=0.1, epoch=150)
+]
+
+en_iyi: Deney = deneyler[0]
+her d için deneyler {
+    d.calistir(veri)
+    yazdir(d.ozet())
+    eğer d.dogruluk > en_iyi.dogruluk {
+        en_iyi = d
+    }
+}
+
+yazdir("En iyi deney:", en_iyi.ad)
+yazdir(en_iyi)

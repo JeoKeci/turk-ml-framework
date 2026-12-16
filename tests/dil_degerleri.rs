@@ -126,3 +126,18 @@ fn erken_duran_egitim_calisan_epoch_sayisini_verir() {
     ));
     assert_eq!(cikti, vec!["3", "4"]);
 }
+
+/// 0.7.3: `yapı` ile deneyler; her deney kendi modelini kurup eğitir.
+#[test]
+fn yapi_ornegi_uctan_uca() {
+    let kaynak = std::fs::read_to_string("examples/deneyler.turk").unwrap();
+    let cikti = calistir_yakala(&kaynak);
+    assert_eq!(cikti.len(), 5, "{cikti:?}");
+    for (satir, ad) in cikti.iter().zip(["küçük", "orta", "hızlı"]) {
+        assert!(satir.starts_with(&format!("{ad} (gizli=")), "{satir}");
+        let yuzde = sayi(satir.rsplit_once('%').map_or("", |(_, y)| y), "");
+        assert!(yuzde >= 75.0, "XOR öğrenilmedi: {satir}");
+    }
+    assert!(cikti[3].starts_with("En iyi deney:"), "{}", cikti[3]);
+    assert!(cikti[4].starts_with("Deney(ad="), "{}", cikti[4]);
+}

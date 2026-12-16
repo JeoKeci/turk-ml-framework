@@ -19,9 +19,10 @@
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 
 use super::{
-    ayristir, katla, modul, nesne, oneri, Deyim, Ifade, Islev, Kullanim, DSL_KOMUTLARI,
+    ayristir, katla, modul, nesne, oneri, Deyim, Ifade, Islev, Kullanim, YapiTanimi, DSL_KOMUTLARI,
     YERLESIK_IMZALAR, YERLESIK_ISLEVLER,
 };
 use crate::dil::{komut_en_az, komut_imzasi};
@@ -40,6 +41,8 @@ struct Dosya {
 struct Denetci {
     /// Katlanmış ad → (yazıldığı ad, parametre sayısı)
     islevler: HashMap<String, (String, usize)>,
+    /// Katlanmış ad → `yapı` tanımı
+    yapilar: HashMap<String, Rc<YapiTanimi>>,
     /// Bütün dosyaların üst düzeyinde tanımlanan adlar
     globaller: HashSet<String>,
     /// `kullan matematik` ile tanımlanan adlar
@@ -86,6 +89,7 @@ pub(super) fn bulgular(kaynak: &str, yol: Option<&Path>) -> Result<Vec<String>> 
 
     let mut d = Denetci {
         islevler: HashMap::new(),
+        yapilar: HashMap::new(),
         globaller: HashSet::new(),
         moduller: HashMap::new(),
         modeller: HashSet::new(),
@@ -222,6 +226,11 @@ fn deyimleri_gez(deyimler: &[Deyim], f: &mut dyn FnMut(&Deyim)) {
             }
             Deyim::Her { govde, .. } | Deyim::Tekrarla { govde, .. } => deyimleri_gez(govde, f),
             Deyim::Islev(islev) => deyimleri_gez(&islev.govde, f),
+            Deyim::Yapi(y) => {
+                for islev in &y.yontemler {
+                    deyimleri_gez(&islev.govde, f);
+                }
+            }
             Deyim::Dene { govde, yakala, .. } => {
                 deyimleri_gez(govde, f);
                 deyimleri_gez(yakala, f);
@@ -283,13 +292,17 @@ fn model_cagrisi_mi(i: &Ifade) -> bool {
 impl Denetci {
     fn ust_duzey_topla(&mut self, deyimler: &[Deyim], model_atamalari: &mut HashMap<String, bool>) {
         tanimlanan_adlar(deyimler, &mut self.globaller);
-        deyimleri_gez(deyimler, &mut |d| {
-            if let Deyim::Islev(islev) = d {
+        deyimleri_gez(deyimler, &mut |d| match d {
+            Deyim::Islev(islev) => {
                 self.islevler.insert(
                     katla(&islev.ad),
                     (islev.ad.clone(), islev.parametreler.len()),
                 );
             }
+            Deyim::Yapi(y) => {
+                self.yapilar.insert(katla(&y.ad), Rc::clone(y));
+            }
+            _ => {}
         });
         self.ust_duzey_gez(deyimler, model_atamalari);
     }
@@ -404,7 +417,34 @@ impl Denetci {
                 self.ifade(sayi, *satir, yerel);
                 self.blok(govde, yerel);
             }
-            Deyim::Islev(islev) => self.islev(islev),
+            Deyim::Islev(islev) => self.islev(islev, false),
+            Deyim::Yapi(y) => {
+                if let Some((a, _)) = self.islevler.get(&katla(&y.ad)) {
+                    let a = a.clone();
+                    self.bildir(
+                        y.satir,
+                        format!("'{}' hem yapı hem işlev olarak tanımlı ('{a}')", y.ad),
+                    );
+                }
+                let bos = HashSet::new();
+                for alan in &y.alanlar {
+                    if let Some(v) = &alan.varsayilan {
+                        self.ifade(v, y.satir, Some(&bos));
+                    }
+                }
+                for islev in &y.yontemler {
+                    self.islev(islev, true);
+                }
+            }
+            Deyim::AlanAtama {
+                nesne,
+                ifade,
+                satir,
+                ..
+            } => {
+                self.ifade(nesne, *satir, yerel);
+                self.ifade(ifade, *satir, yerel);
+            }
             Deyim::Dondur { ifade, satir } => {
                 if let Some(i) = ifade {
                     self.ifade(i, *satir, yerel);
@@ -437,8 +477,12 @@ impl Denetci {
         }
     }
 
-    fn islev(&mut self, islev: &Islev) {
+    /// `yontem`: bir yapının yöntemi (`bu` tanımlı).
+    fn islev(&mut self, islev: &Islev, yontem: bool) {
         let mut yerel: HashSet<String> = islev.parametreler.iter().cloned().collect();
+        if yontem {
+            yerel.insert("bu".into());
+        }
         tanimlanan_adlar(&islev.govde, &mut yerel);
         self.blok(&islev.govde, Some(&yerel));
     }
@@ -617,6 +661,7 @@ impl Denetci {
                 argumanlar,
                 adlandirilmis,
             } if !self.islevler.contains_key(&katla(ad))
+                && !self.yapilar.contains_key(&katla(ad))
                 && !YERLESIK_ISLEVLER.contains(&katla(ad).as_str()) =>
             {
                 self.arg_ifadeleri(argumanlar, adlandirilmis, satir, yerel);
@@ -634,6 +679,12 @@ impl Denetci {
         yerel: Option<&HashSet<String>>,
     ) {
         let katli = katla(ad);
+        if let Some(y) = self.yapilar.get(&katli).cloned() {
+            self.yapi_kurucu(&y, argumanlar, adlandirilmis, satir);
+            self.ifadeler(argumanlar, satir, yerel);
+            self.ifadeler(adlandirilmis.iter().map(|(_, i)| i), satir, yerel);
+            return;
+        }
         if let Some((yazilis, n)) = self.islevler.get(&katli).cloned() {
             if n != argumanlar.len() {
                 self.bildir(
@@ -688,6 +739,53 @@ impl Denetci {
         self.bildir(satir, mesaj);
         self.ifadeler(argumanlar, satir, yerel);
         self.ifadeler(adlandirilmis.iter().map(|(_, i)| i), satir, yerel);
+    }
+
+    /// `Nokta(3, y=4)`: alan sayısı, bilinmeyen ya da iki kez verilen alan,
+    /// verilmeyen zorunlu alan.
+    fn yapi_kurucu(
+        &mut self,
+        y: &YapiTanimi,
+        argumanlar: &[Ifade],
+        adlandirilmis: &[(String, Ifade)],
+        satir: usize,
+    ) {
+        let n = y.alanlar.len();
+        if argumanlar.len() > n {
+            self.bildir(
+                satir,
+                format!(
+                    "'{}' en çok {n} alan alır, {} verildi",
+                    y.ad,
+                    argumanlar.len()
+                ),
+            );
+        }
+        let mut verilen = vec![false; n];
+        for v in verilen.iter_mut().take(argumanlar.len()) {
+            *v = true;
+        }
+        for (k, _) in adlandirilmis {
+            match y.alan_sirasi(k) {
+                Some(i) if verilen[i] => self.bildir(
+                    satir,
+                    format!(
+                        "'{}' yapısının '{}' alanı iki kez verildi",
+                        y.ad, y.alanlar[i].ad
+                    ),
+                ),
+                Some(i) => verilen[i] = true,
+                None => self.bildir(satir, super::bilinmeyen_uye_metni(y, k)),
+            }
+        }
+        for (alan, v) in y.alanlar.iter().zip(verilen) {
+            if !v && alan.varsayilan.is_none() {
+                self.bildir(
+                    satir,
+                    format!("'{}' yapısının '{}' alanı verilmedi", y.ad, alan.ad),
+                );
+            }
+        }
     }
 
     fn yontem(

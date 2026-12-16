@@ -328,11 +328,19 @@ fn sohbet_baloncuk_ciz(ui: &mut egui::Ui, gonderen: &str, metin: &str) {
     ui.add_space(6.0);
 }
 
+/// Asistan iş parçacığına verilen iş
+enum TurkIs {
+    Mesaj(String),
+    Onayla,
+}
+
 enum TurkSinyal {
     Tamamlandi {
         zincir_loglari: Vec<String>,
         alper_basarili: bool,
         semantik: Vec<String>,
+        /// Onay bekleyen işlemin satırları (onay penceresi açılır)
+        onay: Option<Vec<String>>,
     },
     Hata(String),
 }
@@ -381,7 +389,13 @@ struct TurkSistemGui {
     // TÜRK proaktif vekil (tokio mpsc — çift yönlü)
     kritik_yuk: bool,
     vekil_onay_bekliyor: bool,
+    /// Onaylanırsa sonlandırılacak süreçler (PID, ad)
+    vekil_adaylari: Vec<(u32, String)>,
     vekil_otonom_mod: bool,
+    /// Otonom modu açmadan önce gösterilen onay penceresi
+    vekil_otonom_onay_penceresi: bool,
+    /// Asistanın onay bekleyen işlemi (araç ya da zincir)
+    onay_bekleyen: Option<Vec<String>>,
     vekil_tx: tokio::sync::mpsc::Sender<VekilKomut>,
     vekil_rx: tokio::sync::mpsc::Receiver<VekilOlay>,
 
@@ -481,6 +495,9 @@ impl Default for TurkSistemGui {
             kritik_yuk: false,
             vekil_onay_bekliyor: false,
             vekil_otonom_mod: false,
+            vekil_adaylari: Vec::new(),
+            vekil_otonom_onay_penceresi: false,
+            onay_bekleyen: None,
             vekil_tx,
             vekil_rx,
             anim_zaman: 0.0,
@@ -655,9 +672,15 @@ impl TurkSistemGui {
     fn vekil_guncelle(&mut self, ctx: &egui::Context) {
         loop {
             match self.vekil_rx.try_recv() {
-                Ok(VekilOlay::KritikYuk { cpu, ram, disk }) => {
+                Ok(VekilOlay::KritikYuk {
+                    cpu,
+                    ram,
+                    disk,
+                    adaylar,
+                }) => {
                     self.kritik_yuk = true;
-                    self.vekil_onay_bekliyor = true;
+                    self.vekil_onay_bekliyor = !adaylar.is_empty();
+                    self.vekil_adaylari = adaylar;
                     self.log_ekle(format!(
                         "🚨 YÜKSEK YÜK — CPU:{cpu:.0}% RAM:{ram:.0}% Disk:{disk:.0}%"
                     ));
@@ -671,12 +694,14 @@ impl TurkSistemGui {
                     if self.kritik_yuk {
                         self.kritik_yuk = false;
                         self.vekil_onay_bekliyor = false;
+                        self.vekil_adaylari.clear();
                         self.log_ekle("▸ Sistem yükü normale döndü.");
                         ctx.request_repaint();
                     }
                 }
                 Ok(VekilOlay::OptimizasyonTamamlandi { sonlandirilan }) => {
                     self.vekil_onay_bekliyor = false;
+                    self.vekil_adaylari.clear();
                     self.log_ekle(TURK_VEKIL_OPTIMIZE_MESAJ.trim());
                     if !sonlandirilan.is_empty() {
                         self.log_ekle(format!(
@@ -692,36 +717,53 @@ impl TurkSistemGui {
         }
     }
 
+    /// Sohbetten Vekil komutları (kelime düzeyinde, bkz. `vekil_metin_karari`).
     fn vekil_komut_isle(&mut self, metin: &str) {
-        let k = metin.to_lowercase();
-
-        if k.contains("vekil otonom") || (k.contains("vekil") && k.contains("otonom")) {
-            let aktif = k.contains("aç")
-                || k.contains("ac")
-                || k.contains("aktif")
-                || k.contains("etkin")
-                || !k.contains("kapat");
-            self.vekil_otonom_mod = aktif;
-            let _ = self.vekil_tx.try_send(VekilKomut::OtonomMod(aktif));
-            self.log_ekle(format!(
-                "▸ [TÜRK Vekil] Otonom mod {}",
-                if aktif { "AÇIK" } else { "KAPALI" }
-            ));
-            return;
+        use turk_sistem::otomasyon::{vekil_metin_karari, VekilMetinKarari};
+        match vekil_metin_karari(metin) {
+            VekilMetinKarari::OtonomAc => {
+                // Otonom mod onay sormadan süreç sonlandırır: önce onay penceresi
+                self.vekil_otonom_onay_penceresi = true;
+            }
+            VekilMetinKarari::OtonomKapat => self.vekil_otonom_ayarla(false),
+            VekilMetinKarari::OtonomAnlasilmadi => self.log_ekle(
+                "▸ [TÜRK Vekil] Otonom mod komutu anlaşılmadı: «vekil otonom aç» ya da «vekil otonom kapat» yaz.",
+            ),
+            VekilMetinKarari::SonlandirmaOnayi if self.vekil_onay_bekliyor => {
+                self.vekil_sonlandirmayi_onayla();
+            }
+            _ => {}
         }
+    }
 
-        if self.vekil_onay_bekliyor
-            && (k.contains("evet")
-                || k.contains("onay")
-                || k.contains("optimize")
-                || k.contains("optimiz")
-                || k.contains("hadi"))
-        {
-            let _ = self.vekil_tx.try_send(VekilKomut::OptimizasyonOnayla);
-            self.log_ekle(
-                "▸ [TÜRK Vekil] Süreç optimizasyonu onaylandı — os_seviyesi_kontrol başlatıldı.",
-            );
-        }
+    fn vekil_otonom_ayarla(&mut self, aktif: bool) {
+        self.vekil_otonom_mod = aktif;
+        let _ = self.vekil_tx.try_send(VekilKomut::OtonomMod(aktif));
+        self.log_ekle(format!(
+            "▸ [TÜRK Vekil] Otonom mod {}",
+            if aktif { "AÇIK" } else { "KAPALI" }
+        ));
+    }
+
+    fn vekil_sonlandirmayi_onayla(&mut self) {
+        let secili = std::mem::take(&mut self.vekil_adaylari);
+        self.vekil_onay_bekliyor = false;
+        let adlar = secili
+            .iter()
+            .map(|(pid, ad)| format!("{ad} (PID {pid})"))
+            .collect::<Vec<_>>()
+            .join(", ");
+        let _ = self
+            .vekil_tx
+            .try_send(VekilKomut::OptimizasyonOnayla(secili));
+        self.log_ekle(format!("▸ [TÜRK Vekil] Sonlandırma onaylandı: {adlar}"));
+    }
+
+    fn vekil_sonlandirmayi_reddet(&mut self) {
+        self.vekil_adaylari.clear();
+        self.vekil_onay_bekliyor = false;
+        turk_sistem::otomasyon::guvenlik::denetim_kaydet("reddedildi", "vekil", "");
+        self.log_ekle("▸ [TÜRK Vekil] Sonlandırma reddedildi; hiçbir süreç kapatılmadı.");
     }
 
     fn kulak_etkinlestir(&mut self) -> bool {
@@ -876,9 +918,32 @@ impl TurkSistemGui {
     }
 
     fn turk_komut_baslat(&mut self, metin: String) {
+        self.log_ekle(format!("→ {metin}"));
+        self.turk_is_baslat(TurkIs::Mesaj(metin));
+    }
+
+    /// Onay penceresindeki «Onayla»: bekleyen işlemi arka planda çalıştırır.
+    fn onay_ver(&mut self) {
+        self.onay_bekleyen = None;
+        self.log_ekle("✓ Onaylandı — işlem çalıştırılıyor.");
+        self.turk_is_baslat(TurkIs::Onayla);
+    }
+
+    /// Onay penceresindeki «Reddet»: hiçbir şey çalıştırılmaz.
+    fn onay_reddet(&mut self) {
+        self.onay_bekleyen = None;
+        let yanit = self.turk_sistem.lock().ok().and_then(|mut m| m.reddet());
+        if let Some(y) = yanit {
+            if let Ok(mut g) = self.sohbet.lock() {
+                g.push(("TÜRK".into(), y));
+            }
+        }
+        self.log_ekle("✗ Reddedildi — işlem çalıştırılmadı.");
+    }
+
+    fn turk_is_baslat(&mut self, is: TurkIs) {
         self.turk_dusunuyor = true;
         self.zincir_muhur = None;
-        self.log_ekle(format!("→ {metin}"));
 
         let (tx, rx) = mpsc::channel();
         self.turk_rx = Some(rx);
@@ -889,9 +954,13 @@ impl TurkSistemGui {
         thread::Builder::new()
             .name("turk-asistan".into())
             .spawn(move || {
-                let sonuc = {
+                let (sonuc, onay) = {
                     let mut motor = turk_sistem.lock().expect("turk_sistem kilidi");
-                    motor.mesaj_isle(&metin)
+                    let sonuc = match &is {
+                        TurkIs::Mesaj(metin) => motor.mesaj_isle(metin),
+                        TurkIs::Onayla => motor.onayla(),
+                    };
+                    (sonuc, motor.bekleyen_onay())
                 };
                 match sonuc {
                     Ok(yanit) => {
@@ -915,6 +984,7 @@ impl TurkSistemGui {
                             zincir_loglari,
                             alper_basarili: zincir_basarili,
                             semantik,
+                            onay,
                         });
                     }
                     Err(e) => {
@@ -1043,7 +1113,12 @@ impl TurkSistemGui {
                         zincir_loglari,
                         alper_basarili: alper_ok,
                         semantik,
+                        onay,
                     } => {
+                        if onay.is_some() {
+                            log_satirlari.push("⚠ Onay bekleniyor — onay penceresine bak.".into());
+                        }
+                        self.onay_bekleyen = onay;
                         for z in &zincir_loglari {
                             log_satirlari.push(z.clone());
                         }
@@ -1192,26 +1267,38 @@ impl TurkSistemGui {
                                 TERMINAL_DIM
                             },
                         ));
-                        if ui.checkbox(&mut self.vekil_otonom_mod, "toggle").changed() {
-                            let _ = self
-                                .vekil_tx
-                                .try_send(VekilKomut::OtonomMod(self.vekil_otonom_mod));
-                            self.log_ekle(format!(
-                                "▸ [TÜRK Vekil] Otonom mod {}",
-                                if self.vekil_otonom_mod {
-                                    "AÇIK"
-                                } else {
-                                    "KAPALI"
-                                }
-                            ));
+                        let mut istenen = self.vekil_otonom_mod;
+                        if ui.checkbox(&mut istenen, "toggle").changed() {
+                            if istenen {
+                                // Açmak onay ister; kapatmak hemen olur
+                                self.vekil_otonom_onay_penceresi = true;
+                            } else {
+                                self.vekil_otonom_ayarla(false);
+                            }
                         }
                     });
                     if self.vekil_onay_bekliyor {
                         ui.label(
-                            egui::RichText::new("⚠ Onay bekleniyor — «evet optimize et»")
+                            egui::RichText::new("⚠ Sonlandırma onayı bekleniyor:")
                                 .small()
                                 .color(NEON_ALERT.linear_multiply(0.85)),
                         );
+                        for (pid, ad) in &self.vekil_adaylari {
+                            ui.label(
+                                egui::RichText::new(format!("  • {ad} (PID {pid})"))
+                                    .small()
+                                    .monospace()
+                                    .color(NEON_ALERT.linear_multiply(0.7)),
+                            );
+                        }
+                        ui.horizontal(|ui| {
+                            if ui.small_button("Sonlandır").clicked() {
+                                self.vekil_sonlandirmayi_onayla();
+                            }
+                            if ui.small_button("Vazgeç").clicked() {
+                                self.vekil_sonlandirmayi_reddet();
+                            }
+                        });
                     }
                     if self.kritik_yuk {
                         ui.label(
@@ -1278,6 +1365,80 @@ impl TurkSistemGui {
                     });
             });
         });
+    }
+
+    /// Araç / zincir onayı ve Vekil otonom mod onayı pencereleri.
+    fn onay_pencereleri(&mut self, ctx: &egui::Context) {
+        if let Some(satirlar) = self.onay_bekleyen.clone() {
+            let mut karar: Option<bool> = None;
+            egui::Window::new("⚠ Onay gerekiyor")
+                .collapsible(false)
+                .resizable(false)
+                .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
+                .show(ctx, |ui| {
+                    ui.label("Bu işlem dosya yazar, süreç başlatır ya da sonlandırır:");
+                    ui.add_space(6.0);
+                    for s in &satirlar {
+                        ui.label(egui::RichText::new(s).monospace());
+                    }
+                    ui.add_space(6.0);
+                    ui.label(
+                        egui::RichText::new("Her adım denetim kaydına yazılır; düzenlenen dosyaların yedeği alınır.")
+                            .small()
+                            .color(TERMINAL_DIM),
+                    );
+                    ui.add_space(8.0);
+                    ui.horizontal(|ui| {
+                        let mesgul = self.turk_dusunuyor;
+                        if ui.add_enabled(!mesgul, egui::Button::new("Onayla")).clicked() {
+                            karar = Some(true);
+                        }
+                        if ui.add_enabled(!mesgul, egui::Button::new("Reddet")).clicked() {
+                            karar = Some(false);
+                        }
+                    });
+                });
+            match karar {
+                Some(true) => self.onay_ver(),
+                Some(false) => self.onay_reddet(),
+                None => {}
+            }
+        }
+
+        if self.vekil_otonom_onay_penceresi {
+            let mut karar: Option<bool> = None;
+            egui::Window::new("⚠ Vekil otonom mod")
+                .collapsible(false)
+                .resizable(false)
+                .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
+                .show(ctx, |ui| {
+                    ui.label(
+                        "Otonom modda Vekil, sistem yükü eşiği aştığında yükü en yüksek \
+                         en fazla 3 süreci onay sormadan sonlandırır. Korumalı sistem \
+                         süreçlerine dokunmaz; her sonlandırma denetim kaydına yazılır.",
+                    );
+                    ui.add_space(8.0);
+                    ui.horizontal(|ui| {
+                        if ui.button("Otonom modu aç").clicked() {
+                            karar = Some(true);
+                        }
+                        if ui.button("Vazgeç").clicked() {
+                            karar = Some(false);
+                        }
+                    });
+                });
+            match karar {
+                Some(true) => {
+                    self.vekil_otonom_onay_penceresi = false;
+                    self.vekil_otonom_ayarla(true);
+                }
+                Some(false) => {
+                    self.vekil_otonom_onay_penceresi = false;
+                    self.log_ekle("▸ [TÜRK Vekil] Otonom mod açılmadı.");
+                }
+                None => {}
+            }
+        }
     }
 
     fn grafik_gosterilmeli(&self) -> bool {
@@ -1817,6 +1978,7 @@ impl eframe::App for TurkSistemGui {
         self.turk_guncelle(ctx);
         self.ses_guncelle(ctx);
         self.vekil_guncelle(ctx);
+        self.onay_pencereleri(ctx);
 
         ctx.request_repaint_after(ANIMASYON_ARALIGI);
 

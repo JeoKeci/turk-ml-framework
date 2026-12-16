@@ -1,5 +1,6 @@
 //! Proaktif sistem koruyucusu — TÜRK Vekil arka plan dinleyicisi ve OS süreç yönetimi.
 
+use super::guvenlik;
 use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
 use sysinfo::{Disks, ProcessRefreshKind, System};
@@ -24,14 +25,22 @@ static OTONOM_MOD_AKTIF: AtomicBool = AtomicBool::new(false);
 #[derive(Debug, Clone)]
 pub enum VekilKomut {
     OtonomMod(bool),
-    OptimizasyonOnayla,
+    /// Kullanıcının onayladığı süreçleri (PID, ad) sonlandır. Yalnızca bu listedekiler
+    /// ve hâlâ aynı adla çalışanlar sonlandırılır.
+    OptimizasyonOnayla(Vec<(u32, String)>),
 }
 
 /// Vekil → GUI olay kanalı
 #[derive(Debug, Clone)]
 pub enum VekilOlay {
     /// CPU/RAM/disk eşiği ilk kez aşıldı
-    KritikYuk { cpu: f32, ram: f32, disk: f32 },
+    KritikYuk {
+        cpu: f32,
+        ram: f32,
+        disk: f32,
+        /// Onaylanırsa sonlandırılacak süreçler (PID, ad)
+        adaylar: Vec<(u32, String)>,
+    },
     /// Metrikler normale döndü — flag sıfırlandı
     YukNormaleDondu,
     /// OS seviyesi süreç optimizasyonu tamamlandı
@@ -88,9 +97,14 @@ async fn vekil_dongusu(tx: mpsc::Sender<VekilOlay>, mut rx_komut: mpsc::Receiver
                 if kritik {
                     if !YUK_UYARISI_AKTIF.swap(true, Ordering::SeqCst) {
                         if OTONOM_MOD_AKTIF.load(Ordering::SeqCst) {
-                            optimizasyon_calistir(&tx).await;
+                            optimizasyon_calistir(&tx, None).await;
                         } else if tx
-                            .send(VekilOlay::KritikYuk { cpu, ram, disk })
+                            .send(VekilOlay::KritikYuk {
+                                cpu,
+                                ram,
+                                disk,
+                                adaylar: surec_adaylari(),
+                            })
                             .await
                             .is_err()
                         {
@@ -107,9 +121,14 @@ async fn vekil_dongusu(tx: mpsc::Sender<VekilOlay>, mut rx_komut: mpsc::Receiver
                 match komut {
                     VekilKomut::OtonomMod(aktif) => {
                         OTONOM_MOD_AKTIF.store(aktif, Ordering::SeqCst);
+                        guvenlik::denetim_kaydet(
+                            if aktif { "otonom_acildi" } else { "otonom_kapatildi" },
+                            "vekil",
+                            "",
+                        );
                     }
-                    VekilKomut::OptimizasyonOnayla => {
-                        optimizasyon_calistir(&tx).await;
+                    VekilKomut::OptimizasyonOnayla(secili) => {
+                        optimizasyon_calistir(&tx, Some(secili)).await;
                     }
                 }
             }
@@ -117,11 +136,13 @@ async fn vekil_dongusu(tx: mpsc::Sender<VekilOlay>, mut rx_komut: mpsc::Receiver
     }
 }
 
-async fn optimizasyon_calistir(tx: &mpsc::Sender<VekilOlay>) {
+async fn optimizasyon_calistir(tx: &mpsc::Sender<VekilOlay>, secili: Option<Vec<(u32, String)>>) {
     let sonlandirilan = match std::thread::Builder::new()
         .name("turk-os-kontrol".into())
-        .spawn(os_seviyesi_kontrol)
-    {
+        .spawn(move || match secili {
+            Some(liste) => secili_surecleri_sonlandir(&liste),
+            None => os_seviyesi_kontrol(),
+        }) {
         Ok(handle) => handle.join().ok().and_then(|r| r.ok()).unwrap_or_default(),
         Err(_) => Vec::new(),
     };
@@ -131,7 +152,46 @@ async fn optimizasyon_calistir(tx: &mpsc::Sender<VekilOlay>) {
 }
 
 /// Windows/Linux süreç listesini tarayıp aşırı kaynak tüketenleri sonlandırır.
+///
+/// Onaysız çağrılmaz: zincirde plan onayından sonra, Vekil'de ise yalnızca kullanıcının
+/// onay penceresiyle açtığı otonom modda çalışır. Her sonlandırma denetim kaydına yazılır.
 pub fn os_seviyesi_kontrol() -> Result<Vec<String>, String> {
+    let adaylar = surec_adaylari();
+    secili_surecleri_sonlandir(&adaylar)
+}
+
+/// Onaylanan süreçleri sonlandırır; PID artık başka bir sürece aitse dokunmaz.
+pub fn secili_surecleri_sonlandir(secili: &[(u32, String)]) -> Result<Vec<String>, String> {
+    let mut sys = System::new_all();
+    sys.refresh_processes();
+    let mut sonlandirilan = Vec::new();
+    for (pid, ad) in secili.iter().take(MAX_SONLANDIRMA) {
+        let hala_ayni = sys
+            .process(sysinfo::Pid::from_u32(*pid))
+            .is_some_and(|p| p.name() == ad.as_str());
+        if !hala_ayni || surec_korumali(ad) {
+            guvenlik::denetim_kaydet("atlandi", "vekil", &format!("{ad} (PID {pid})"));
+            continue;
+        }
+        match surec_sonlandir(*pid) {
+            Ok(()) => {
+                guvenlik::denetim_kaydet(
+                    "surec_sonlandirildi",
+                    "vekil",
+                    &format!("{ad} (PID {pid})"),
+                );
+                sonlandirilan.push(format!("{ad} (PID {pid})"));
+            }
+            Err(e) => {
+                guvenlik::denetim_kaydet("hata", "vekil", &format!("{ad} (PID {pid}): {e}"));
+            }
+        }
+    }
+    Ok(sonlandirilan)
+}
+
+/// Yükü en yüksek, korumalı olmayan en fazla `MAX_SONLANDIRMA` süreç (PID, ad).
+pub fn surec_adaylari() -> Vec<(u32, String)> {
     let mut sys = System::new_all();
     sys.refresh_all();
     sys.refresh_processes_specifics(ProcessRefreshKind::new().with_cpu().with_memory());
@@ -157,14 +217,11 @@ pub fn os_seviyesi_kontrol() -> Result<Vec<String>, String> {
             .unwrap_or(std::cmp::Ordering::Equal)
     });
 
-    let mut sonlandirilan = Vec::new();
-    for (pid, ad, _, _) in adaylar.into_iter().take(MAX_SONLANDIRMA) {
-        if surec_sonlandir(pid).is_ok() {
-            sonlandirilan.push(format!("{ad} (PID {pid})"));
-        }
-    }
-
-    Ok(sonlandirilan)
+    adaylar
+        .into_iter()
+        .take(MAX_SONLANDIRMA)
+        .map(|(pid, ad, _, _)| (pid, ad))
+        .collect()
 }
 
 fn surec_korumali(ad: &str) -> bool {
@@ -269,10 +326,85 @@ fn ana_disk_yuzde() -> f32 {
         .unwrap_or(0.0)
 }
 
+/// Sohbetteki bir mesajın Vekil için anlamı.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum VekilMetinKarari {
+    /// «vekil otonom aç» — onay penceresi açılmalı
+    OtonomAc,
+    /// «vekil otonom kapat»
+    OtonomKapat,
+    /// «vekil otonom …» ama açma/kapatma anlaşılmadı
+    OtonomAnlasilmadi,
+    /// Bekleyen sonlandırmaya açık «evet»
+    SonlandirmaOnayi,
+    /// Vekil ile ilgisi yok
+    Yok,
+}
+
+/// Mesajı kelime düzeyinde yorumlar. Alt dize eşleşmesi kullanılmaz: «açma», «aç» değildir;
+/// «onaylamıyorum» ya da «hayır» içeren mesaj onay sayılmaz.
+pub fn vekil_metin_karari(metin: &str) -> VekilMetinKarari {
+    let k = guvenlik::kucuk_harf(metin);
+    let kelimeler: Vec<&str> = k
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|w| !w.is_empty())
+        .collect();
+    let var = |liste: &[&str]| kelimeler.iter().any(|w| liste.contains(w));
+
+    if var(&["vekil"]) && var(&["otonom"]) {
+        return if var(&["kapat", "kapa", "kapalı", "kapali", "durdur"]) {
+            VekilMetinKarari::OtonomKapat
+        } else if var(&[
+            "aç",
+            "ac",
+            "açık",
+            "acik",
+            "etkinleştir",
+            "etkinlestir",
+            "başlat",
+            "baslat",
+        ]) {
+            VekilMetinKarari::OtonomAc
+        } else {
+            VekilMetinKarari::OtonomAnlasilmadi
+        };
+    }
+
+    const OLUMSUZ: &[&str] = &[
+        "hayır",
+        "hayir",
+        "yok",
+        "değil",
+        "degil",
+        "istemiyorum",
+        "onaylamıyorum",
+        "onaylamiyorum",
+        "yapma",
+        "dur",
+        "iptal",
+        "vazgeç",
+        "vazgec",
+    ];
+    const OLUMLU: &[&str] = &[
+        "evet",
+        "onaylıyorum",
+        "onayliyorum",
+        "onayla",
+        "sonlandır",
+        "sonlandir",
+    ];
+    if var(OLUMLU) && !var(OLUMSUZ) {
+        VekilMetinKarari::SonlandirmaOnayi
+    } else {
+        VekilMetinKarari::Yok
+    }
+}
+
 /// Sohbet paneline düşecek sabit TÜRK vekil uyarı metni.
 pub const TURK_VEKIL_UYARI_MESAJ: &str = "\
 [TÜRK Uyarısı]: sistemde yüksek yük tespit ettim. \
-Arka plandaki bazı süreçleri veya tarayıcı sekmelerini optimize etmemi ister misin? 🚨";
+Yükü en yüksek süreçleri Vekil panelinde listeledim; sonlandırmamı istersen «Sonlandır»a bas \
+ya da «evet» yaz. 🚨";
 
 /// Süreç optimizasyonu tamamlandığında panel logu.
 pub const TURK_VEKIL_OPTIMIZE_MESAJ: &str = "\
@@ -281,6 +413,22 @@ pub const TURK_VEKIL_OPTIMIZE_MESAJ: &str = "\
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn vekil_metni_kelime_duzeyinde() {
+        use VekilMetinKarari::*;
+        assert_eq!(vekil_metin_karari("vekil otonom aç"), OtonomAc);
+        assert_eq!(vekil_metin_karari("Vekil otonom modu AÇ"), OtonomAc);
+        assert_eq!(vekil_metin_karari("vekil otonom açma"), OtonomAnlasilmadi);
+        assert_eq!(vekil_metin_karari("vekil otonom kapat"), OtonomKapat);
+        assert_eq!(vekil_metin_karari("vekil otonom açma, kapat"), OtonomKapat);
+        assert_eq!(vekil_metin_karari("evet"), SonlandirmaOnayi);
+        assert_eq!(vekil_metin_karari("Evet, sonlandır"), SonlandirmaOnayi);
+        assert_eq!(vekil_metin_karari("onaylamıyorum"), Yok);
+        assert_eq!(vekil_metin_karari("hayır, onay yok"), Yok);
+        assert_eq!(vekil_metin_karari("optimize edilmiş model"), Yok);
+        assert_eq!(vekil_metin_karari("hadi"), Yok);
+    }
 
     #[test]
     fn test_surec_korumali() {

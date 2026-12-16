@@ -126,7 +126,7 @@ fn hava_yaniti_uret(sehir: &str, sicaklik: f32) -> String {
 
 /// Doğal dil girdisinden şehir adı ayıklar.
 pub fn sehir_ayikla(metin: &str) -> String {
-    let k = metin.to_lowercase();
+    let k = crate::otomasyon::guvenlik::kucuk_harf(metin);
     let sehirler = [
         ("izmir", "İzmir"),
         ("istanbul", "İstanbul"),
@@ -150,7 +150,7 @@ pub fn sehir_ayikla(metin: &str) -> String {
 
 /// Girdinin hava durumu sorgusu olup olmadığını kontrol eder.
 pub fn hava_sorgusu_mu(metin: &str) -> bool {
-    let k = metin.to_lowercase();
+    let k = crate::otomasyon::guvenlik::kucuk_harf(metin);
     k.contains("hava durumu")
         || k.contains("hava nasıl")
         || k.contains("hava nasil")
@@ -166,6 +166,8 @@ mod tests {
     #[test]
     fn test_sehir_ayikla() {
         assert_eq!(sehir_ayikla("izmirde hava durumu kaç"), "İzmir");
+        assert_eq!(sehir_ayikla("İzmir'de hava durumu"), "İzmir");
+        assert_eq!(sehir_ayikla("İSTANBUL hava"), "İstanbul");
         assert_eq!(sehir_ayikla("hava nasıl"), "Istanbul");
     }
 

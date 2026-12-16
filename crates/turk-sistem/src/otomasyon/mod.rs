@@ -2,6 +2,7 @@
 
 pub mod araclar;
 pub mod derleyici;
+pub mod guvenlik;
 pub mod kod_ustasi;
 pub mod notlar;
 pub mod refaktor;
@@ -34,7 +35,8 @@ pub use sistem::{
     terminal_komutu_calistir, turk_sistem_veri_dizini, SistemDurumu,
 };
 pub use vekil::{
-    os_seviyesi_kontrol, SistemVekili, VekilKomut, VekilOlay, TURK_VEKIL_OPTIMIZE_MESAJ,
+    os_seviyesi_kontrol, secili_surecleri_sonlandir, surec_adaylari, vekil_metin_karari,
+    SistemVekili, VekilKomut, VekilMetinKarari, VekilOlay, TURK_VEKIL_OPTIMIZE_MESAJ,
     TURK_VEKIL_UYARI_MESAJ,
 };
 pub use web::{canli_hava_durumu_cek, hava_sorgusu_mu, sehir_ayikla};

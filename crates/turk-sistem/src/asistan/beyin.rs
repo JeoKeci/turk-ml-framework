@@ -1,7 +1,8 @@
 //! TÜRK beyin katmanı — 3 aşamalı düşünce döngüsü (reasoning loop).
 
-use super::otonom_zincir_planlayici::{self, ZincirSonuc};
+use super::otonom_zincir_planlayici::{self, ZincirAdimi, ZincirSonuc};
 use crate::otomasyon::araclar::{self, AracCagrisiJson, AracKomut};
+use crate::otomasyon::guvenlik;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 use turk::error::{Result, TurkError};
@@ -38,10 +39,60 @@ pub trait Beyin: Send {
     fn yanit_uret(&mut self, kullanici: &str, hafiza_baglam: &str) -> Result<String>;
 }
 
+/// Kullanıcı onayı bekleyen işlem: tek araç ya da çok adımlı zincir.
+#[derive(Debug, Clone)]
+pub enum BekleyenIslem {
+    Arac {
+        girdi: String,
+        arac: AracKomut,
+    },
+    Zincir {
+        girdi: String,
+        plan: Vec<ZincirAdimi>,
+    },
+}
+
+impl BekleyenIslem {
+    /// Onay penceresinde gösterilecek satırlar.
+    pub fn ozet_satirlari(&self) -> Vec<String> {
+        match self {
+            Self::Arac { arac, .. } => vec![arac.ozet()],
+            Self::Zincir { plan, .. } => plan
+                .iter()
+                .enumerate()
+                .map(|(i, a)| {
+                    let ayrinti = if a.vekil_temizlik {
+                        "Vekil: yükü en yüksek en fazla 3 süreci sonlandır".to_string()
+                    } else if let Some(arac) = &a.arac {
+                        arac.ozet()
+                    } else {
+                        a.aciklama.clone()
+                    };
+                    format!("{}. {ayrinti}", i + 1)
+                })
+                .collect(),
+        }
+    }
+
+    fn etiket(&self) -> String {
+        match self {
+            Self::Arac { arac, .. } => arac.etiket().to_string(),
+            Self::Zincir { .. } => "otonom_zincir".into(),
+        }
+    }
+}
+
+/// Zincirin bir adımı dosya yazıyor, süreç başlatıyor ya da süreç sonlandırıyorsa `true`.
+fn zincir_onay_gerekir(plan: &[ZincirAdimi]) -> bool {
+    plan.iter()
+        .any(|a| a.vekil_temizlik || a.arac.as_ref().is_some_and(AracKomut::onay_gerekir))
+}
+
 /// Merkezi akıl — prompt → karar → araç → son cevap döngüsü
 pub struct AsistanBeyni {
     ic_beyin: KuralTabanliBeyin,
     gguf_yolu: Option<PathBuf>,
+    bekleyen: Option<BekleyenIslem>,
 }
 
 impl AsistanBeyni {
@@ -49,7 +100,72 @@ impl AsistanBeyni {
         Self {
             ic_beyin: KuralTabanliBeyin::yeni(),
             gguf_yolu: None,
+            bekleyen: None,
         }
+    }
+
+    /// Onay bekleyen işlem (varsa).
+    pub fn bekleyen_islem(&self) -> Option<&BekleyenIslem> {
+        self.bekleyen.as_ref()
+    }
+
+    /// Bekleyen işlemi kullanıcı onayıyla çalıştırır.
+    pub fn bekleyeni_onayla(&mut self) -> Result<String> {
+        let islem = self
+            .bekleyen
+            .take()
+            .ok_or_else(|| TurkError::ValueError("Onay bekleyen işlem yok.".into()))?;
+        guvenlik::denetim_kaydet(
+            "onaylandi",
+            &islem.etiket(),
+            &islem.ozet_satirlari().join(" | "),
+        );
+        match islem {
+            BekleyenIslem::Arac { girdi, arac } => {
+                let ham = araclar::arac_calistir(&arac)?;
+                Ok(self.arac_sonucunu_yorumla(&girdi, &arac, &ham))
+            }
+            BekleyenIslem::Zincir { girdi, plan } => {
+                let sonuc = otonom_zincir_planlayici::zincir_yurut(&plan)?;
+                Ok(zincir_yanit_bicimlendir(&girdi, sonuc))
+            }
+        }
+    }
+
+    /// Bekleyen işlemi çalıştırmadan iptal eder.
+    pub fn bekleyeni_reddet(&mut self) -> Option<String> {
+        let islem = self.bekleyen.take()?;
+        guvenlik::denetim_kaydet(
+            "reddedildi",
+            &islem.etiket(),
+            &islem.ozet_satirlari().join(" | "),
+        );
+        Some(format!(
+            "İşlem iptal edildi, hiçbir şey çalıştırılmadı: {}",
+            islem.ozet_satirlari().join("; ")
+        ))
+    }
+
+    fn onaya_birak(&mut self, islem: BekleyenIslem) -> String {
+        if let Some(eski) = self.bekleyen.take() {
+            guvenlik::denetim_kaydet(
+                "iptal_yeni_istek",
+                &eski.etiket(),
+                &eski.ozet_satirlari().join(" | "),
+            );
+        }
+        let satirlar = islem.ozet_satirlari();
+        guvenlik::denetim_kaydet("onay_istendi", &islem.etiket(), &satirlar.join(" | "));
+        self.bekleyen = Some(islem);
+        format!(
+            "⚠ Onay gerekiyor — bu işlem dosya yazar, süreç başlatır ya da sonlandırır:\n{}\n\
+             Onay penceresinden «Onayla» ya da «Reddet» seç.",
+            satirlar
+                .iter()
+                .map(|s| format!("• {s}"))
+                .collect::<Vec<_>>()
+                .join("\n")
+        )
     }
 
     pub fn gguf_model_ayarla(&mut self, yol: PathBuf) {
@@ -98,8 +214,15 @@ impl AsistanBeyni {
     pub fn dusunce_dongusu(&mut self, girdi: &str, hafiza_baglam: &str) -> Result<String> {
         // ALPER v0.3: çok adımlı zincir önceliği
         if otonom_zincir_planlayici::cok_adimli_mi(girdi) {
-            if let Some(sonuc) = otonom_zincir_planlayici::otonom_zincir_planla_ve_yurut(girdi) {
-                return Ok(zincir_yanit_bicimlendir(girdi, sonuc?));
+            if let Some(plan) = otonom_zincir_planlayici::plan_olustur(girdi) {
+                if zincir_onay_gerekir(&plan) {
+                    return Ok(self.onaya_birak(BekleyenIslem::Zincir {
+                        girdi: girdi.to_string(),
+                        plan,
+                    }));
+                }
+                let sonuc = otonom_zincir_planlayici::zincir_yurut(&plan)?;
+                return Ok(zincir_yanit_bicimlendir(girdi, sonuc));
             }
         }
 
@@ -126,6 +249,13 @@ impl AsistanBeyni {
                 };
                 let arac_komut = araclar::AracKomut::json_den(&json)
                     .ok_or_else(|| TurkError::RuntimeError("Geçersiz araç çağrısı.".into()))?;
+
+                if arac_komut.onay_gerekir() {
+                    return Ok(self.onaya_birak(BekleyenIslem::Arac {
+                        girdi: girdi.to_string(),
+                        arac: arac_komut,
+                    }));
+                }
 
                 // Aşama 2: Rust otomasyonu
                 let ham_sonuc = araclar::arac_calistir(&arac_komut)?;
@@ -314,7 +444,7 @@ impl Beyin for KuralTabanliBeyin {
     }
 
     fn yanit_uret(&mut self, kullanici: &str, _hafiza_baglam: &str) -> Result<String> {
-        let k = kullanici.to_lowercase();
+        let k = crate::otomasyon::guvenlik::kucuk_harf(kullanici);
 
         if k.contains("merhaba") || k.contains("selam") || k == "hey" {
             return Ok("Merhaba! Ben TÜRK — yerel kişisel yapay zeka sistemin. \
@@ -338,7 +468,7 @@ impl Beyin for KuralTabanliBeyin {
 
 /// Yerel LLM bağlanana kadar samimi sohbet yanıtları (araç tetiklemez).
 fn sohbet_fallback(kullanici: &str, _hafiza_baglam: &str) -> String {
-    let k = kullanici.to_lowercase();
+    let k = crate::otomasyon::guvenlik::kucuk_harf(kullanici);
 
     // Yaş / doğum / yapım tarihi
     if k.contains("kaç yaş")
@@ -448,9 +578,62 @@ mod tests {
 
     #[test]
     fn test_dusunce_dongusu_proje_kontrol() {
+        guvenlik::test_ortami();
         let mut beyin = AsistanBeyni::yeni();
         let y = beyin.dusunce_dongusu("hata var mı", "").unwrap();
+        assert!(y.contains("Onay gerekiyor"), "{y}");
+        assert!(beyin.bekleyen_islem().is_some());
+        let y = beyin.bekleyeni_onayla().unwrap();
         assert!(y.contains("Araç: proje_kontrol"));
+        assert!(beyin.bekleyen_islem().is_none());
+    }
+
+    #[test]
+    fn yazan_arac_onaysiz_calismaz() {
+        let kok = guvenlik::test_ortami();
+        let yol = kok.join("onaysiz.txt");
+        let _ = std::fs::remove_file(&yol);
+        let mut beyin = AsistanBeyni::yeni();
+        let komut = format!(
+            "{{\"arac\":\"dosya_yaz\",\"parametre\":\"{}\",\"parametre2\":\"x\"}}",
+            yol.display().to_string().replace('\\', "/")
+        );
+        let y = beyin.dusunce_dongusu(&komut, "").unwrap();
+        assert!(y.contains("Onay gerekiyor"), "{y}");
+        assert!(!yol.exists());
+        let iptal = beyin.bekleyeni_reddet().unwrap();
+        assert!(iptal.contains("iptal"));
+        assert!(!yol.exists());
+        assert!(beyin.bekleyeni_onayla().is_err());
+        assert!(!yol.exists());
+    }
+
+    #[test]
+    fn kabuk_komutu_onaysiz_calismaz() {
+        guvenlik::test_ortami();
+        let mut beyin = AsistanBeyni::yeni();
+        let y = beyin.dusunce_dongusu("çalıştır: echo selam", "").unwrap();
+        assert!(
+            y.contains("Onay gerekiyor") && y.contains("echo selam"),
+            "{y}"
+        );
+        let y = beyin.bekleyeni_onayla().unwrap();
+        assert!(y.contains("selam"), "{y}");
+    }
+
+    #[test]
+    fn vekil_temizligi_iceren_zincir_onay_bekler() {
+        guvenlik::test_ortami();
+        let mut beyin = AsistanBeyni::yeni();
+        let y = beyin
+            .dusunce_dongusu("Sistemi kontrol et, temizle ve ardından src/lib.rs dosyasını refaktör edip kararlı derle", "")
+            .unwrap();
+        assert!(y.contains("Onay gerekiyor") && y.contains("Vekil"), "{y}");
+        assert!(matches!(
+            beyin.bekleyen_islem(),
+            Some(BekleyenIslem::Zincir { .. })
+        ));
+        assert!(beyin.bekleyeni_reddet().is_some());
     }
 
     #[test]

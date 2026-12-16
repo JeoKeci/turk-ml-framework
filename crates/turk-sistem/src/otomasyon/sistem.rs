@@ -175,7 +175,14 @@ pub fn dosya_yaz(yol: &str, icerik: &str) -> String {
     if yol.trim().is_empty() {
         return "Hata: dosya yolu boş.".into();
     }
-    match std::fs::write(yol, icerik) {
+    let hedef = match super::guvenlik::yazma_yolu_dogrula(Path::new(yol)) {
+        Ok(h) => h,
+        Err(e) => return format!("Hata: {e}"),
+    };
+    if let Err(e) = super::guvenlik::yedek_al(&hedef) {
+        return format!("Hata: {e}");
+    }
+    match std::fs::write(&hedef, icerik) {
         Ok(()) => format!(
             "Dosya kaydedildi: {yol} ({} karakter)",
             icerik.chars().count()
@@ -191,6 +198,12 @@ pub fn dosya_olustur(yol: &str, icerik: &str) -> String {
     } else {
         dosya_yolunu_hazirla(yol)
     };
+    if let Err(e) = super::guvenlik::yazma_yolu_dogrula(Path::new(&hedef)) {
+        return format!("Hata: {e}");
+    }
+    if let Err(e) = super::guvenlik::yedek_al(Path::new(&hedef)) {
+        return format!("Hata: {e}");
+    }
 
     if let Some(ust) = Path::new(&hedef).parent() {
         if !ust.as_os_str().is_empty() {
@@ -272,16 +285,21 @@ pub fn proje_kontrol(yol: &str) -> String {
             dir.display()
         );
     }
+    if let Err(e) = super::guvenlik::yazma_yolu_dogrula(&dir) {
+        return format!("✗ {e}");
+    }
 
-    let cikti = cargo_komutu()
-        .args([
-            "check",
-            "--message-format=json",
-            "--features",
-            "turk_sistem",
-        ])
-        .current_dir(&dir)
-        .output();
+    let cikti = super::guvenlik::zaman_asimli_calistir(
+        cargo_komutu()
+            .args([
+                "check",
+                "--message-format=json",
+                "--features",
+                "turk_sistem",
+            ])
+            .current_dir(&dir),
+        super::guvenlik::CARGO_ZAMAN_ASIMI,
+    );
 
     match cikti {
         Ok(out) => {
@@ -383,11 +401,16 @@ pub fn proje_derle(yol: &str) -> String {
     if !dir.is_dir() {
         return format!("Proje dizini bulunamadı: {yol}");
     }
+    if let Err(e) = super::guvenlik::yazma_yolu_dogrula(dir) {
+        return format!("✗ {e}");
+    }
 
-    let cikti = cargo_komutu()
-        .args(["check", "--features", "turk_sistem"])
-        .current_dir(dir)
-        .output();
+    let cikti = super::guvenlik::zaman_asimli_calistir(
+        cargo_komutu()
+            .args(["check", "--features", "turk_sistem"])
+            .current_dir(dir),
+        super::guvenlik::CARGO_ZAMAN_ASIMI,
+    );
 
     match cikti {
         Ok(out) => {
@@ -424,16 +447,20 @@ pub fn surec_baslat(komut: &str) -> Result<String> {
     }
 
     #[cfg(windows)]
-    let cikti = Command::new("cmd")
-        .args(["/C", komut])
-        .output()
-        .map_err(|e| TurkError::RuntimeError(format!("Süreç başlatılamadı: {e}")))?;
-
+    let mut kabuk = {
+        let mut k = Command::new("cmd");
+        k.args(["/C", komut]);
+        k
+    };
     #[cfg(not(windows))]
-    let cikti = Command::new("sh")
-        .args(["-c", komut])
-        .output()
-        .map_err(|e| TurkError::RuntimeError(format!("Süreç başlatılamadı: {e}")))?;
+    let mut kabuk = {
+        let mut k = Command::new("sh");
+        k.args(["-c", komut]);
+        k
+    };
+    let cikti =
+        super::guvenlik::zaman_asimli_calistir(&mut kabuk, super::guvenlik::KABUK_ZAMAN_ASIMI)
+            .map_err(TurkError::RuntimeError)?;
 
     let stdout = String::from_utf8_lossy(&cikti.stdout);
     let stderr = String::from_utf8_lossy(&cikti.stderr);
@@ -535,7 +562,7 @@ mod tests {
 
     #[test]
     fn test_dosya_olustur() {
-        let dir = std::env::temp_dir().join("turk_test_not");
+        let dir = super::super::guvenlik::test_ortami().join("turk_test_not");
         let _ = std::fs::create_dir_all(&dir);
         let yol = dir.join("test_not.txt");
         let _ = std::fs::remove_file(&yol);

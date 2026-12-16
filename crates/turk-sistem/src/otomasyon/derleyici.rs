@@ -55,17 +55,20 @@ pub fn cargo_check_json(proje_yolu: &str) -> Result<CargoCheckSonuc, String> {
     if !dir.join("Cargo.toml").is_file() {
         return Err(format!("Cargo.toml bulunamadı: {}", dir.display()));
     }
+    super::guvenlik::yazma_yolu_dogrula(&dir)?;
 
-    let out = cargo_komutu()
-        .args([
-            "check",
-            "--message-format=json",
-            "--features",
-            "turk_sistem",
-        ])
-        .current_dir(&dir)
-        .output()
-        .map_err(|e| format!("cargo çalıştırılamadı: {e}"))?;
+    let out = super::guvenlik::zaman_asimli_calistir(
+        cargo_komutu()
+            .args([
+                "check",
+                "--message-format=json",
+                "--features",
+                "turk_sistem",
+            ])
+            .current_dir(&dir),
+        super::guvenlik::CARGO_ZAMAN_ASIMI,
+    )
+    .map_err(|e| format!("cargo çalıştırılamadı: {e}"))?;
 
     let stdout = String::from_utf8_lossy(&out.stdout);
     let stderr = String::from_utf8_lossy(&out.stderr);

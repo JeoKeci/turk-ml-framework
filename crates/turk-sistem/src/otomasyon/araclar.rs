@@ -1,6 +1,7 @@
 //! TÜRK araç (tool calling) kaydı — JSON ve doğal dil → sistem eylemleri.
 
 use super::derleyici::otonom_derle_rapor;
+use super::guvenlik::{self, harf_duyarsiz_bul, kucuk_harf};
 use super::kod_ustasi::{self, kod_yaz_uygula};
 use super::notlar::hafiza_tara_ozet;
 use super::refaktor::proje_refaktor_yurut;
@@ -89,6 +90,89 @@ impl AracKomut {
         }
     }
 
+    /// Araç dosya yazıyor, süreç başlatıyor ya da kod değiştiriyorsa `true`:
+    /// bu araçlar kullanıcı onayı olmadan çalıştırılmaz.
+    pub fn onay_gerekir(&self) -> bool {
+        match self {
+            Self::DosyaListele { .. }
+            | Self::SistemDurumu
+            | Self::HafizaTara { .. }
+            | Self::WebArama { .. } => false,
+            Self::TerminalKomut { .. }
+            | Self::ProjeDerle { .. }
+            | Self::ProjeKontrol { .. }
+            | Self::DosyaYaz { .. }
+            | Self::DosyaOlustur { .. }
+            | Self::KodYaz { .. }
+            | Self::OtonomDerle { .. }
+            | Self::ProjeRefaktor { .. } => true,
+        }
+    }
+
+    /// Onay penceresinde ve denetim kaydında gösterilen tek satırlık açıklama.
+    pub fn ozet(&self) -> String {
+        fn kisalt(m: &str) -> String {
+            const SINIR: usize = 200;
+            if m.chars().count() > SINIR {
+                format!("{}…", m.chars().take(SINIR).collect::<String>())
+            } else {
+                m.to_string()
+            }
+        }
+        match self {
+            Self::DosyaListele { yol } => format!("Dizini listele: {yol}"),
+            Self::TerminalKomut { komut } => format!("Kabuk komutu çalıştır: {}", kisalt(komut)),
+            Self::SistemDurumu => "Sistem durumunu oku".into(),
+            Self::ProjeDerle { yol } => {
+                format!("cargo check çalıştır (derleme betikleri dahil): {yol}")
+            }
+            Self::ProjeKontrol { yol } => {
+                format!("cargo check çalıştır (derleme betikleri dahil): {yol}")
+            }
+            Self::DosyaYaz { yol, icerik } => format!(
+                "Dosyaya yaz: {yol} ({} karakter, varsa eskisi yedeklenir)",
+                icerik.chars().count()
+            ),
+            Self::DosyaOlustur { yol, icerik } => format!(
+                "Dosya oluştur: {} ({} karakter)",
+                if yol.is_empty() { "not klasörü" } else { yol },
+                icerik.chars().count()
+            ),
+            Self::HafizaTara { anahtar_kelime } => format!("Notlarda ara: {anahtar_kelime}"),
+            Self::WebArama { sorgu } => format!("Web sorgusu: {sorgu}"),
+            Self::KodYaz {
+                yol,
+                icerik,
+                enjekte_hedef,
+            } => match enjekte_hedef {
+                Some(h) => format!(
+                    "Koda ekle: {yol}, «{}» satırının altına {} satır (dosya yedeklenir)",
+                    kisalt(h),
+                    icerik.lines().count()
+                ),
+                None => format!(
+                    "Kod dosyası yaz: {yol} ({} satır, varsa eskisi yedeklenir)",
+                    icerik.lines().count()
+                ),
+            },
+            Self::OtonomDerle {
+                yol,
+                uyarilari_temizle,
+            } => format!(
+                "Otonom derleme döngüsü: {yol} (cargo check + otomatik onarım{})",
+                if *uyarilari_temizle {
+                    ", uyarı temizliği"
+                } else {
+                    ""
+                }
+            ),
+            Self::ProjeRefaktor { yol, istek } => format!(
+                "Refaktör: {yol} — {} (dosya düzenlenir, yedeklenir, sonra derlenir)",
+                kisalt(istek)
+            ),
+        }
+    }
+
     pub fn json_den(cagri: &AracCagrisiJson) -> Option<Self> {
         let ad = cagri.arac.to_lowercase().replace('-', "_");
         match ad.as_str() {
@@ -160,8 +244,28 @@ impl AracKomut {
     }
 }
 
-/// Aracı çalıştır ve ham sonuç döndür
+/// Aracı çalıştır ve ham sonuç döndür.
+///
+/// Onay gerektiren araçlar (`AracKomut::onay_gerekir`) buraya yalnızca kullanıcı
+/// onayından sonra gelmelidir; bu kararı `AsistanBeyni` verir. Her çağrı denetim
+/// kaydına yazılır.
 pub fn arac_calistir(arac: &AracKomut) -> Result<String> {
+    if arac.onay_gerekir() {
+        guvenlik::denetim_kaydet("calistiriliyor", arac.etiket(), &arac.ozet());
+    }
+    let sonuc = arac_calistir_ic(arac);
+    if arac.onay_gerekir() {
+        let durum = match &sonuc {
+            Ok(m) if m.starts_with("Hata:") || m.contains('✗') => "basarisiz",
+            Ok(_) => "tamamlandi",
+            Err(_) => "hata",
+        };
+        guvenlik::denetim_kaydet(durum, arac.etiket(), &arac.ozet());
+    }
+    sonuc
+}
+
+fn arac_calistir_ic(arac: &AracKomut) -> Result<String> {
     Ok(match arac {
         AracKomut::DosyaListele { yol } => {
             let liste = dosyalari_listele(yol);
@@ -244,7 +348,7 @@ pub fn metin_arac_niyeti(metin: &str) -> bool {
     if json_icerik_ayikla(metin).is_some() {
         return true;
     }
-    let k = metin.to_lowercase();
+    let k = kucuk_harf(metin);
     if kod_yaz_niyeti_mi(&k) || otonom_derle_niyeti_mi(&k) || refaktor_niyeti_mi(&k) {
         return true;
     }
@@ -316,7 +420,7 @@ pub fn metinden_arac_ayikla(metin: &str) -> Option<AracKomut> {
     if !metin_arac_niyeti(metin) {
         return None;
     }
-    let k = metin.to_lowercase();
+    let k = kucuk_harf(metin);
 
     if refaktor_niyeti_mi(&k) {
         if let Some(arac) = refaktor_ayikla(metin) {
@@ -480,7 +584,7 @@ fn otonom_derle_niyeti_mi(k: &str) -> bool {
 }
 
 fn kod_yaz_ayikla(metin: &str) -> Option<AracKomut> {
-    let k = metin.to_lowercase();
+    let k = kucuk_harf(metin);
     let mut yol = kod_ustasi::rs_yol_ayikla(metin)
         .or_else(|| yol_ayikla(metin).filter(|y| y.ends_with(".rs") || y.contains('/')))?;
 
@@ -522,7 +626,7 @@ fn hafiza_anahtar_ayikla(metin: &str) -> String {
         return icerik;
     }
 
-    let k = metin.to_lowercase();
+    let k = kucuk_harf(metin);
 
     if k.contains("selam verdiğim") || k.contains("selam verdigi") {
         return "selam".into();
@@ -542,8 +646,8 @@ fn hafiza_anahtar_ayikla(metin: &str) -> String {
         "hafızada",
         "hafizada",
     ] {
-        if let Some(pos) = k.find(tetik) {
-            let kalan = metin[pos + tetik.len()..].trim();
+        if let Some((_, son)) = harf_duyarsiz_bul(metin, tetik) {
+            let kalan = metin[son..].trim();
             let temiz = kalan
                 .trim_matches(|c: char| c == '?' || c == '.' || c == '!' || c == ',')
                 .trim();
@@ -602,7 +706,6 @@ fn dosya_olustur_ayikla(metin: &str) -> Option<(String, String)> {
         }
     }
 
-    let k = metin.to_lowercase();
     for tetik in [
         "not al",
         "şunu kaydet",
@@ -613,8 +716,8 @@ fn dosya_olustur_ayikla(metin: &str) -> Option<(String, String)> {
         "dosya oluştur",
         "dosya olustur",
     ] {
-        if let Some(pos) = k.find(tetik) {
-            let icerik = metin[pos + tetik.len()..].trim();
+        if let Some((_, son)) = harf_duyarsiz_bul(metin, tetik) {
+            let icerik = metin[son..].trim();
             if !icerik.is_empty() {
                 if let Some(yol) = yol_ayikla(icerik) {
                     let metin_kalan = icerik
@@ -661,10 +764,9 @@ fn komut_ayikla(metin: &str) -> Option<String> {
         "komut:",
         "run:",
     ];
-    let k = metin.to_lowercase();
     for t in tetikleyiciler {
-        if let Some(pos) = k.find(t) {
-            let geri_kalan = metin[pos + t.len()..].trim();
+        if let Some((_, son)) = harf_duyarsiz_bul(metin, t) {
+            let geri_kalan = metin[son..].trim();
             if !geri_kalan.is_empty() {
                 return Some(geri_kalan.to_string());
             }
@@ -784,6 +886,35 @@ mod tests {
             metinden_arac_ayikla("Projedeki uyarıları kontrol et ve kod_ustasi ile temizle"),
             Some(AracKomut::OtonomDerle { .. })
         ));
+    }
+
+    #[test]
+    fn buyuk_i_iceren_komut_dogru_ayiklanir() {
+        let arac = metinden_arac_ayikla("İSTANBUL İÇİN çalıştır: echo selam").unwrap();
+        match arac {
+            AracKomut::TerminalKomut { komut } => assert_eq!(komut, "echo selam"),
+            diger => panic!("beklenmeyen araç: {diger:?}"),
+        }
+        // Eskiden küçük harfli kopyadaki dizin özgün metinde kullanılıyordu: panik ya da kayma
+        let arac = metinden_arac_ayikla("İİİİ başlat: ls").unwrap();
+        assert!(matches!(arac, AracKomut::TerminalKomut { komut } if komut == "ls"));
+        assert_eq!(
+            hafiza_anahtar_ayikla("İİ notumu bul İzmir planı"),
+            "İzmir planı"
+        );
+    }
+
+    #[test]
+    fn onay_siniflandirmasi() {
+        assert!(!AracKomut::SistemDurumu.onay_gerekir());
+        assert!(!AracKomut::DosyaListele { yol: ".".into() }.onay_gerekir());
+        assert!(AracKomut::TerminalKomut { komut: "ls".into() }.onay_gerekir());
+        assert!(AracKomut::KodYaz {
+            yol: "a.rs".into(),
+            icerik: String::new(),
+            enjekte_hedef: None
+        }
+        .onay_gerekir());
     }
 
     #[test]

@@ -1,0 +1,23 @@
+# TÜRK — çok dosyalı proje (0.7.2)
+# Çalıştır: cargo run -- run examples/cok_dosyali/ana.turk
+#
+# ayarlar.turk  ortak ayarlar
+# modeller.turk model kurucuları ve eğitim işlevi (ayarlar.turk'ü kullanır)
+
+kullan "ayarlar"
+kullan "modeller"
+kullan metin
+kullan zaman
+
+tohum(42)
+veri = veri_yukle(AYAR["veri"], bolme=AYAR["bolme"])
+bas = zaman.sayac()
+
+her gizli icin [8, 32] {
+    sonuc = egit_ve_olc(siniflandirici(veri.ozellik_sayisi, gizli), veri)
+    yazdir(metin.bicimle(
+        "gizli={}: kayıp {}, doğrulama doğruluğu {}",
+        gizli, yuvarla(sonuc["kayip"], 4), yuvarla(sonuc["dogruluk"], 3)
+    ))
+}
+yazdir("Süre (sn) ölçüldü:", zaman.sayac() - bas >= 0)

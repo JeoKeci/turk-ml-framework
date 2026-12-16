@@ -58,6 +58,5 @@ Başlamadan önce issue'ya "üstleniyorum" yazın; takıldığınızda sorun.
 
 ## Zor
 
-- **`kullan "katmanlar.turk"`** ile dosya içe aktarma (`src/betik/mod.rs`, döngüsel içe aktarma koruması).
 - **Gerçek `.onnx` (protobuf) dışa aktarma** — şu an ONNX uyumlu JSON yazılıyor (`src/onnx.rs`).
 - **Çok başlıklı dikkat** (`dikkat(..., baslik=4)`) ve öğrenilen konum gömmeleri.

@@ -26,13 +26,15 @@
 use crate::arguman::{Arg, Argumanlar};
 use crate::dil::{TurkDil, Value};
 use crate::error::{Result, TurkError};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fmt;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use nesne::Nesne;
 
 mod ayristirici;
+mod modul;
 mod nesne;
 mod sozcuk;
 
@@ -98,6 +100,8 @@ pub enum Deger {
     Veri(Nesne<nesne::VeriNesnesi>),
     /// `Adam(0.001)`
     Optimizer(Nesne<nesne::OptimizerTarifi>),
+    /// `kullan matematik` ile tanımlanan standart kütüphane modülü
+    Modul(&'static str),
     Yok,
 }
 
@@ -114,6 +118,7 @@ impl Deger {
             Deger::Katman(_) => "katman",
             Deger::Veri(_) => "veri",
             Deger::Optimizer(_) => "optimizer",
+            Deger::Modul(_) => "modül",
             Deger::Yok => "yok",
         }
     }
@@ -127,6 +132,7 @@ impl Deger {
             Deger::Liste(l) | Deger::Demet(l) => !l.is_empty(),
             Deger::Sozluk(s) => !s.is_empty(),
             Deger::Model(_) | Deger::Katman(_) | Deger::Veri(_) | Deger::Optimizer(_) => true,
+            Deger::Modul(_) => true,
             Deger::Yok => false,
         }
     }
@@ -155,7 +161,7 @@ impl Deger {
                     .collect::<Vec<_>>()
                     .join(", ")
             ),
-            Deger::Sozluk(_) | Deger::Model(_) | Deger::Veri(_) => {
+            Deger::Sozluk(_) | Deger::Model(_) | Deger::Veri(_) | Deger::Modul(_) => {
                 format!("\"{}\"", self.to_string().replace('"', "\\\""))
             }
             Deger::Katman(k) => format!("{}({})", katla(&k.ad), k.argumanlar.kaynak()),
@@ -199,6 +205,7 @@ impl fmt::Display for Deger {
             Deger::Katman(k) => write!(f, "{}", nesne::katman_metni(k)),
             Deger::Veri(v) => write!(f, "{}", nesne::veri_metni(v)),
             Deger::Optimizer(o) => write!(f, "{}", nesne::optimizer_metni(o)),
+            Deger::Modul(m) => write!(f, "<modül {m}>"),
             Deger::Yok => write!(f, "yok"),
         }
     }
@@ -363,6 +370,11 @@ enum Deyim {
     Devam {
         satir: usize,
     },
+    /// `kullan matematik` ya da `kullan "yardimci.turk"`
+    Kullan {
+        hedef: Kullanim,
+        satir: usize,
+    },
     /// `dene { … } yakala hata { … }`
     Dene {
         govde: Vec<Deyim>,
@@ -370,6 +382,14 @@ enum Deyim {
         yakala: Vec<Deyim>,
         satir: usize,
     },
+}
+
+#[derive(Debug, Clone)]
+enum Kullanim {
+    /// Standart kütüphane modülü (yazıldığı gibi)
+    Modul(String),
+    /// Başka bir `.turk` dosyası
+    Dosya(String),
 }
 
 #[derive(Debug)]
@@ -533,6 +553,12 @@ struct Yorumlayici<'d, 'g> {
     ozet: BetikOzeti,
     derinlik: usize,
     dongu_derinligi: usize,
+    /// `kullan "x.turk"` yollarının göreli olduğu dizin (çalışan dosyanınki)
+    dizin: Option<PathBuf>,
+    /// Şu anda yüklenmekte olan dosyalar (döngüsel içe aktarmayı bulmak için)
+    yigin: Vec<PathBuf>,
+    /// Daha önce yüklenmiş dosyalar: ikinci `kullan` bir şey yapmaz
+    yuklenenler: HashSet<PathBuf>,
 }
 
 /// Değişkenleri ve işlevleri birden çok çalıştırma arasında tutar (REPL için).
@@ -540,6 +566,7 @@ struct Yorumlayici<'d, 'g> {
 pub struct Oturum {
     kapsamlar: Vec<HashMap<String, Deger>>,
     islevler: HashMap<String, Rc<Islev>>,
+    yuklenenler: HashSet<PathBuf>,
 }
 
 impl Oturum {
@@ -562,6 +589,26 @@ pub fn calistir(
     oturumda_calistir(dil, &mut Oturum::default(), kaynak, kontrol, gozlemci)
 }
 
+/// `yol`daki dosyadan okunmuş `kaynak`ı çalıştırır. [`calistir`]dan farkı:
+/// `kullan "x.turk"` yolları bu dosyanın dizinine göre çözülür ve dosyanın
+/// kendisini içe aktarmak döngüsel içe aktarma hatası verir.
+pub fn dosya_calistir(
+    dil: &mut TurkDil,
+    yol: &Path,
+    kaynak: &str,
+    kontrol: bool,
+    gozlemci: &mut dyn FnMut(BetikOlay),
+) -> Result<BetikOzeti> {
+    calistir_ic(
+        dil,
+        &mut Oturum::default(),
+        kaynak,
+        Some(yol),
+        kontrol,
+        gozlemci,
+    )
+}
+
 /// [`calistir`] gibi, ama değişkenler ve işlevler `oturum`da kalır.
 pub fn oturumda_calistir(
     dil: &mut TurkDil,
@@ -570,7 +617,19 @@ pub fn oturumda_calistir(
     kontrol: bool,
     gozlemci: &mut dyn FnMut(BetikOlay),
 ) -> Result<BetikOzeti> {
+    calistir_ic(dil, oturum, kaynak, None, kontrol, gozlemci)
+}
+
+fn calistir_ic(
+    dil: &mut TurkDil,
+    oturum: &mut Oturum,
+    kaynak: &str,
+    yol: Option<&Path>,
+    kontrol: bool,
+    gozlemci: &mut dyn FnMut(BetikOlay),
+) -> Result<BetikOzeti> {
     let deyimler = ayristir(kaynak)?;
+    let tam_yol = yol.map(|y| std::fs::canonicalize(y).unwrap_or_else(|_| y.to_path_buf()));
     let mut kapsamlar = std::mem::take(&mut oturum.kapsamlar);
     if kapsamlar.is_empty() {
         kapsamlar.push(HashMap::new());
@@ -584,6 +643,12 @@ pub fn oturumda_calistir(
         ozet: BetikOzeti::default(),
         derinlik: 0,
         dongu_derinligi: 0,
+        dizin: tam_yol
+            .as_deref()
+            .and_then(Path::parent)
+            .map(Path::to_path_buf),
+        yigin: tam_yol.into_iter().collect(),
+        yuklenenler: std::mem::take(&mut oturum.yuklenenler),
     };
     // İşlevler tanımlandıkları satırdan önce de çağrılabilsin
     y.islevleri_kaydet(&deyimler);
@@ -592,6 +657,7 @@ pub fn oturumda_calistir(
     y.kapsamlar.truncate(1);
     oturum.kapsamlar = std::mem::take(&mut y.kapsamlar);
     oturum.islevler = std::mem::take(&mut y.islevler);
+    oturum.yuklenenler = std::mem::take(&mut y.yuklenenler);
     match sonuc? {
         Akis::Normal | Akis::Dondur(_) => Ok(y.ozet),
         Akis::Kir | Akis::Devam => unreachable!("döngü dışı kır/devam çalışırken yakalanır"),
@@ -737,6 +803,7 @@ impl Yorumlayici<'_, '_> {
             Deyim::Islev(islev) => {
                 self.islevler.insert(katla(&islev.ad), Rc::clone(islev));
             }
+            Deyim::Kullan { hedef, satir } => self.kullan(hedef, *satir)?,
             Deyim::Dene {
                 govde,
                 degisken,
@@ -792,6 +859,100 @@ impl Yorumlayici<'_, '_> {
         Ok(Akis::Normal)
     }
 
+    fn kullan(&mut self, hedef: &Kullanim, satir: usize) -> Result<()> {
+        if self.derinlik > 0 {
+            return Err(hata(
+                satir,
+                "'kullan' işlev içinde kullanılamaz; dosyanın başına yazın",
+            ));
+        }
+        match hedef {
+            Kullanim::Modul(ad) => {
+                let Some(modul) = modul::bul(&katla(ad)) else {
+                    let mut mesaj = format!("Bilinmeyen modül '{ad}'");
+                    match oneri(ad, modul::MODULLER.iter().copied()) {
+                        Some(o) => mesaj.push_str(&format!(" — '{o}' mi demek istediniz?")),
+                        None => mesaj.push_str(&format!(
+                            " (modüller: {}; bir dosya için: kullan \"{ad}.turk\")",
+                            modul::MODULLER.join(", ")
+                        )),
+                    }
+                    return Err(calisma_hatasi(satir, mesaj));
+                };
+                self.ata(ad, Deger::Modul(modul));
+                Ok(())
+            }
+            Kullanim::Dosya(yol) => self.dosya_kullan(yol, satir),
+        }
+    }
+
+    /// `kullan "x.turk"`: dosyanın işlevleri ve üst düzey değişkenleri bu
+    /// betikte tanımlı olur. Her dosya bir kez yüklenir.
+    fn dosya_kullan(&mut self, yol: &str, satir: usize) -> Result<()> {
+        let goreli = Path::new(yol);
+        let aday = match &self.dizin {
+            Some(d) if goreli.is_relative() => d.join(goreli),
+            _ => goreli.to_path_buf(),
+        };
+        // Uzantısız yazıldıysa `.turk` / `.türk` denenir
+        let bulunan = std::iter::once(aday.clone())
+            .chain(
+                aday.extension()
+                    .is_none()
+                    .then(|| ["turk", "türk"].map(|u| aday.with_extension(u)))
+                    .into_iter()
+                    .flatten(),
+            )
+            .find(|y| y.is_file())
+            .ok_or_else(|| {
+                TurkError::IOError(format!(
+                    "Satır {satir}: kullan: '{}' bulunamadı",
+                    aday.display()
+                ))
+            })?;
+        let tam = std::fs::canonicalize(&bulunan).unwrap_or(bulunan);
+        if let Some(i) = self.yigin.iter().position(|y| *y == tam) {
+            let zincir: Vec<String> = self.yigin[i..]
+                .iter()
+                .chain(std::iter::once(&tam))
+                .map(|y| dosya_adi(y))
+                .collect();
+            return Err(calisma_hatasi(
+                satir,
+                format!("Döngüsel içe aktarma: {}", zincir.join(" → ")),
+            ));
+        }
+        if self.yuklenenler.contains(&tam) {
+            return Ok(());
+        }
+        // Mesajlarda mümkünse çalışma dizinine göre yol
+        let goster = std::env::current_dir()
+            .ok()
+            .and_then(|c| tam.strip_prefix(c).ok().map(Path::to_path_buf))
+            .unwrap_or_else(|| tam.clone())
+            .display()
+            .to_string();
+        let kaynak = std::fs::read_to_string(&tam).map_err(|e| {
+            TurkError::IOError(format!("Satır {satir}: kullan: '{goster}' okunamadı: {e}"))
+        })?;
+        let deyimler = ayristir(&kaynak).map_err(|e| dosya_onekle(e, &goster))?;
+
+        let dizin = std::mem::replace(&mut self.dizin, tam.parent().map(Path::to_path_buf));
+        let dongu = std::mem::replace(&mut self.dongu_derinligi, 0);
+        self.yigin.push(tam.clone());
+        self.islevleri_kaydet(&deyimler);
+        let sonuc = self.blok(&deyimler);
+        self.yigin.pop();
+        self.dongu_derinligi = dongu;
+        self.dizin = dizin;
+        match sonuc.map_err(|e| dosya_onekle(e, &goster))? {
+            Akis::Normal | Akis::Dondur(_) => {}
+            Akis::Kir | Akis::Devam => unreachable!("döngü dışı kır/devam çalışırken yakalanır"),
+        }
+        self.yuklenenler.insert(tam);
+        Ok(())
+    }
+
     fn ata(&mut self, ad: &str, deger: Deger) {
         // İşlev içindeysek yerel kapsam; değişken dış kapsamda zaten varsa ona yazılmaz
         // (işlevler yalnızca kendi yerel değişkenlerini değiştirir).
@@ -832,7 +993,9 @@ impl Yorumlayici<'_, '_> {
                 None => {
                     let adlar = self.bilinen_adlar();
                     let mut mesaj = format!("Tanımsız değişken '{ad}'");
-                    if let Some(o) = oneri(ad, adlar.iter().map(String::as_str)) {
+                    if let Some(m) = modul::bul(&katla(ad)) {
+                        mesaj.push_str(&format!(" — modül için önce 'kullan {m}' yazın"));
+                    } else if let Some(o) = oneri(ad, adlar.iter().map(String::as_str)) {
                         mesaj.push_str(&format!(" — '{o}' mi demek istediniz?"));
                     }
                     return Err(calisma_hatasi(satir, mesaj));
@@ -898,6 +1061,9 @@ impl Yorumlayici<'_, '_> {
                     ));
                 }
                 let n = self.degerlendir(n, satir)?;
+                if let Deger::Modul(m) = n {
+                    return modul::sabit(m, ad, satir);
+                }
                 match nesne::uye(&n, ad, satir) {
                     Some(sonuc) => sonuc?,
                     None => uye(n, ad, satir)?,
@@ -936,6 +1102,9 @@ impl Yorumlayici<'_, '_> {
                         satir,
                         format!("'{ad}' yöntemi adlandırılmış argüman almaz ('{a}')"),
                     ));
+                }
+                if let Deger::Modul(m) = nesne {
+                    return modul::cagir(m, ad, degerler, satir, self.kontrol);
                 }
                 yontem(nesne, ad, degerler, satir)?
             }
@@ -1338,6 +1507,24 @@ impl Yorumlayici<'_, '_> {
     }
 }
 
+fn dosya_adi(yol: &Path) -> String {
+    yol.file_name()
+        .map(|a| a.to_string_lossy().into_owned())
+        .unwrap_or_else(|| yol.display().to_string())
+}
+
+/// İçe aktarılan dosyadaki hata: hangi dosyada olduğu mesajın başına yazılır
+/// (`[yol/x.turk] Satır 3: ...`). İç içe içe aktarmada en içteki dosya kalır.
+fn dosya_onekle(e: TurkError, yol: &str) -> TurkError {
+    e.mesaji_degistir(|m| {
+        if m.starts_with('[') {
+            m
+        } else {
+            format!("[{yol}] {m}")
+        }
+    })
+}
+
 /// Betik değeri → model komutu argümanı.
 fn deger_arg(d: &Deger) -> std::result::Result<Arg, String> {
     Ok(match d {
@@ -1353,7 +1540,7 @@ fn deger_arg(d: &Deger) -> std::result::Result<Arg, String> {
         Deger::Katman(k) => Arg::Cagri(katla(&k.ad), k.argumanlar.clone()),
         Deger::Optimizer(o) => Arg::Cagri(katla(&o.ad), o.argumanlar.clone()),
         Deger::Sozluk(_) => return Err("Model komutuna sözlük verilemez".into()),
-        Deger::Model(_) | Deger::Veri(_) => {
+        Deger::Model(_) | Deger::Veri(_) | Deger::Modul(_) => {
             return Err(format!(
                 "Bu komuta {} değeri verilemez; yöntemini kullanın (ör. model.egit(veri))",
                 d.tur_adi()
@@ -1372,7 +1559,8 @@ fn ifade_satiri(govde: &[Deyim]) -> Option<usize> {
         | Deyim::Dondur { satir, .. }
         | Deyim::Kir { satir }
         | Deyim::Devam { satir }
-        | Deyim::Dene { satir, .. } => Some(*satir),
+        | Deyim::Dene { satir, .. }
+        | Deyim::Kullan { satir, .. } => Some(*satir),
         _ => None,
     })
 }
@@ -2302,6 +2490,145 @@ yazdir(d > 0.9, k < 0.1)
     }
 
     #[test]
+    fn matematik_modulu() {
+        let c = calistir_yakala(
+            "kullan matematik\n\
+             yazdir(yuvarla(matematik.pi, 4), yuvarla(matematik.e, 3))\n\
+             yazdir(matematik.sin(0), matematik.cos(0), matematik.taban(-1.5), matematik.tavan(1.2))\n\
+             yazdir(matematik.ln(matematik.e), matematik.log(8, 2), matematik.log10(1000))\n\
+             yazdir(matematik.ustel(0), matematik.us(2, 10), matematik.isaret(-3), matematik.mutlak(-2))\n\
+             yazdir(matematik)",
+        )
+        .unwrap();
+        assert_eq!(
+            c,
+            vec![
+                "3.1416 2.718",
+                "0 1 -2 2",
+                "1 3 3",
+                "1 1024 -1 2",
+                "<modül matematik>",
+            ]
+        );
+    }
+
+    #[test]
+    fn metin_modulu_yerlesik_metin_islevini_bozmaz() {
+        let c = calistir_yakala(
+            "kullan metin\n\
+             yazdir(metin(5) + \"!\", metin.bicimle(\"{} / {}\", 3, \"a\"))\n\
+             yazdir(metin.birlestir([1, 2, 3], \"-\"), metin.birlestir([\"a\", \"b\"]))\n\
+             yazdir(metin.tekrarla(\"ab\", 3), metin.ters(\"çay\"), metin.sayi_mi(\" 2,5 \"), metin.sayi_mi(\"x\"))",
+        )
+        .unwrap();
+        assert_eq!(c, vec!["5! 3 / a", "1-2-3 ab", "ababab yaç doğru yanlış"]);
+    }
+
+    #[test]
+    fn dosya_modulu() {
+        let dizin = tempfile::tempdir().unwrap();
+        let yol = dizin.path().join("not.txt");
+        let yol = yol.display().to_string().replace('\\', "/");
+        let c = calistir_yakala(&format!(
+            "kullan dosya\n\
+             yazdir(dosya.var_mi(\"{yol}\"))\n\
+             dosya.yaz(\"{yol}\", \"bir\\n\")\n\
+             dosya.ekle(\"{yol}\", \"iki\")\n\
+             yazdir(dosya.var_mi(\"{yol}\"), dosya.satirlar(\"{yol}\"), uzunluk(dosya.oku(\"{yol}\")))"
+        ))
+        .unwrap();
+        assert_eq!(c, vec!["yanlış", "doğru [\"bir\", \"iki\"] 7"]);
+        let e = calistir_yakala("kullan dosya\ndosya.oku(\"/yok/boyle/bir/dosya.txt\")")
+            .unwrap_err()
+            .to_string();
+        assert!(
+            e.contains("Satır 2: dosya.oku('/yok/boyle/bir/dosya.txt')"),
+            "{e}"
+        );
+    }
+
+    #[test]
+    fn denetim_modunda_dosyaya_yazilmaz() {
+        let dizin = tempfile::tempdir().unwrap();
+        let yol = dizin.path().join("x.txt");
+        let yol_m = yol.display().to_string().replace('\\', "/");
+        let mut dil = TurkDil::new();
+        let mut cikti = Vec::new();
+        calistir(
+            &mut dil,
+            &format!(
+                "kullan dosya\ndosya.yaz(\"{yol_m}\", 1)\nyazdir(dosya.oku(\"{yol_m}\") == \"\")"
+            ),
+            true,
+            &mut |olay| {
+                if let BetikOlay::Yazdir(m) = olay {
+                    cikti.push(m.to_string());
+                }
+            },
+        )
+        .unwrap();
+        assert!(!yol.exists());
+        assert_eq!(cikti, vec!["doğru"]);
+    }
+
+    #[test]
+    fn zaman_modulu() {
+        let c = calistir_yakala(
+            "kullan zaman\n\
+             bas = zaman.sayac()\n\
+             zaman.bekle(0.01)\n\
+             yazdir(zaman.sayac() - bas >= 0.01, zaman.simdi() > 1700000000, uzunluk(zaman.tarih()))",
+        )
+        .unwrap();
+        assert_eq!(c, vec!["doğru doğru 19"]);
+    }
+
+    #[test]
+    fn modul_hatalari() {
+        let hata = |k: &str| calistir_yakala(k).unwrap_err().to_string();
+        let e = hata("yazdir(matematik.pi)");
+        assert!(e.contains("önce 'kullan matematik' yazın"), "{e}");
+        let e = hata("kullan matematk");
+        assert!(
+            e.contains("Bilinmeyen modül 'matematk'") && e.contains("'matematik'"),
+            "{e}"
+        );
+        let e = hata("kullan grafik");
+        assert!(e.contains("kullan \"grafik.turk\""), "{e}");
+        let e = hata("kullan matematik\nmatematik.sinn(1)");
+        assert!(
+            e.contains("'matematik' modülünde 'sinn' yok") && e.contains("'sin'"),
+            "{e}"
+        );
+        let e = hata("kullan matematik\nmatematik.sin(1, 2)");
+        assert!(
+            e.contains("Satır 2: 'matematik.sin' 1 argüman bekliyor, 2 verildi"),
+            "{e}"
+        );
+        let e = hata("kullan matematik\nx = matematik.sin");
+        assert!(e.contains("bir işlev; matematik.sin(...) yazın"), "{e}");
+        let e = hata("kullan matematik\nx = matematik.pi()");
+        assert!(e.contains("bir sabit"), "{e}");
+        let e = hata("kullan matematik\nmatematik.ln(0)");
+        assert!(e.contains("pozitif sayı bekleniyordu"), "{e}");
+        let e = hata("kullan metin\nmetin.bicimle(\"{} {}\", 1)");
+        assert!(e.contains("şablonda 2 '{}' var, 1 değer verildi"), "{e}");
+        let e = hata("kullan matematik\nmatematik.sin(x=1)");
+        assert!(e.contains("adlandırılmış argüman almaz"), "{e}");
+        let e = hata("islev f() {\n    kullan matematik\n}\nf()");
+        assert!(e.contains("'kullan' işlev içinde kullanılamaz"), "{e}");
+        let e = hata("kullan matematik\negit(matematik, 4)");
+        assert!(e.contains("modül değeri verilemez"), "{e}");
+        // `kullan` tek başına ya da atama hedefi olarak bir değişken adıdır
+        assert_eq!(
+            calistir_yakala("kullan = 3\nyazdir(kullan)").unwrap(),
+            vec!["3"]
+        );
+        let e = hata("kullan matematik metin");
+        assert!(e.contains("Kullanım: kullan modul_adi"), "{e}");
+    }
+
+    #[test]
     fn dene_yakala() {
         let c = calistir_yakala(
             "dene {\n    x = 1 / 0\n    yazdir(\"buraya gelmez\")\n} yakala hata {\n    yazdir(hata.tur, \"|\", hata.mesaj)\n}\n\
@@ -2402,6 +2729,9 @@ yazdir(uzunluk(tahmin(girdiler)) > 0)
             ozet: BetikOzeti::default(),
             derinlik: 0,
             dongu_derinligi: 0,
+            dizin: None,
+            yigin: Vec::new(),
+            yuklenenler: HashSet::new(),
         };
         let betikten = Argumanlar {
             konumsal: ifadeler
@@ -2663,6 +2993,9 @@ işlev topla_(l, ek) {
             "devam",
             "dene",
             "yakala",
+            "kullan",
+            "kullan \"x\"",
+            "kullan matematik",
             ".",
             ".buyuk(",
             "a=",

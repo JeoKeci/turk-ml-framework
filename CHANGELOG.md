@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **TÜRK dili: `kullan` ve standart kütüphane (0.7.2)** — `kullan "ayarlar.turk"` başka bir
+  dosyanın işlevlerini ve değişkenlerini alır: yol kullanan dosyanın dizinine göredir, her
+  dosya bir kez yüklenir, döngüsel içe aktarma hata verir, yüklenen dosyadaki hata dosya adını
+  ve satırını gösterir. `kullan matematik` / `metin` / `dosya` / `zaman` standart kütüphane
+  modüllerini açar (`matematik.sin(x)`, `metin.bicimle("{} / {}", a, b)`, `dosya.oku(yol)`,
+  `zaman.sayac()`). Çok dosyalı örnek: `examples/cok_dosyali/` (CI'da uçtan uca test
+  ediliyor, `tests/kullan.rs`)
 - **TÜRK dili: model, katman ve veri birer değer (0.7.1)** — `model = Model(Katman.Giris(100),
   Katman.Yogun(64, aktivasyon="relu"), ...)`, `model.derle(Adam(0.001), kayip=...)`,
   `gecmis = model.egit(veri, epoch=50)`, `model.dogruluk(veri.dogrulama)`, `model.kaydet(...)`.

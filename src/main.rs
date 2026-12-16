@@ -343,7 +343,7 @@ fn dosyayi_calistir(dosya_yolu: &str) -> Result<()> {
     println!("  \x1b[90m{}\x1b[0m", "─".repeat(54));
 
     let mut dil = TurkDil::new();
-    let sonuc = betik::calistir(&mut dil, &icerik, false, &mut |olay| match olay {
+    let sonuc = betik::dosya_calistir(&mut dil, yol, &icerik, false, &mut |olay| match olay {
         BetikOlay::KomutBasliyor { satir, kaynak } => info!("[{satir:>3}] {kaynak}"),
         BetikOlay::KomutSonucu { deger, .. } => deger_yazdir(deger),
         BetikOlay::Yazdir(metin) => println!("  {metin}"),
@@ -378,6 +378,16 @@ fn konum_ayikla(satir: &str) -> Option<(usize, usize, &str)> {
 /// için satır ve altında `^` işareti; yalnızca satırı bilinen hatada satır.
 fn betik_hatasini_goster(kaynak: &str, e: &TurkError) {
     let mesaj = e.to_string();
+    // `kullan` ile yüklenen bir dosyadaki hata: `[yol] Satır N: ...`. Gösterilen
+    // satır o dosyadan alınır.
+    let diger_dosya = mesaj
+        .split_once(": [")
+        .and_then(|(_, sonra)| sonra.split_once("] "))
+        .and_then(|(yol, _)| Some((yol, fs::read_to_string(yol).ok()?)));
+    if let Some((yol, _)) = &diger_dosya {
+        eprintln!("  \x1b[90m--> {yol}\x1b[0m");
+    }
+    let kaynak = diger_dosya.as_ref().map_or(kaynak, |(_, d)| d.as_str());
     let satirlar: Vec<&str> = kaynak.lines().collect();
     let goster = |no: usize, sutun: Option<usize>| {
         if let Some(s) = satirlar.get(no.saturating_sub(1)) {
@@ -430,7 +440,7 @@ fn dosyayi_kontrol_et(dosya_yolu: &str) -> Result<()> {
     println!("  \x1b[90m{}\x1b[0m", "─".repeat(54));
 
     let mut dil = TurkDil::new();
-    let sonuc = betik::calistir(&mut dil, &icerik, true, &mut |olay| {
+    let sonuc = betik::dosya_calistir(&mut dil, yol, &icerik, true, &mut |olay| {
         if let BetikOlay::KomutBasliyor { satir, kaynak } = olay {
             info!("[{satir:>3}] ✓ {kaynak}");
         }

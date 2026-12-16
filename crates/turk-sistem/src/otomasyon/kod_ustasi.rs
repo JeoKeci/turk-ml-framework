@@ -47,18 +47,8 @@ pub fn dosya_yaz(yol: &str, icerik: &str) -> Result<(), String> {
                 .map_err(|e| format!("Dizin oluşturulamadı ({}): {e}", ust.display()))?;
         }
     }
-    let gecici = path.with_extension(format!(
-        "{}turk-gecici",
-        path.extension()
-            .map(|e| format!("{}.", e.to_string_lossy()))
-            .unwrap_or_default()
-    ));
-    std::fs::write(&gecici, icerik)
-        .and_then(|_| std::fs::rename(&gecici, &path))
-        .map_err(|e| {
-            let _ = std::fs::remove_file(&gecici);
-            format!("Yazma hatası ({}): {e}", path.display())
-        })?;
+    guvenlik::atomik_yaz(&path, icerik.as_bytes())
+        .map_err(|e| format!("Yazma hatası ({}): {e}", path.display()))?;
     guvenlik::denetim_kaydet("yazildi", "kod_ustasi", &path.display().to_string());
     Ok(())
 }

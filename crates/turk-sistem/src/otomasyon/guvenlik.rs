@@ -185,6 +185,43 @@ pub fn yedek_al(yol: &Path) -> Result<Option<PathBuf>, String> {
     Ok(Some(hedef))
 }
 
+/// Dosyayı aynı dizindeki geçici bir dosya üzerinden yazar ve `rename` ile yerine koyar.
+///
+/// Geçici dosya her çağrıda benzersiz adla ve `create_new` ile açılır: o adda bir dosya ya
+/// da sembolik bağlantı zaten varsa takip edilmez, yazma başarısız olur. Böylece kökün
+/// içine konmuş bir bağlantıyla kök dışındaki bir dosya ezilemez.
+pub fn atomik_yaz(hedef: &Path, bayt: &[u8]) -> std::io::Result<()> {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static SAYAC: AtomicU64 = AtomicU64::new(0);
+    let ad = hedef
+        .file_name()
+        .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::InvalidInput, "dosya adı yok"))?;
+    let mut gecici_ad = std::ffi::OsString::from(".");
+    gecici_ad.push(ad);
+    gecici_ad.push(format!(
+        ".{}.{}.turk-gecici",
+        std::process::id(),
+        SAYAC.fetch_add(1, Ordering::Relaxed)
+    ));
+    let gecici = hedef.with_file_name(gecici_ad);
+    let mut dosya = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&gecici)?;
+    // Bu noktadan sonra geçici dosya bizim; hata olursa silinir.
+    let sonuc = dosya
+        .write_all(bayt)
+        .and_then(|_| dosya.sync_all())
+        .and_then(|_| {
+            drop(dosya);
+            std::fs::rename(&gecici, hedef)
+        });
+    if sonuc.is_err() {
+        let _ = std::fs::remove_file(&gecici);
+    }
+    sonuc
+}
+
 /// Denetim kaydına bir satır ekler. Kayıt yazılamazsa sessizce geçer (log'a yazar).
 pub fn denetim_kaydet(olay: &str, arac: &str, ayrinti: &str) {
     let dosya = ayar().denetim_dosyasi;
@@ -209,46 +246,97 @@ pub fn denetim_kaydet(olay: &str, arac: &str, ayrinti: &str) {
     }
 }
 
-/// Komutu süre sınırıyla çalıştırır; süre dolarsa süreci sonlandırır ve hata döndürür.
+/// Komutu süre sınırıyla çalıştırır; süre dolarsa süreci ve alt süreçlerini sonlandırır
+/// ve hata döndürür.
+///
+/// Komut kendi süreç grubunda (Unix) başlatılır; zaman aşımında bütün grup, Windows'ta
+/// `taskkill /T` ile bütün süreç ağacı sonlandırılır. Ana süreç bitse bile çıktı borusunu
+/// açık tutan bir alt süreç beklemeyi süre sınırının ötesine uzatamaz.
 pub fn zaman_asimli_calistir(komut: &mut Command, sure: Duration) -> Result<Output, String> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        komut.process_group(0);
+    }
     let mut cocuk = komut
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
         .map_err(|e| format!("Süreç başlatılamadı: {e}"))?;
+    let pid = cocuk.id();
 
-    fn oku(mut akis: impl Read + Send + 'static) -> std::thread::JoinHandle<Vec<u8>> {
+    fn oku(mut akis: impl Read + Send + 'static) -> std::sync::mpsc::Receiver<Vec<u8>> {
+        let (tx, rx) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
             let mut tampon = Vec::new();
             let _ = akis.read_to_end(&mut tampon);
-            tampon
-        })
+            let _ = tx.send(tampon);
+        });
+        rx
     }
     let stdout = cocuk.stdout.take().map(oku);
     let stderr = cocuk.stderr.take().map(oku);
 
-    let baslangic = Instant::now();
+    let zaman_asimi = || {
+        format!(
+            "Zaman aşımı: komut {} saniyede bitmedi ve sonlandırıldı.",
+            sure.as_secs()
+        )
+    };
+    let son_an = Instant::now() + sure;
     let durum = loop {
         match cocuk.try_wait() {
             Ok(Some(d)) => break d,
-            Ok(None) if baslangic.elapsed() >= sure => {
+            Ok(None) if Instant::now() >= son_an => {
+                surec_agacini_sonlandir(pid);
                 let _ = cocuk.kill();
                 let _ = cocuk.wait();
-                return Err(format!(
-                    "Zaman aşımı: komut {} saniyede bitmedi ve sonlandırıldı.",
-                    sure.as_secs()
-                ));
+                return Err(zaman_asimi());
             }
             Ok(None) => std::thread::sleep(Duration::from_millis(25)),
-            Err(e) => return Err(format!("Süreç beklenemedi: {e}")),
+            Err(e) => {
+                surec_agacini_sonlandir(pid);
+                return Err(format!("Süreç beklenemedi: {e}"));
+            }
         }
     };
+
+    // Ana süreç bitti; boruyu açık tutan bir alt süreç kalmışsa süre dolunca onu da kapat.
+    let topla = |rx: Option<std::sync::mpsc::Receiver<Vec<u8>>>| -> Result<Vec<u8>, String> {
+        let Some(rx) = rx else { return Ok(Vec::new()) };
+        let kalan = son_an.saturating_duration_since(Instant::now());
+        match rx.recv_timeout(kalan) {
+            Ok(v) => Ok(v),
+            Err(_) => {
+                surec_agacini_sonlandir(pid);
+                Err(zaman_asimi())
+            }
+        }
+    };
+    let stdout = topla(stdout)?;
+    let stderr = topla(stderr)?;
     Ok(Output {
         status: durum,
-        stdout: stdout.and_then(|h| h.join().ok()).unwrap_or_default(),
-        stderr: stderr.and_then(|h| h.join().ok()).unwrap_or_default(),
+        stdout,
+        stderr,
     })
+}
+
+/// Süreci ve alt süreçlerini sonlandırır (Unix: süreç grubu, Windows: süreç ağacı).
+fn surec_agacini_sonlandir(pid: u32) {
+    #[cfg(unix)]
+    let _ = Command::new("kill")
+        .args(["-KILL", "--", &format!("-{pid}")])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status();
+    #[cfg(windows)]
+    let _ = Command::new("taskkill")
+        .args(["/T", "/F", "/PID", &pid.to_string()])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status();
 }
 
 /// Türkçe girdiler için küçük harf: `İ` → `i` (Unicode'un `i̇` biçimi yerine), gerisi
@@ -365,6 +453,59 @@ mod tests {
         let sonuc = zaman_asimli_calistir(&mut k, Duration::from_millis(300));
         assert!(sonuc.unwrap_err().contains("Zaman aşımı"));
         assert!(t.elapsed() < Duration::from_secs(4));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn zaman_asimi_alt_surecleri_de_sonlandirir() {
+        // Ana kabuk hemen biter, arka plandaki alt süreç borular açıkken uzun süre çalışır.
+        let mut k = Command::new("sh");
+        k.args(["-c", "sleep 30 & echo basladi"]);
+        let t = Instant::now();
+        let sonuc = zaman_asimli_calistir(&mut k, Duration::from_millis(500));
+        assert!(sonuc.unwrap_err().contains("Zaman aşımı"));
+        assert!(t.elapsed() < Duration::from_secs(5));
+    }
+
+    #[test]
+    fn zaman_asimli_cikti_doner() {
+        #[cfg(unix)]
+        let mut k = {
+            let mut k = Command::new("sh");
+            k.args(["-c", "echo selam"]);
+            k
+        };
+        #[cfg(windows)]
+        let mut k = {
+            let mut k = Command::new("cmd");
+            k.args(["/C", "echo selam"]);
+            k
+        };
+        let cikti = zaman_asimli_calistir(&mut k, Duration::from_secs(10)).unwrap();
+        assert!(String::from_utf8_lossy(&cikti.stdout).contains("selam"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn atomik_yaz_gecici_bagi_takip_etmez() {
+        let kok = test_ortami();
+        let hedef = kok.join("bag_hedef.rs");
+        let dis = kok.join("dis_dosya.txt");
+        std::fs::write(&dis, "dokunma").unwrap();
+        // Saldırgan bütün olası geçici adları önceden bilemez; yine de var olan bir
+        // geçici adın takip edilmediğini doğrulamak için create_new davranışını sınarız.
+        let bag = kok.join("var_olan_bag");
+        let _ = std::fs::remove_file(&bag);
+        std::os::unix::fs::symlink(&dis, &bag).unwrap();
+        let acilis = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&bag);
+        assert!(acilis.is_err());
+        atomik_yaz(&hedef, b"yeni").unwrap();
+        assert_eq!(std::fs::read_to_string(&hedef).unwrap(), "yeni");
+        assert_eq!(std::fs::read_to_string(&dis).unwrap(), "dokunma");
+        let _ = std::fs::remove_file(&bag);
     }
 
     #[test]

@@ -182,7 +182,7 @@ pub fn dosya_yaz(yol: &str, icerik: &str) -> String {
     if let Err(e) = super::guvenlik::yedek_al(&hedef) {
         return format!("Hata: {e}");
     }
-    match std::fs::write(&hedef, icerik) {
+    match super::guvenlik::atomik_yaz(&hedef, icerik.as_bytes()) {
         Ok(()) => format!(
             "Dosya kaydedildi: {yol} ({} karakter)",
             icerik.chars().count()
@@ -213,7 +213,7 @@ pub fn dosya_olustur(yol: &str, icerik: &str) -> String {
         }
     }
 
-    match std::fs::write(&hedef, icerik) {
+    match super::guvenlik::atomik_yaz(Path::new(&hedef), icerik.as_bytes()) {
         Ok(()) => format!(
             "✓ Dosya oluşturuldu: {hedef} ({} karakter)",
             icerik.chars().count()

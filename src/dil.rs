@@ -27,38 +27,6 @@ pub enum Value {
     None,
 }
 
-impl Value {
-    #[allow(dead_code)]
-    fn as_number(&self) -> Result<f64> {
-        match self {
-            Value::Number(n) => Ok(*n),
-            _ => Err(TurkError::TypeError("Sayı değil".into())),
-        }
-    }
-
-    #[allow(dead_code)]
-    fn as_text(&self) -> Result<String> {
-        match self {
-            Value::Text(s) => Ok(s.clone()),
-            _ => Err(TurkError::TypeError("Metin değil".into())),
-        }
-    }
-    #[allow(dead_code)]
-    fn as_bool(&self) -> Result<bool> {
-        match self {
-            Value::Boolean(b) => Ok(*b),
-            _ => Err(TurkError::TypeError("Boolean değil".into())),
-        }
-    }
-    #[allow(dead_code)]
-    fn as_model(&self) -> Result<&dyn ModelExt> {
-        match self {
-            Value::Model(model) => Ok(model.as_ref()),
-            _ => Err(TurkError::TypeError("Model değil".into())),
-        }
-    }
-}
-
 /// Model trait'i için uzantı
 pub trait ModelExt: Any + Send + Sync + Debug {
     fn as_any(&self) -> &dyn Any;
@@ -117,8 +85,6 @@ pub enum EgitimIlerleme {
 /// TÜRK dili yorumlayıcısı
 pub struct TurkDil {
     pub model: Option<Sequential>,
-    #[allow(dead_code)]
-    variables: HashMap<String, Value>,
     /// Adlandırılmış veri setleri: veri_yukle ile yüklenenler
     veri_setleri: HashMap<String, YukluVeri>,
     /// Varsayılan aktif veri seti (en son yüklenen)
@@ -151,7 +117,6 @@ impl TurkDil {
     pub fn new() -> Self {
         Self {
             model: None,
-            variables: HashMap::new(),
             veri_setleri: HashMap::new(),
             aktif_veri: None,
             kaydet_yolu: None,
@@ -246,6 +211,7 @@ impl TurkDil {
         }
     }
 
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     fn egitim_durum_gonder(&self, mesaj: impl Into<String>) {
         if let Some(tx) = &self.egitim_tx {
             let _ = tx.send(EgitimIlerleme::Durum {
@@ -2061,6 +2027,7 @@ struct EgitParametreleri {
     sabir: Option<usize>,
     min_delta: Option<f64>,
     /// `gecmis="yol.json"` — eğitim geçmişinin yazılacağı dosya.
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     gecmis: Option<String>,
     /// `kirp=1.0` — global L2 norm gradyan kırpma eşiği.
     kirp: Option<f64>,
@@ -2393,31 +2360,48 @@ mod tests {
     #[test]
     fn test_csv_yukle_basit() {
         // Geçici CSV dosyası oluştur
-        let dosya = "test_xor_dil.csv";
+        let gecici = tempfile::tempdir().unwrap();
+        let dosya = gecici
+            .path()
+            .join("test_xor_dil.csv")
+            .display()
+            .to_string()
+            .replace('\\', "/");
+        let dosya = dosya.as_str();
         std::fs::write(dosya, "x1,x2,label\n0,0,0\n0,1,1\n1,0,1\n1,1,0\n").unwrap();
 
         let veri = CsvVeriAkisi::yeni(dosya, Some("label")).unwrap();
         assert_eq!(veri.ozellik_sayisi(), 2);
-
-        std::fs::remove_file(dosya).ok();
     }
 
     #[test]
     fn test_veri_yukle_komutu() {
-        let dosya = "test_veri_yukle_komutu.csv";
+        let gecici = tempfile::tempdir().unwrap();
+        let dosya = gecici
+            .path()
+            .join("test_veri_yukle_komutu.csv")
+            .display()
+            .to_string()
+            .replace('\\', "/");
+        let dosya = dosya.as_str();
         std::fs::write(dosya, "x1,x2,y\n0,0,0\n1,1,0\n0,1,1\n1,0,1\n").unwrap();
 
         let mut dil = TurkDil::new();
         let sonuc = dil.calistir(&format!("veri_yukle(\"{dosya}\")"));
         assert!(sonuc.is_ok(), "veri_yukle komutu başarısız: {:?}", sonuc);
         assert!(dil.aktif_veri.is_some());
-
-        std::fs::remove_file(dosya).ok();
     }
 
     #[test]
     fn test_egit_komutu_gercek_veri() {
-        let dosya = "test_egit_gercek.csv";
+        let gecici = tempfile::tempdir().unwrap();
+        let dosya = gecici
+            .path()
+            .join("test_egit_gercek.csv")
+            .display()
+            .to_string()
+            .replace('\\', "/");
+        let dosya = dosya.as_str();
         std::fs::write(dosya, "x1,x2,label\n0,0,0\n0,1,1\n1,0,1\n1,1,0\n").unwrap();
 
         let mut dil = TurkDil::new();
@@ -2433,8 +2417,6 @@ mod tests {
         if let Ok(Value::Number(kayip)) = sonuc {
             assert!(kayip >= 0.0, "Kayıp negatif: {kayip}");
         }
-
-        std::fs::remove_file(dosya).ok();
     }
 
     #[test]
@@ -2448,7 +2430,14 @@ mod tests {
 
     #[test]
     fn test_egit_on_kontrol() {
-        let dosya = "test_egit_on_kontrol.csv";
+        let gecici = tempfile::tempdir().unwrap();
+        let dosya = gecici
+            .path()
+            .join("test_egit_on_kontrol.csv")
+            .display()
+            .to_string()
+            .replace('\\', "/");
+        let dosya = dosya.as_str();
         std::fs::write(dosya, "x1,x2,label\n0,0,0\n0,1,1\n1,0,1\n1,1,0\n").unwrap();
 
         let mut dil = TurkDil::new();
@@ -2460,8 +2449,6 @@ mod tests {
         dil.calistir("derle(adam)").unwrap();
         dil.calistir(&format!("veri_yukle(\"{dosya}\")")).unwrap();
         assert!(dil.kontrol_et("egit(5, 4)").is_ok());
-
-        std::fs::remove_file(dosya).ok();
     }
 
     #[test]
@@ -2478,7 +2465,14 @@ mod tests {
 
     #[test]
     fn test_veri_yukle_bolme() {
-        let dosya = "test_veri_bolme.csv";
+        let gecici = tempfile::tempdir().unwrap();
+        let dosya = gecici
+            .path()
+            .join("test_veri_bolme.csv")
+            .display()
+            .to_string()
+            .replace('\\', "/");
+        let dosya = dosya.as_str();
         std::fs::write(dosya, "x1,x2,y\n0,0,0\n0,1,1\n1,0,1\n1,1,0\n").unwrap();
 
         let mut dil = TurkDil::new();
@@ -2489,8 +2483,6 @@ mod tests {
         let veri = CsvVeriAkisi::yeni_bolme(dosya, Some("y"), Some(0.25)).unwrap();
         assert_eq!(veri.egitim_satir_sayisi(), 3);
         assert_eq!(veri.val_satir_sayisi(), 1);
-
-        std::fs::remove_file(dosya).ok();
     }
 
     #[test]
@@ -2524,7 +2516,14 @@ mod tests {
 
     #[test]
     fn test_mnist_784_boyut_esleme() {
-        let dosya = "test_mnist_784.csv";
+        let gecici = tempfile::tempdir().unwrap();
+        let dosya = gecici
+            .path()
+            .join("test_mnist_784.csv")
+            .display()
+            .to_string()
+            .replace('\\', "/");
+        let dosya = dosya.as_str();
         let mut header = String::new();
         for i in 0..784 {
             header.push_str(&format!("p{i},"));
@@ -2540,8 +2539,6 @@ mod tests {
         dil.calistir(&format!("veri_yukle(\"{dosya}\", bolme=0.0)"))
             .unwrap();
         assert!(dil.kontrol_et("egit(1, 64)").is_ok());
-
-        std::fs::remove_file(dosya).ok();
     }
 
     #[test]

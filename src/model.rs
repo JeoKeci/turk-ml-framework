@@ -19,7 +19,7 @@ use rand::seq::SliceRandom;
 use serde::{Deserialize, Serialize};
 use std::fmt;
 use std::fs;
-use std::io::{Read, Write};
+use std::io::Read;
 
 /// Dosyayı yarım bırakmadan yazar: önce aynı dizinde geçici bir dosyaya yazar,
 /// diske indirir, sonra hedefin yerine taşır. Yazma sırasında bir hata ya da
@@ -35,6 +35,7 @@ pub(crate) fn atomik_yaz(yol: &str, bayt: &[u8]) -> std::io::Result<()> {
     gecici_ad.push(format!(".{}.gecici", std::process::id()));
     let gecici = hedef.with_file_name(gecici_ad);
     let sonuc = (|| {
+        use std::io::Write;
         let mut dosya = fs::File::create(&gecici)?;
         dosya.write_all(bayt)?;
         dosya.sync_all()?;

@@ -2,7 +2,6 @@
 // Türkçe yapay sinir ağı kütüphanesi
 
 #![allow(
-    dead_code,
     clippy::new_without_default,
     clippy::too_many_arguments,
     clippy::type_complexity,
@@ -112,6 +111,7 @@ pub use optimizer::{
     RMSProp, SGD,
 };
 pub use preprocessing::{MinMaxScaler, StandardScaler};
+#[allow(deprecated)]
 pub use source_position::SourcePosition;
 pub use veri::{CsvEpochOkuyucu, CsvVeriAkisi};
 #[cfg(feature = "wasm")]
@@ -122,6 +122,10 @@ pub use zamanlayici::{Azalma, EgitimDurumu, OgrenmePlani};
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 // Dosya açma yardımcı fonksiyonu
+#[deprecated(
+    since = "0.5.1",
+    note = "TÜRK içinde kullanılmıyor; 1.0.0'da kaldırılacak. Yerine std::fs::File::open kullanın."
+)]
 #[cfg(not(target_arch = "wasm32"))]
 pub fn open_file<P: AsRef<Path>>(path: P) -> Result<File> {
     File::open(path.as_ref()).map_err(|e| {
@@ -134,6 +138,11 @@ pub fn open_file<P: AsRef<Path>>(path: P) -> Result<File> {
 }
 
 // Dosya okuma yardımcı fonksiyonu
+#[deprecated(
+    since = "0.5.1",
+    note = "TÜRK içinde kullanılmıyor; 1.0.0'da kaldırılacak. Yerine std::fs::read_to_string kullanın."
+)]
+#[allow(deprecated)]
 #[cfg(not(target_arch = "wasm32"))]
 pub fn read_file<P: AsRef<Path>>(path: P) -> Result<String> {
     let mut file = open_file(path.as_ref())?;
@@ -149,6 +158,10 @@ pub fn read_file<P: AsRef<Path>>(path: P) -> Result<String> {
 }
 
 // Dosya oluşturma yardımcı fonksiyonu
+#[deprecated(
+    since = "0.5.1",
+    note = "TÜRK içinde kullanılmıyor; 1.0.0'da kaldırılacak. Yerine std::fs::File::create kullanın."
+)]
 #[cfg(not(target_arch = "wasm32"))]
 pub fn create_file<P: AsRef<Path>>(path: P) -> Result<File> {
     File::create(path.as_ref()).map_err(|e| {
@@ -161,6 +174,11 @@ pub fn create_file<P: AsRef<Path>>(path: P) -> Result<File> {
 }
 
 // Dosyaya yazma yardımcı fonksiyonu
+#[deprecated(
+    since = "0.5.1",
+    note = "TÜRK içinde kullanılmıyor; 1.0.0'da kaldırılacak. Yerine std::fs::write kullanın."
+)]
+#[allow(deprecated)]
 #[cfg(not(target_arch = "wasm32"))]
 pub fn write_file<P: AsRef<Path>>(path: P, contents: &str) -> Result<()> {
     let mut file = create_file(path.as_ref())?;
@@ -186,8 +204,13 @@ mod tests {
 }
 
 /// TÜRK bilgisi
+#[deprecated(
+    since = "0.5.1",
+    note = "TÜRK içinde kullanılmıyor; 1.0.0'da kaldırılacak. Sürüm için turk::VERSION kullanın."
+)]
 pub struct TurkLang;
 
+#[allow(deprecated)]
 impl TurkLang {
     /// Versiyon bilgisini döndürür
     pub fn version() -> &'static str {
@@ -201,20 +224,21 @@ impl TurkLang {
 }
 
 /// Ana TÜRK yapısı - Tüm TÜRK fonksiyonlarını içerir
+#[deprecated(
+    since = "0.5.1",
+    note = "TÜRK içinde kullanılmıyor; 1.0.0'da kaldırılacak. Yerine turk::Sequential kullanın."
+)]
 #[derive(Debug)]
 pub struct Turk {
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     model: Option<Box<dyn model::Model>>,
-    #[allow(dead_code)]
-    variables: std::collections::HashMap<String, serde_json::Value>,
 }
 
+#[allow(deprecated)]
 impl Turk {
     /// Yeni bir TÜRK nesnesi oluşturur
     pub fn new() -> Self {
-        Self {
-            model: None,
-            variables: std::collections::HashMap::new(),
-        }
+        Self { model: None }
     }
 
     /// Modeli dosyadan yükle
@@ -244,6 +268,7 @@ impl Turk {
     }
 }
 
+#[allow(deprecated)]
 impl Default for Turk {
     fn default() -> Self {
         Self::new()

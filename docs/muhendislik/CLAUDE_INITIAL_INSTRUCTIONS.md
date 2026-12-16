@@ -1,5 +1,7 @@
 # Claude — TÜRK ML İlk Çalışma Talimatı
 
+**Durum:** Taslak — proje sahibi onayına tabidir.
+
 Bu çalışma alanında TÜRK ML Framework üzerinde görev alacaksın. Önce aşağıdaki belgelerin tamamını oku ve aralarındaki olası çelişkileri tespit et:
 
 1. `AI_ENGINEERING_CONSTITUTION.md`
@@ -18,7 +20,7 @@ Bu belgeleri çalışma kuralları olarak kabul et. Birbiriyle çelişen maddele
 - Önce bu kontrol raporunu sun.
 
 ## GÖREV 2 — Salt okunur teknik denetim
-Belge kontrolünden sonra, aynı oturumda yalnızca `READ-ONLY / NO MODIFICATIONS` modunda TÜRK ML deposunu denetle.
+Belge kontrolünden sonra, aynı oturumda yalnızca `READ-ONLY / NO MODIFICATIONS` modunda TÜRK ML deposunu denetle. Bu görev bu talimatla zaten verilmiştir; Görev 1'den sonra ayrıca onay beklenmez.
 
 ### Kesin yasaklar
 - Hiçbir kaynak veya dokümantasyon dosyasını değiştirme.
@@ -30,7 +32,7 @@ Belge kontrolünden sonra, aynı oturumda yalnızca `READ-ONLY / NO MODIFICATION
 - Kullanıcının mevcut çalışma ağacı değişikliklerine dokunma.
 - Denetim sırasında bulduğun sorunları düzeltmeye çalışma.
 
-Komutun dosya yazma veya çalışma alanını değiştirme ihtimali varsa çalıştırma. Önce `git status` ile durumu oku. Kirli çalışma ağacındaki değişiklikleri koru ve denetim dışı kabul et.
+Komutun dosya yazma veya çalışma alanını değiştirme ihtimali varsa çalıştırma. Dosya değiştirmeyen derleme/test işlemleri `TECHNICAL_AUDIT_PROTOCOL.md` §2'deki koşullarla (`--locked`, `CARGO_TARGET_DIR` depo dışında) yapılabilir. Önce ve sonra `git status` ile durumu oku ve raporla. Kirli çalışma ağacındaki değişiklikleri koru ve denetim dışı kabul et.
 
 ## Denetim beklentisi
 Proje envanteri, mimari harita, modül sorumlulukları, bağımlılık yönleri, public API, DSL, ML çekirdeği, CPU/GPU eşdeğerliği, platform bağları, otonom sistem güvenliği, test/CI, performans, bağımlılıklar, dokümantasyon ve sürüm tutarlılığını incele.
@@ -60,6 +62,8 @@ Her bulguda:
 “Confirmed defect”, “suspected defect”, “architectural smell”, “technical debt”, “design trade-off” ve “unknown/not inspected” ayrımını koru.
 
 ## Çıktı sırası
+Denetim raporunun esası `TECHNICAL_AUDIT_PROTOCOL.md` §7'deki 14 başlıktır. Aşağıdaki sıra bu başlıklarla birlikte kullanılır; belge uyum kontrolü ilk bölüm olarak eklenir, güvenlik matrisi ve Test/CI ile CPU/GPU değerlendirmesi protokoldeki ilgili başlıklarda yer alır.
+
 1. Belge uyum kontrolü
 2. Denetim kapsamı ve sınırlamalar
 3. Yönetici özeti

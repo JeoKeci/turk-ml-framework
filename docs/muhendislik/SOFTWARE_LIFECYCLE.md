@@ -1,19 +1,21 @@
 # TÜRK ML — Software Development Lifecycle
 
+**Durum:** Taslak — proje sahibi onayına tabidir.
+
 ## 1. Yaşam döngüsü
 Her iş aşağıdaki aşamalardan geçer:
 1. Talep ve kapsam tanımı
 2. Mevcut durum keşfi
 3. Etki ve risk analizi
 4. Tasarım önerisi
-5. Proje sahibi onayı
+5. Proje sahibi onayı (tasarım önerisinin onayı)
 6. Uygulama
 7. Test ve doğrulama
 8. Dokümantasyon ve karar kaydı
-9. İnceleme ve kabul
+9. İnceleme ve kabul (ana dala birleştirme; kalıcı ürün değişikliği)
 10. Sürümleme / yayın veya backlog'a geri dönüş
 
-Aşamalar atlanacaksa nedeni ve riski açıkça kaydedilir.
+Aşamalar atlanacaksa nedeni ve riski açıkça kaydedilir. Hangi işlerin ayrıca onay gerektirdiği `AI_ENGINEERING_CONSTITUTION.md` §2.1'de, kalıcı ürün değişikliğinin tanımı §2.2'dedir.
 
 ## 2. İş sınıfları
 - **Bug:** Beklenen davranıştan doğrulanabilir sapma.
@@ -48,9 +50,13 @@ Uygulama öncesi:
 - API kırılması varsa açıkça belirtilir ve sürümleme etkisi değerlendirilir.
 - Hata durumları sessizce yutulmaz.
 - Kaynak dosyalardaki kullanıcı değişiklikleri korunur.
+- Onaylanmış işin kapsamındaki rutin uygulama ve testler için tekrar izin istenmez.
+- Açık bir PR'ın kapsamı içindeki rutin inceleme düzeltmeleri (ör. otomatik inceleme bulgusu) önceden onaylıdır; kapsamı genişleten değişiklik ayrıca onaylanır.
 
 ## 7. Git çalışma güvenliği
-İşe başlamadan `git status` ve mevcut branch incelenir. Kullanıcıya ait değişiklikler asla sıfırlanmaz, stash edilmez, üzerine yazılmaz veya otomatik biçimlendirmeyle değiştirilmez. Temiz başlangıç noktası yoksa durum raporlanır ve onay beklenir. Büyük işler için ayrı branch önerilir.
+İşe başlamadan `git status` ve mevcut branch incelenir. Kullanıcıya ait değişiklikler asla sıfırlanmaz, stash edilmez, üzerine yazılmaz veya otomatik biçimlendirmeyle değiştirilmez. Temiz başlangıç noktası yoksa durum raporlanır ve onay beklenir. Büyük işler için ayrı branch kullanılabilir; bu zorunlu kural değildir.
+
+**Ortam kısıtı:** AI'ın mevcut çalışma ortamı yalnızca tek bir çalışma dalına itme izni verir. Bu nedenle PR'lar aynı daldan sırayla açılır ve bir PR açıkken o dala yapılan her commit o PR'ın kapsamına girer. Ayrıntılar ve sonuçları: `docs/adr/0002-tek-calisma-dali.md`.
 
 ## 8. İnceleme ve kabul
 Her değişiklik için diff gözden geçirilir. Test sonuçları, bilinen sınırlamalar ve kalan riskler raporlanır. “Test edildi” ifadesi yalnızca gerçekten çalıştırılan testler için kullanılır.
@@ -63,4 +69,6 @@ Her değişiklik için diff gözden geçirilir. Test sonuçları, bilinen sını
 - Büyük mimari değişiklik sonrası: mimari harita ve karar kayıtlarını güncelleme.
 
 ## 10. Backlog yönetimi
-Her madde için kimlik, açıklama, gerekçe, öncelik, etki, bağımlılık, kabul kriteri ve durum tutulur. AI backlog maddesini kullanıcı onayı olmadan kapatamaz, silemez veya kapsamını değiştiremez.
+Resmî backlog GitHub Issues'tır. `TODO.md` yol haritası ve faz listesi olarak kalır; tek tek iş maddeleri issue olarak açılır.
+
+Her madde için kimlik, açıklama, gerekçe, öncelik, etki, bağımlılık, kabul kriteri ve durum tutulur. AI backlog maddesini (issue) kullanıcı onayı olmadan kapatamaz, silemez veya kapsamını değiştiremez.

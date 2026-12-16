@@ -1,6 +1,12 @@
 # TÜRK ML — Engineering Change Proposal
 
-> Bu şablon her özellik, hata düzeltmesi, refaktör, güvenlik veya performans işi için doldurulur.
+**Durum:** Taslak — proje sahibi onayına tabidir.
+
+> Bu şablon büyük işler için doldurulur: yeni özellik, mimari değişiklik, refaktör, güvenlik veya performans işi.
+>
+> - **1–8. bölümler** tasarım önerisidir; uygulamadan önce proje sahibinin onayına sunulur.
+> - **9. bölüm** (uygulama sonrası rapor) PR açıklaması olarak kullanılır; `.github/PULL_REQUEST_TEMPLATE.md` bu bölümün alanlarını taşır.
+> - **XS işler** (tek bir davranışı düzelten, API'yi ve mimariyi değiştirmeyen, onaylı bir işin kapsamında kalan değişiklik) için `KUCUK_DEGISIKLIK_SABLONU.md` kullanılır.
 
 ## 1. Kimlik
 - **Başlık:**

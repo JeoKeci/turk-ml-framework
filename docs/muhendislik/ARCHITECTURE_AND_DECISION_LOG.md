@@ -1,6 +1,12 @@
 # TÜRK ML — Architecture and Decision Log
 
+**Durum:** Taslak — proje sahibi onayına tabidir.
+
 Bu belge mimari kararların ve gerekçelerinin izlenebilir kaydıdır. Yeni kararlar mevcut kararları sessizce silmez; eski kayıt “superseded” olarak işaretlenir ve yerine geçen karar bağlanır.
+
+- Her ADR, `docs/adr/` altında ayrı bir dosyadır (`NNNN-kisa-ad.md`). Bu belge şablonları ve karar dizinini (§5) tutar.
+- Güncel mimari harita depo kökündeki `ARCHITECTURE.md`'dir. Mimari harita şablonu (§1) o belgenin genişletilmesinde kullanılır.
+- Geriye dönük ADR'ler kaynaklarıyla (plan belgesi, PR, CHANGELOG) yazılır; kaynakta olmayan bilgi uydurulmaz, “kaynakta yok” diye bırakılır.
 
 ## 1. Mimari harita şablonu
 Her katman için aşağıdakiler kaydedilir:
@@ -51,4 +57,13 @@ Aşağıdakiler mevcut kod hakkında peşin hüküm değil, denetimde doğrulana
 ## 5. Değişiklik geçmişi
 | ADR | Başlık | Durum | Tarih | Yerine geçen |
 |---|---|---|---|---|
-| — | Henüz kayıt girilmedi | — | — | — |
+| [0001](../adr/0001-yol-haritasi-ve-crate-surumleri.md) | Yol haritası sürümleri ile crate sürümleri | Accepted | 2026-12-16 | — |
+| [0002](../adr/0002-tek-calisma-dali.md) | Tek çalışma dalı kısıtı | Accepted | 2026-12-16 | — |
+| [0003](../adr/0003-backlog-ve-belge-yerlesimi.md) | Backlog ve belge yerleşimi | Accepted | 2026-12-16 | — |
+| [0004](../adr/0004-onay-politikasi.md) | Onay politikası ve kalıcı değişiklik tanımı | Accepted | 2026-12-16 | — |
+| [0005](../adr/0005-dil-mimarisi.md) | Dil mimarisi: lexer, parser, AST üzerinde yorumlayıcı | Accepted (geriye dönük) | 2026-12-16 | — |
+| [0006](../adr/0006-model-sozdizimi-ve-eski-bicimler.md) | Model sözdizimi ve eski biçimlerin takvimi | Accepted (geriye dönük) | 2026-12-16 | — |
+| [0007](../adr/0007-dosya-uzantisi.md) | Dosya uzantısı: `.turk` birincil, `.türk` kabul | Accepted (geriye dönük) | 2026-12-16 | — |
+| [0008](../adr/0008-kademeli-tipleme.md) | Kademeli tipleme ve büyük harfli tip adları | Accepted (geriye dönük) | 2026-12-16 | — |
+| [0009](../adr/0009-bilerek-ertelenenler.md) | 0.7.x'te bilerek ertelenenler | Accepted (geriye dönük) | 2026-12-16 | — |
+| [0010](../adr/0010-gpu-arka-uclari.md) | GPU arka uçları: wgpu ve ayrı CUDA özelliği | Accepted (geriye dönük) | 2026-12-15 | — |

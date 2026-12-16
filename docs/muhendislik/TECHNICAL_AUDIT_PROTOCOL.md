@@ -1,5 +1,7 @@
 # TÜRK ML — Technical Audit Protocol
 
+**Durum:** Taslak — proje sahibi onayına tabidir.
+
 ## 1. Denetimin amacı
 Projenin gerçek teknik durumunu kanıta dayalı biçimde ortaya çıkarmak; mimari riskleri, güvenlik açıklarını, teknik borcu, test boşluklarını ve öncelikli iyileştirmeleri belirlemek.
 
@@ -13,13 +15,17 @@ Denetim boyunca:
 - Bağımlılık eklenmez/güncellenmez; lockfile değiştirilmez.
 - Sürüm numarası, changelog, TODO veya backlog düzenlenmez.
 - Build/test çalıştırılacaksa yalnızca yan etkileri önceden anlaşılmış, çalışma alanını değiştirmeyen komutlar seçilir. Yan etkisi belirsiz komut çalıştırılmaz.
+- Dosya değiştirmeyen ve çalışma alanına zarar vermeyen derleme/test işlemleri kontrollü olarak yapılabilir:
+  - Cargo komutlarında `--locked` kullanılır (lockfile değişmez).
+  - `CARGO_TARGET_DIR` depo dışına yönlendirilir (derleme çıktısı çalışma ağacına yazılmaz).
+  - Başka yan etkisi olabilecek bir komut (ağ erişimi, dosya üretimi, sistem ayarı) çalıştırılmadan önce değerlendirilir; değerlendirme raporda yer alır.
 - Git reset, checkout, clean, stash, commit, rebase veya branch değiştirme yapılmaz.
 - Kullanıcı değişikliklerine dokunulmaz.
 
 Bir denetim aracı dosya yazacaksa çalıştırılmaz; risk raporlanır.
 
 ## 3. Git ve başlangıç güvenliği
-Önce `git status`, branch ve son commit bilgisi okunur. Kirli çalışma ağacı varsa mevcut değişiklikler listelenir; bunlar denetim dışı kabul edilir. Temiz bir audit branch gerekiyorsa yalnızca önerilir; bu ilk denetimde oluşturulmaz.
+Önce `git status`, branch ve son commit bilgisi okunur. Denetim bitince `git status` yeniden okunur; iki durum da raporda yer alır ve çalışma ağacının değişmediği gösterilir. Kirli çalışma ağacı varsa mevcut değişiklikler listelenir; bunlar denetim dışı kabul edilir. Temiz bir audit branch gerekiyorsa yalnızca önerilir; bu ilk denetimde oluşturulmaz.
 
 ## 4. Denetim kapsamı
 ### 4.1 Envanter
@@ -85,6 +91,8 @@ Benchmark varlığı, tekrar edilebilirlik, bellek ve veri aktarım maliyetleri;
 - Açık sorular / doğrulanamayan noktalar
 
 ## 7. Rapor çıktıları
+Denetim raporunun esası aşağıdaki 14 başlıktır. Başka bir belgede (ör. `CLAUDE_INITIAL_INSTRUCTIONS.md`) farklı bir sıra geçiyorsa bu liste geçerlidir.
+
 1. Yönetici özeti
 2. İncelenen kapsam ve incelenmeyen alanlar
 3. Proje envanteri

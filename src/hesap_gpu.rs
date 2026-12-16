@@ -328,7 +328,6 @@ fn bos(bg: &Baglam) -> &'static Bos {
     })
 }
 
-
 fn hatlar(bg: &Baglam) -> &'static Hatlar {
     HATLAR.get_or_init(|| {
         let modul = modul(

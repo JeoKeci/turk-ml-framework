@@ -7,9 +7,9 @@
 
 TÜRK, Türkçe kullanarak yapay sinir ağları oluşturmanızı, eğitmenizi ve değerlendirmenizi sağlayan açık kaynaklı bir yapay zeka kütüphanesi ve DSL (Domain Specific Language) projesidir.
 
-> **v0.5.0 — Türkçe NLP:** LSTM / GRU / öz-dikkat katmanları, Türkçe alt-sözcük (BPE) tokenizer, `metin_veri_yukle` ve 600 yorumluk duygu analizi örneği; `pip install turk-ml` ile kurulum.
+> **Son sürüm v0.5.0 — Türkçe NLP:** LSTM / GRU / öz-dikkat katmanları, Türkçe alt-sözcük (BPE) tokenizer, `metin_veri_yukle` ve 600 yorumluk duygu analizi örneği; `pip install turk-ml` ile kurulum.
 >
-> **v0.4.0 — ALPER Kokpit:** 150+ kartlık Türkçe bilgi bankası (TF-IDF + kosinüs), Wikipedia köprüsü, not defteri / geri sayım / birim çevirici, Softmax vitrin, WASM playground karar sınırı; `f32`, paralel CPU ve tüm örnekleri denetleyen CI dahildir.
+> **Geliştirmede (yayınlanmadı):** TÜRK dili gerçek lexer/parser, model ve veri değerleri, `kullan` modülleri, `turk denetle`, isteğe bağlı tipler ve `yapı`; GPU'da (wgpu, AMD dahil) eğitim ve çıkarım. Ayrıntılar `CHANGELOG.md` `[Unreleased]`.
 
 > [!IMPORTANT]
 > ### Canlı Tarayıcı Demosu

@@ -4,7 +4,19 @@
 
 <!-- Kısa açıklama; ilgili issue varsa: "Kapatır #123" -->
 
+## Değişen dosyalar
+
+<!-- Dosya ya da klasör listesi; neden değiştiği tek satırla -->
+
 ## Nasıl denendi?
+
+**Çalıştırılan komutlar ve sonuçları:**
+
+<!-- Komut → sonuç (ör. `cargo test` → 369 geçti). Gerçek donanımda denendiyse cihazı yazın. -->
+
+**Ölçüm sonuçları (performans işi ise):**
+
+<!-- Önce / sonra, komut ve cihaz. Ölçüm yoksa "yok". -->
 
 - [ ] `cargo fmt --check`
 - [ ] `cargo clippy --all-targets -- -D warnings`

@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **TÜRK dili: `yapı` ile kendi veri türleri (0.7.3)** — `yapı Nokta { x: Sayı  y: Sayı = 0
+  işlev uzaklik() -> Sayı { ... } }`; `Nokta(3, 4)` ya da `Nokta(x=3)` ile kurulur, `p.x`,
+  `p.x = 5`, `p.uzaklik()` ve yöntem içinde `bu`. Yapı adı bir tiptir (`Liste[Nokta]`). Alan
+  tipleri çalışırken ve `turk denetle`de denetlenir; denetleyici eksik/fazla/bilinmeyen alanları,
+  yanlış yöntem adlarını ve argümanlarını çalıştırmadan bulur. Örnek: `examples/deneyler.turk`
+  (CI'da uçtan uca test ediliyor)
 - **TÜRK dili: isteğe bağlı tipler (0.7.3)** — `x: Sayı = 1`, `islev ort(l: Liste[Sayı]) -> Sayı`,
   `Sözlük[Metin, Sayı]`, `Mantıksal`, `Model`, `Veri` … Tip yazmak isteğe bağlıdır; tipsiz kod
   değişmeden çalışır. Tip yazılmış değişkene, parametreye ve dönüşe uymayan değer çalışırken

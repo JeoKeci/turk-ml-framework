@@ -28,7 +28,7 @@ pub(super) enum Tip {
     Optimizer,
     Modul,
     Yok,
-    /// Tanınmayan ad (ör. henüz tanımlanmamış bir `yapı`)
+    /// `yapı` adı (ya da tanınmayan bir ad)
     Ad(String),
 }
 
@@ -68,17 +68,24 @@ impl Tip {
         }
     }
 
-    /// Tanınmayan ad varsa hata metni (öneriyle).
-    pub(super) fn bilinmeyen(&self) -> Option<String> {
+    /// Tanınmayan ad varsa hata metni (öneriyle). `yapilar`: tanımlı yapı
+    /// adları (yazıldıkları gibi).
+    pub(super) fn bilinmeyen<'a>(
+        &self,
+        yapilar: impl Iterator<Item = &'a str> + Clone,
+    ) -> Option<String> {
         match self {
             Tip::Ad(ad) => {
+                if yapilar.clone().any(|y| katla(y) == katla(ad)) {
+                    return None;
+                }
                 let mut m = format!("Bilinmeyen tip '{ad}'");
-                if let Some(o) = oneri(ad, TIP_ADLARI.iter().copied()) {
+                if let Some(o) = oneri(ad, TIP_ADLARI.iter().copied().chain(yapilar)) {
                     m.push_str(&format!(" — '{o}' mi demek istediniz?"));
                 }
                 Some(m)
             }
-            Tip::Liste(t) | Tip::Sozluk(t) => t.bilinmeyen(),
+            Tip::Liste(t) | Tip::Sozluk(t) => t.bilinmeyen(yapilar),
             _ => None,
         }
     }
@@ -99,6 +106,7 @@ impl Tip {
             | (Tip::Yok, Deger::Yok) => true,
             (Tip::Liste(t), Deger::Liste(l)) => l.iter().all(|o| t.uyar(o)),
             (Tip::Sozluk(t), Deger::Sozluk(s)) => s.iter().all(|(_, o)| t.uyar(o)),
+            (Tip::Ad(a), Deger::Yapi(y)) => katla(a) == katla(y.ad()),
             _ => false,
         }
     }
@@ -109,6 +117,7 @@ impl Tip {
         match (self, gelen) {
             (Tip::Herhangi, _) | (_, Tip::Herhangi) => true,
             (Tip::Liste(a), Tip::Liste(b)) | (Tip::Sozluk(a), Tip::Sozluk(b)) => a.kabul_eder(b),
+            (Tip::Ad(a), Tip::Ad(b)) => katla(a) == katla(b),
             (a, b) => a == b,
         }
     }
@@ -129,6 +138,7 @@ impl Tip {
             Deger::Veri(_) => Tip::Veri,
             Deger::Optimizer(_) => Tip::Optimizer,
             Deger::Modul(_) => Tip::Modul,
+            Deger::Yapi(y) => Tip::Ad(y.ad().to_string()),
             Deger::Yok => Tip::Yok,
         }
     }

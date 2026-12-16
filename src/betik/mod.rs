@@ -125,6 +125,8 @@ pub enum Deger {
     Optimizer(Nesne<nesne::OptimizerTarifi>),
     /// `kullan matematik` ile tanımlanan standart kütüphane modülü
     Modul(&'static str),
+    /// `yapı` örneği: `Nokta(3, 4)`
+    Yapi(YapiNesnesi),
     Yok,
 }
 
@@ -142,6 +144,7 @@ impl Deger {
             Deger::Veri(_) => "veri",
             Deger::Optimizer(_) => "optimizer",
             Deger::Modul(_) => "modül",
+            Deger::Yapi(_) => "yapı",
             Deger::Yok => "yok",
         }
     }
@@ -155,7 +158,7 @@ impl Deger {
             Deger::Liste(l) | Deger::Demet(l) => !l.is_empty(),
             Deger::Sozluk(s) => !s.is_empty(),
             Deger::Model(_) | Deger::Katman(_) | Deger::Veri(_) | Deger::Optimizer(_) => true,
-            Deger::Modul(_) => true,
+            Deger::Modul(_) | Deger::Yapi(_) => true,
             Deger::Yok => false,
         }
     }
@@ -184,7 +187,11 @@ impl Deger {
                     .collect::<Vec<_>>()
                     .join(", ")
             ),
-            Deger::Sozluk(_) | Deger::Model(_) | Deger::Veri(_) | Deger::Modul(_) => {
+            Deger::Sozluk(_)
+            | Deger::Model(_)
+            | Deger::Veri(_)
+            | Deger::Modul(_)
+            | Deger::Yapi(_) => {
                 format!("\"{}\"", self.to_string().replace('"', "\\\""))
             }
             Deger::Katman(k) => format!("{}({})", katla(&k.ad), k.argumanlar.kaynak()),
@@ -229,6 +236,38 @@ impl fmt::Display for Deger {
             Deger::Veri(v) => write!(f, "{}", nesne::veri_metni(v)),
             Deger::Optimizer(o) => write!(f, "{}", nesne::optimizer_metni(o)),
             Deger::Modul(m) => write!(f, "<modül {m}>"),
+            Deger::Yapi(y) => {
+                let derinlik = YAZIM_DERINLIGI.with(|d| {
+                    d.set(d.get() + 1);
+                    d.get()
+                });
+                let sonuc = if derinlik > 8 {
+                    write!(f, "{}(...)", y.ad())
+                } else {
+                    (|| {
+                        write!(f, "{}(", y.ad())?;
+                        // Yöntem içinde değer değişirken yazılırsa ödünç hatası olmasın
+                        let degerler = y.0.degerler.try_borrow().map(|d| d.clone());
+                        match degerler {
+                            Ok(degerler) => {
+                                for (i, (a, d)) in
+                                    y.0.tanim.alanlar.iter().zip(&degerler).enumerate()
+                                {
+                                    if i > 0 {
+                                        write!(f, ", ")?;
+                                    }
+                                    write!(f, "{}=", a.ad)?;
+                                    oge_yaz(f, d)?;
+                                }
+                            }
+                            Err(_) => write!(f, "...")?,
+                        }
+                        write!(f, ")")
+                    })()
+                };
+                YAZIM_DERINLIGI.with(|d| d.set(d.get() - 1));
+                sonuc
+            }
             Deger::Yok => write!(f, "yok"),
         }
     }
@@ -385,6 +424,15 @@ enum Deyim {
         satir: usize,
     },
     Islev(Rc<Islev>),
+    /// `yapı Ad { alan: Tip ... işlev yontem() { ... } }`
+    Yapi(Rc<YapiTanimi>),
+    /// `nesne.alan = ifade`
+    AlanAtama {
+        nesne: Ifade,
+        alan: String,
+        ifade: Ifade,
+        satir: usize,
+    },
     Dondur {
         ifade: Option<Ifade>,
         satir: usize,
@@ -415,6 +463,77 @@ enum Kullanim {
     Modul(String),
     /// Başka bir `.turk` dosyası
     Dosya(String),
+}
+
+/// `yapı` tanımı: alanlar sırayla, yöntemler `bu` ile çağrılır.
+#[derive(Debug)]
+struct YapiTanimi {
+    ad: String,
+    alanlar: Vec<Alan>,
+    yontemler: Vec<Rc<Islev>>,
+    satir: usize,
+}
+
+#[derive(Debug)]
+struct Alan {
+    ad: String,
+    tip: Option<Tip>,
+    /// Kurulurken verilmezse kullanılır (her kurulumda yeniden hesaplanır)
+    varsayilan: Option<Ifade>,
+}
+
+impl YapiTanimi {
+    fn alan_sirasi(&self, ad: &str) -> Option<usize> {
+        let k = katla(ad);
+        self.alanlar.iter().position(|a| katla(&a.ad) == k)
+    }
+
+    fn yontem(&self, ad: &str) -> Option<&Rc<Islev>> {
+        let k = katla(ad);
+        self.yontemler.iter().find(|y| katla(&y.ad) == k)
+    }
+
+    /// Öneri için alan ve yöntem adları
+    fn uye_adlari(&self) -> impl Iterator<Item = &str> {
+        self.alanlar
+            .iter()
+            .map(|a| a.ad.as_str())
+            .chain(self.yontemler.iter().map(|y| y.ad.as_str()))
+    }
+}
+
+/// Bir `yapı`nın örneği. Kopyalanınca aynı nesneyi gösterir (model gibi);
+/// eşitlik kimlik eşitliğidir.
+#[derive(Clone)]
+pub struct YapiNesnesi(Rc<YapiIci>);
+
+struct YapiIci {
+    tanim: Rc<YapiTanimi>,
+    /// `tanim.alanlar` sırasıyla
+    degerler: std::cell::RefCell<Vec<Deger>>,
+}
+
+impl YapiNesnesi {
+    fn ad(&self) -> &str {
+        &self.0.tanim.ad
+    }
+}
+
+impl PartialEq for YapiNesnesi {
+    fn eq(&self, diger: &Self) -> bool {
+        Rc::ptr_eq(&self.0, &diger.0)
+    }
+}
+
+impl fmt::Debug for YapiNesnesi {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "<yapı {}>", self.ad())
+    }
+}
+
+thread_local! {
+    /// İç içe yazılan yapı derinliği: kendini içeren nesne sonsuz döngüye girmesin
+    static YAZIM_DERINLIGI: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 #[derive(Debug)]
@@ -583,6 +702,8 @@ struct Yorumlayici<'d, 'g> {
     /// `kapsamlar` ile aynı uzunlukta
     tipler: Vec<HashMap<String, Tip>>,
     islevler: HashMap<String, Rc<Islev>>,
+    /// Katlanmış ad → `yapı` tanımı
+    yapilar: HashMap<String, Rc<YapiTanimi>>,
     gozlemci: &'g mut dyn FnMut(BetikOlay),
     ozet: BetikOzeti,
     derinlik: usize,
@@ -601,6 +722,7 @@ pub struct Oturum {
     kapsamlar: Vec<HashMap<String, Deger>>,
     tipler: HashMap<String, Tip>,
     islevler: HashMap<String, Rc<Islev>>,
+    yapilar: HashMap<String, Rc<YapiTanimi>>,
     yuklenenler: HashSet<PathBuf>,
 }
 
@@ -675,6 +797,7 @@ fn calistir_ic(
         kapsamlar,
         tipler: vec![std::mem::take(&mut oturum.tipler)],
         islevler: std::mem::take(&mut oturum.islevler),
+        yapilar: std::mem::take(&mut oturum.yapilar),
         gozlemci,
         ozet: BetikOzeti::default(),
         derinlik: 0,
@@ -694,6 +817,7 @@ fn calistir_ic(
     oturum.kapsamlar = std::mem::take(&mut y.kapsamlar);
     oturum.tipler = y.tipler.swap_remove(0);
     oturum.islevler = std::mem::take(&mut y.islevler);
+    oturum.yapilar = std::mem::take(&mut y.yapilar);
     oturum.yuklenenler = std::mem::take(&mut y.yuklenenler);
     match sonuc? {
         Akis::Normal | Akis::Dondur(_) => Ok(y.ozet),
@@ -712,12 +836,23 @@ pub fn blok_acik_mi(kaynak: &str) -> bool {
 }
 
 impl Yorumlayici<'_, '_> {
+    /// İşlevler ve yapılar tanımlandıkları satırdan önce de kullanılabilsin.
     fn islevleri_kaydet(&mut self, deyimler: &[Deyim]) {
         for d in deyimler {
-            if let Deyim::Islev(islev) = d {
-                self.islevler.insert(katla(&islev.ad), Rc::clone(islev));
+            match d {
+                Deyim::Islev(islev) => {
+                    self.islevler.insert(katla(&islev.ad), Rc::clone(islev));
+                }
+                Deyim::Yapi(y) => {
+                    self.yapilar.insert(katla(&y.ad), Rc::clone(y));
+                }
+                _ => {}
             }
         }
+    }
+
+    fn tip_bilinmeyen(&self, tip: &Tip) -> Option<String> {
+        tip.bilinmeyen(self.yapilar.values().map(|y| y.ad.as_str()))
     }
 
     fn blok(&mut self, deyimler: &[Deyim]) -> Result<Akis> {
@@ -848,6 +983,33 @@ impl Yorumlayici<'_, '_> {
             Deyim::Islev(islev) => {
                 self.islevler.insert(katla(&islev.ad), Rc::clone(islev));
             }
+            Deyim::Yapi(y) => {
+                self.yapilar.insert(katla(&y.ad), Rc::clone(y));
+            }
+            Deyim::AlanAtama {
+                nesne,
+                alan,
+                ifade,
+                satir,
+            } => {
+                let hedef = self.degerlendir(nesne, *satir)?;
+                let deger = self.degerlendir(ifade, *satir)?;
+                let Deger::Yapi(y) = hedef else {
+                    return Err(tip_hatasi(
+                        *satir,
+                        format!(
+                            "'{alan}' atanamaz: yalnızca yapı alanları değiştirilebilir, {} verildi",
+                            hedef.tur_adi()
+                        ),
+                    ));
+                };
+                let tanim = &y.0.tanim;
+                let Some(i) = tanim.alan_sirasi(alan) else {
+                    return Err(bilinmeyen_uye(tanim, alan, *satir));
+                };
+                self.alan_denetle(tanim, i, &deger, *satir)?;
+                y.0.degerler.borrow_mut()[i] = deger;
+            }
             Deyim::Kullan { hedef, satir } => self.kullan(hedef, *satir)?,
             Deyim::Dene {
                 govde,
@@ -977,7 +1139,7 @@ impl Yorumlayici<'_, '_> {
     /// `x: Tip = ...`: değişkenin bu kapsamdaki tipi. Aynı ad başka bir tiple
     /// yeniden tanımlanamaz.
     fn tip_tanimla(&mut self, ad: &str, tip: &Tip, satir: usize) -> Result<()> {
-        if let Some(m) = tip.bilinmeyen() {
+        if let Some(m) = self.tip_bilinmeyen(tip) {
             return Err(tip_hatasi(satir, m));
         }
         let tipler = self.tipler.last_mut().expect("en az bir kapsam");
@@ -1122,6 +1284,17 @@ impl Yorumlayici<'_, '_> {
                 if let Deger::Modul(m) = n {
                     return modul::sabit(m, ad, satir);
                 }
+                if let Deger::Yapi(y) = &n {
+                    let tanim = &y.0.tanim;
+                    return match tanim.alan_sirasi(ad) {
+                        Some(i) => Ok(y.0.degerler.borrow()[i].clone()),
+                        None if tanim.yontem(ad).is_some() => Err(tip_hatasi(
+                            satir,
+                            format!("'{ad}' bir yöntem; çağırmak için {ad}(...) yazın"),
+                        )),
+                        None => Err(bilinmeyen_uye(tanim, ad, satir)),
+                    };
+                }
                 match nesne::uye(&n, ad, satir) {
                     Some(sonuc) => sonuc?,
                     None => uye(n, ad, satir)?,
@@ -1160,6 +1333,20 @@ impl Yorumlayici<'_, '_> {
                         satir,
                         format!("'{ad}' yöntemi adlandırılmış argüman almaz ('{a}')"),
                     ));
+                }
+                if let Deger::Yapi(y) = &nesne {
+                    let tanim = Rc::clone(&y.0.tanim);
+                    let Some(islev) = tanim.yontem(ad).cloned() else {
+                        if tanim.alan_sirasi(ad).is_some() {
+                            return Err(tip_hatasi(
+                                satir,
+                                format!("'{ad}' bir alan, yöntem değil; {}.{ad} yazın", tanim.ad),
+                            ));
+                        }
+                        return Err(bilinmeyen_uye(&tanim, ad, satir));
+                    };
+                    let gorunen = format!("{}.{}", tanim.ad, islev.ad);
+                    return self.islev_cagir(&islev, &gorunen, degerler, Some(nesne), satir);
                 }
                 if let Deger::Modul(m) = nesne {
                     return modul::cagir(m, ad, degerler, satir, self.kontrol);
@@ -1224,6 +1411,9 @@ impl Yorumlayici<'_, '_> {
                 adlandirilmis,
             } => {
                 let katli = katla(ad);
+                if let Some(tanim) = self.yapilar.get(&katli).cloned() {
+                    return self.yapi_kur(&tanim, argumanlar, adlandirilmis, satir);
+                }
                 if !self.islevler.contains_key(&katli) {
                     if katli == "model" {
                         if let Some((a, _)) = adlandirilmis.first() {
@@ -1284,79 +1474,7 @@ impl Yorumlayici<'_, '_> {
     fn cagir(&mut self, ad: &str, argumanlar: Vec<Deger>, satir: usize) -> Result<Deger> {
         let katli = katla(ad);
         if let Some(islev) = self.islevler.get(&katli).cloned() {
-            if islev.parametreler.len() != argumanlar.len() {
-                return Err(tip_hatasi(
-                    satir,
-                    format!(
-                        "'{}' {} argüman bekliyor, {} verildi",
-                        islev.ad,
-                        islev.parametreler.len(),
-                        argumanlar.len()
-                    ),
-                ));
-            }
-            if self.derinlik >= AZAMI_DERINLIK {
-                return Err(calisma_hatasi(
-                    satir,
-                    format!("Çok derin işlev çağrısı (>{AZAMI_DERINLIK}) — sonsuz özyineleme?"),
-                ));
-            }
-            let mut yerel_tipler = HashMap::new();
-            for ((p, t), d) in islev
-                .parametreler
-                .iter()
-                .zip(&islev.parametre_tipleri)
-                .zip(&argumanlar)
-            {
-                let Some(t) = t else { continue };
-                if let Some(m) = t.bilinmeyen() {
-                    return Err(tip_hatasi(satir, m));
-                }
-                if !t.uyar(d) {
-                    return Err(tip_hatasi(
-                        satir,
-                        format!(
-                            "'{}' işlevinin '{p}' parametresi {t} bekliyor, {} verildi ({})",
-                            islev.ad,
-                            Tip::degerin(d),
-                            kisa(d)
-                        ),
-                    ));
-                }
-                yerel_tipler.insert(p.clone(), t.clone());
-            }
-            let yerel: HashMap<String, Deger> =
-                islev.parametreler.iter().cloned().zip(argumanlar).collect();
-            self.kapsamlar.push(yerel);
-            self.tipler.push(yerel_tipler);
-            self.derinlik += 1;
-            let dongu = std::mem::replace(&mut self.dongu_derinligi, 0);
-            let sonuc = self.blok(&islev.govde);
-            self.dongu_derinligi = dongu;
-            self.derinlik -= 1;
-            self.kapsamlar.pop();
-            self.tipler.pop();
-            let deger = match sonuc? {
-                Akis::Dondur(d) => d,
-                _ => Deger::Yok,
-            };
-            if let Some(t) = &islev.donus {
-                if let Some(m) = t.bilinmeyen() {
-                    return Err(tip_hatasi(satir, m));
-                }
-                if !t.uyar(&deger) {
-                    return Err(tip_hatasi(
-                        satir,
-                        format!(
-                            "'{}' işlevi {t} döndürmeli, {} döndürdü ({})",
-                            islev.ad,
-                            Tip::degerin(&deger),
-                            kisa(&deger)
-                        ),
-                    ));
-                }
-            }
-            return Ok(deger);
+            return self.islev_cagir(&islev, &islev.ad, argumanlar, None, satir);
         }
         yerlesik(&katli, argumanlar, satir, &mut *self.gozlemci).unwrap_or_else(|| {
             let adlar = self.bilinen_adlar();
@@ -1366,6 +1484,201 @@ impl Yorumlayici<'_, '_> {
             }
             Err(calisma_hatasi(satir, mesaj))
         })
+    }
+
+    /// Kullanıcı işlevini (ya da `bu` ile bir yapı yöntemini) çağırır.
+    /// `gorunen`: mesajlardaki adı (`f`, `Nokta.tasi`).
+    fn islev_cagir(
+        &mut self,
+        islev: &Islev,
+        gorunen: &str,
+        argumanlar: Vec<Deger>,
+        bu: Option<Deger>,
+        satir: usize,
+    ) -> Result<Deger> {
+        if islev.parametreler.len() != argumanlar.len() {
+            return Err(tip_hatasi(
+                satir,
+                format!(
+                    "'{}' {} argüman bekliyor, {} verildi",
+                    gorunen,
+                    islev.parametreler.len(),
+                    argumanlar.len()
+                ),
+            ));
+        }
+        if self.derinlik >= AZAMI_DERINLIK {
+            return Err(calisma_hatasi(
+                satir,
+                format!("Çok derin işlev çağrısı (>{AZAMI_DERINLIK}) — sonsuz özyineleme?"),
+            ));
+        }
+        let mut yerel_tipler = HashMap::new();
+        for ((p, t), d) in islev
+            .parametreler
+            .iter()
+            .zip(&islev.parametre_tipleri)
+            .zip(&argumanlar)
+        {
+            let Some(t) = t else { continue };
+            if let Some(m) = self.tip_bilinmeyen(t) {
+                return Err(tip_hatasi(satir, m));
+            }
+            if !t.uyar(d) {
+                return Err(tip_hatasi(
+                    satir,
+                    format!(
+                        "'{}' işlevinin '{p}' parametresi {t} bekliyor, {} verildi ({})",
+                        gorunen,
+                        Tip::degerin(d),
+                        kisa(d)
+                    ),
+                ));
+            }
+            yerel_tipler.insert(p.clone(), t.clone());
+        }
+        let mut yerel: HashMap<String, Deger> =
+            islev.parametreler.iter().cloned().zip(argumanlar).collect();
+        if let Some(bu) = bu {
+            yerel.insert("bu".to_string(), bu);
+        }
+        self.kapsamlar.push(yerel);
+        self.tipler.push(yerel_tipler);
+        self.derinlik += 1;
+        let dongu = std::mem::replace(&mut self.dongu_derinligi, 0);
+        let sonuc = self.blok(&islev.govde);
+        self.dongu_derinligi = dongu;
+        self.derinlik -= 1;
+        self.kapsamlar.pop();
+        self.tipler.pop();
+        let deger = match sonuc? {
+            Akis::Dondur(d) => d,
+            _ => Deger::Yok,
+        };
+        if let Some(t) = &islev.donus {
+            if let Some(m) = self.tip_bilinmeyen(t) {
+                return Err(tip_hatasi(satir, m));
+            }
+            if !t.uyar(&deger) {
+                return Err(tip_hatasi(
+                    satir,
+                    format!(
+                        "'{}' işlevi {t} döndürmeli, {} döndürdü ({})",
+                        gorunen,
+                        Tip::degerin(&deger),
+                        kisa(&deger)
+                    ),
+                ));
+            }
+        }
+        Ok(deger)
+    }
+
+    /// `Nokta(3, 4)` ya da `Nokta(x=3, y=4)`: alanlar sırayla ya da adıyla,
+    /// verilmeyenler varsayılan değerinden.
+    fn yapi_kur(
+        &mut self,
+        tanim: &Rc<YapiTanimi>,
+        argumanlar: &[Ifade],
+        adlandirilmis: &[(String, Ifade)],
+        satir: usize,
+    ) -> Result<Deger> {
+        let n = tanim.alanlar.len();
+        if argumanlar.len() > n {
+            return Err(tip_hatasi(
+                satir,
+                format!(
+                    "'{}' en çok {n} alan alır, {} verildi",
+                    tanim.ad,
+                    argumanlar.len()
+                ),
+            ));
+        }
+        let mut degerler: Vec<Option<Deger>> = vec![None; n];
+        for (i, a) in argumanlar.iter().enumerate() {
+            degerler[i] = Some(self.degerlendir(a, satir)?);
+        }
+        for (ad, a) in adlandirilmis {
+            let Some(i) = tanim.alan_sirasi(ad) else {
+                return Err(bilinmeyen_uye(tanim, ad, satir));
+            };
+            if degerler[i].is_some() {
+                return Err(tip_hatasi(
+                    satir,
+                    format!(
+                        "'{}' yapısının '{}' alanı iki kez verildi",
+                        tanim.ad, tanim.alanlar[i].ad
+                    ),
+                ));
+            }
+            degerler[i] = Some(self.degerlendir(a, satir)?);
+        }
+        let mut sonuc = Vec::with_capacity(n);
+        for (i, d) in degerler.into_iter().enumerate() {
+            let alan = &tanim.alanlar[i];
+            let d = match (d, &alan.varsayilan) {
+                (Some(d), _) => d,
+                (None, Some(v)) => {
+                    // Varsayılan bir kurucuyu yeniden çağırabilir (`yapı A { b = A() }`):
+                    // işlev çağrısı gibi derinliği sayılır
+                    if self.derinlik >= AZAMI_DERINLIK {
+                        return Err(calisma_hatasi(
+                            satir,
+                            format!(
+                                "Çok derin yapı kurulumu (>{AZAMI_DERINLIK}) — '{}' varsayılanı kendini mi kuruyor?",
+                                tanim.ad
+                            ),
+                        ));
+                    }
+                    // Varsayılan, işlev gövdesi gibi yeni bir kapsamda hesaplanır
+                    self.kapsamlar.push(HashMap::new());
+                    self.tipler.push(HashMap::new());
+                    self.derinlik += 1;
+                    let d = self.degerlendir(v, satir);
+                    self.derinlik -= 1;
+                    self.kapsamlar.pop();
+                    self.tipler.pop();
+                    d?
+                }
+                (None, None) => {
+                    return Err(tip_hatasi(
+                        satir,
+                        format!("'{}' yapısının '{}' alanı verilmedi", tanim.ad, alan.ad),
+                    ))
+                }
+            };
+            self.alan_denetle(tanim, i, &d, satir)?;
+            sonuc.push(d);
+        }
+        Ok(Deger::Yapi(YapiNesnesi(Rc::new(YapiIci {
+            tanim: Rc::clone(tanim),
+            degerler: std::cell::RefCell::new(sonuc),
+        }))))
+    }
+
+    /// Alana verilen değer alanın yazılan tipine uyuyor mu?
+    fn alan_denetle(&self, tanim: &YapiTanimi, i: usize, d: &Deger, satir: usize) -> Result<()> {
+        let alan = &tanim.alanlar[i];
+        let Some(t) = &alan.tip else { return Ok(()) };
+        if let Some(m) = self.tip_bilinmeyen(t) {
+            return Err(tip_hatasi(
+                satir,
+                format!("'{}.{}': {m}", tanim.ad, alan.ad),
+            ));
+        }
+        if t.uyar(d) {
+            return Ok(());
+        }
+        Err(tip_hatasi(
+            satir,
+            format!(
+                "'{}.{}' {t} tipinde; {} değeri atanamaz ({})",
+                tanim.ad,
+                alan.ad,
+                Tip::degerin(d),
+                kisa(d)
+            ),
+        ))
     }
 
     /// Model komutunu çalıştırır: argümanlar betik değerleri olarak hesaplanır
@@ -1680,6 +1993,7 @@ fn deger_arg(d: &Deger) -> std::result::Result<Arg, String> {
         Deger::Katman(k) => Arg::Cagri(katla(&k.ad), k.argumanlar.clone()),
         Deger::Optimizer(o) => Arg::Cagri(katla(&o.ad), o.argumanlar.clone()),
         Deger::Sozluk(_) => return Err("Model komutuna sözlük verilemez".into()),
+        Deger::Yapi(y) => return Err(format!("Model komutuna {} yapısı verilemez", y.ad())),
         Deger::Model(_) | Deger::Veri(_) | Deger::Modul(_) => {
             return Err(format!(
                 "Bu komuta {} değeri verilemez; yöntemini kullanın (ör. model.egit(veri))",
@@ -1687,6 +2001,19 @@ fn deger_arg(d: &Deger) -> std::result::Result<Arg, String> {
             ))
         }
     })
+}
+
+/// `p.z`: yapıda olmayan alan ya da yöntem (öneriyle).
+fn bilinmeyen_uye(tanim: &YapiTanimi, ad: &str, satir: usize) -> TurkError {
+    tip_hatasi(satir, bilinmeyen_uye_metni(tanim, ad))
+}
+
+fn bilinmeyen_uye_metni(tanim: &YapiTanimi, ad: &str) -> String {
+    let mut m = format!("'{}' yapısında '{ad}' adlı alan ya da yöntem yok", tanim.ad);
+    if let Some(o) = oneri(ad, tanim.uye_adlari()) {
+        m.push_str(&format!(" — '{o}' mi demek istediniz?"));
+    }
+    m
 }
 
 /// Hata mesajları için değerin kısa gösterimi.
@@ -2840,6 +3167,224 @@ yazdir(d > 0.9, k < 0.1)
         assert_eq!(c, vec!["yerel 1"]);
     }
 
+    const NOKTA: &str = "yapı Nokta {\n\
+        x: Sayı\n\
+        y: Sayı = 0\n\
+        etiket = \"n\"\n\
+        \n\
+        işlev uzaklik() -> Sayı {\n\
+            döndür karekok(bu.x * bu.x + bu.y * bu.y)\n\
+        }\n\
+        işlev tasi(dx: Sayı, dy) {\n\
+            bu.x = bu.x + dx\n\
+            bu.y = bu.y + dy\n\
+        }\n\
+        işlev ikiye() {\n\
+            bu.tasi(bu.x, bu.y)\n\
+            döndür bu\n\
+        }\n\
+    }\n";
+
+    #[test]
+    fn yapi_kurma_alanlar_ve_yontemler() {
+        let c = calistir_yakala(&format!(
+            "a = Nokta(3, 4)\n\
+             {NOKTA}\
+             yazdir(a, a.uzaklik())\n\
+             b = Nokta(x=1, etiket=\"b\")\n\
+             yazdir(b, b.etiket)\n\
+             a.tasi(1, 1)\n\
+             yazdir(a.x, a.y, a.ikiye().x)\n\
+             c = a\n\
+             c.y = 0\n\
+             yazdir(a.y, a == c, a == Nokta(8, 0))\n\
+             l: Liste[Nokta] = [a, b]\n\
+             islev toplam_x(l: Liste[Nokta]) -> Sayı {{\n\
+                 t = 0\n\
+                 her n için l {{ t = t + n.x }}\n\
+                 döndür t\n\
+             }}\n\
+             yazdir(toplam_x(l), \"nokta: \" + b)\n\
+             eger a {{ yazdir(\"doğru sayılır\") }}"
+        ))
+        .unwrap();
+        assert_eq!(
+            c,
+            vec![
+                "Nokta(x=3, y=4, etiket=\"n\") 5",
+                "Nokta(x=1, y=0, etiket=\"b\") b",
+                "4 5 8",
+                "0 doğru yanlış",
+                "9 nokta: Nokta(x=1, y=0, etiket=\"b\")",
+                "doğru sayılır",
+            ]
+        );
+    }
+
+    #[test]
+    fn yapi_ic_ice_ve_kendini_iceren() {
+        let c = calistir_yakala(
+            "yapı Dugum {\n    deger: Sayı\n    sonraki = yok\n}\n\
+             yapı Deney {\n    ad: Metin\n    ayar: Sözlük[Sayı] = {\"oran\": 0.01}\n    kok: Dugum = Dugum(1)\n}\n\
+             d = Deney(\"ilk\")\n\
+             d.kok.sonraki = Dugum(2)\n\
+             yazdir(d)\n\
+             e = Deney(\"iki\")\n\
+             e.ayar = {\"oran\": 0.1}\n\
+             yazdir(d.ayar, e.ayar)\n\
+             n = Dugum(0)\n\
+             n.sonraki = n\n\
+             yazdir(n)",
+        )
+        .unwrap();
+        assert_eq!(c[0], "Deney(ad=\"ilk\", ayar={\"oran\": 0.01}, kok=Dugum(deger=1, sonraki=Dugum(deger=2, sonraki=yok)))");
+        // Varsayılan her kurulumda yeniden hesaplanır: e.ayar d'yi etkilemez
+        assert_eq!(c[1], "{\"oran\": 0.01} {\"oran\": 0.1}");
+        // Kendini içeren nesne sonsuza gitmez
+        assert!(
+            c[2].starts_with("Dugum(deger=0, sonraki=Dugum(") && c[2].contains("Dugum(...)"),
+            "{}",
+            c[2]
+        );
+    }
+
+    #[test]
+    fn yapi_hatalari_calisirken() {
+        let hata = |k: &str| {
+            calistir_yakala(&format!("{NOKTA}{k}"))
+                .unwrap_err()
+                .to_string()
+        };
+        for (kaynak, beklenen) in [
+            ("Nokta()", "'Nokta' yapısının 'x' alanı verilmedi"),
+            ("Nokta(1, 2, 3, 4)", "'Nokta' en çok 3 alan alır, 4 verildi"),
+            (
+                "Nokta(1, z=2)",
+                "'Nokta' yapısında 'z' adlı alan ya da yöntem yok",
+            ),
+            (
+                "Nokta(1, x=2)",
+                "'Nokta' yapısının 'x' alanı iki kez verildi",
+            ),
+            (
+                "Nokta(\"a\")",
+                "'Nokta.x' Sayı tipinde; Metin değeri atanamaz (\"a\")",
+            ),
+            (
+                "p = Nokta(1)\np.y = \"a\"",
+                "'Nokta.y' Sayı tipinde; Metin değeri atanamaz",
+            ),
+            (
+                "p = Nokta(1)\np.tasi(1)",
+                "'Nokta.tasi' 2 argüman bekliyor, 1 verildi",
+            ),
+            (
+                "p = Nokta(1)\np.tasi(\"a\", 1)",
+                "'Nokta.tasi' işlevinin 'dx' parametresi Sayı bekliyor, Metin verildi",
+            ),
+            (
+                "p = Nokta(1)\nyazdir(p.uzaklk())",
+                "'uzaklk' adlı alan ya da yöntem yok — 'uzaklik' mi demek istediniz?",
+            ),
+            (
+                "p = Nokta(1)\nyazdir(p.uzaklik)",
+                "'uzaklik' bir yöntem; çağırmak için uzaklik(...) yazın",
+            ),
+            (
+                "p = Nokta(1)\nyazdir(p.x())",
+                "'x' bir alan, yöntem değil; Nokta.x yazın",
+            ),
+            (
+                "p = Nokta(1)\np.z = 1",
+                "'Nokta' yapısında 'z' adlı alan ya da yöntem yok",
+            ),
+            (
+                "l = [1]\nl.x = 1",
+                "'x' atanamaz: yalnızca yapı alanları değiştirilebilir, liste verildi",
+            ),
+            ("p: Nokta = 1", "'p' Nokta tipinde; Sayı değeri atanamaz"),
+            (
+                "islev f(n: Nokta) { }\nf(Nokta)",
+                "Tanımsız değişken 'Nokta'",
+            ),
+            (
+                "p: Nokt = Nokta(1)",
+                "Bilinmeyen tip 'Nokt' — 'Nokta' mi demek istediniz?",
+            ),
+        ] {
+            let e = hata(kaynak);
+            assert!(e.contains(beklenen), "{kaynak}: {e}");
+        }
+        let e = calistir_yakala("yapı A {\n    b: Bilinmez\n}\nA(1)")
+            .unwrap_err()
+            .to_string();
+        assert!(e.contains("'A.b': Bilinmeyen tip 'Bilinmez'"), "{e}");
+    }
+
+    #[test]
+    fn kendini_kuran_yapi_hata_verir() {
+        // Derin kurulum: hata ayıklama derlemesinde test iş parçacığının 2 MB
+        // yığını yetmez; ana iş parçacığı gibi geniş yığınla çalıştır.
+        std::thread::Builder::new()
+            .stack_size(32 * 1024 * 1024)
+            .spawn(|| {
+                for k in [
+                    "yapı A {\n    b = A()\n}\nA()",
+                    "yapı A {\n    b = B()\n}\nyapı B {\n    a = A()\n}\nA()",
+                ] {
+                    let e = calistir_yakala(k).unwrap_err().to_string();
+                    assert!(e.contains("Çok derin yapı kurulumu"), "{e}");
+                }
+                // Derinlik sayacı kurulumdan sonra geri alınır
+                let c = calistir_yakala(
+                    "yapı A {\n    x = 1\n}\nislev f(n) {\n    eger n == 0 { dondur A().x }\n    dondur f(n - 1)\n}\nyazdir(f(150))",
+                )
+                .unwrap();
+                assert_eq!(c, vec!["1"]);
+            })
+            .unwrap()
+            .join()
+            .unwrap();
+    }
+
+    #[test]
+    fn yapi_sozdizimi_hatalari() {
+        for (kaynak, beklenen) in [
+            (
+                "yapı A {\n    x\n    x: Sayı\n}",
+                "'A' yapısında 'x' iki kez tanımlı",
+            ),
+            (
+                "yapı A {\n    x\n    işlev X() { }\n}",
+                "'A' yapısında 'X' iki kez tanımlı",
+            ),
+            (
+                "yapı A {\n    x = 1\n    y\n}",
+                "varsayılan değeri olmayan 'y' alanı, varsayılanı olan 'x' alanından sonra gelemez",
+            ),
+            ("yapı yazdir {\n    x\n}", "'yazdir' yerleşik bir ad"),
+            ("yapı Sayı {\n    x\n}", "'Sayı' yerleşik bir ad"),
+            (
+                "yapı A {\n    1\n}",
+                "yapı içinde alan (ad: Tip) ya da yöntem",
+            ),
+            ("yapı A {\n    x y\n}", "Beklenmeyen ifade devamı"),
+            (
+                "yapı A {\n    işlev f(bu) { }\n}",
+                "'bu' parametre adı olamaz",
+            ),
+            ("yapı A {\n    x", "Blok kapanmadı"),
+        ] {
+            let e = calistir_yakala(kaynak).unwrap_err().to_string();
+            assert!(e.contains(beklenen), "{kaynak}: {e}");
+        }
+        // `yapı` tek başına bir değişken adı olarak kullanılabilir (eski kod)
+        assert_eq!(
+            calistir_yakala("yapi = 3\nyazdir(yapi)").unwrap(),
+            vec!["3"]
+        );
+    }
+
     #[test]
     fn tip_sozdizimi_hatalari() {
         for (kaynak, beklenen) in [
@@ -2956,6 +3501,7 @@ yazdir(uzunluk(tahmin(girdiler)) > 0)
             kapsamlar: vec![HashMap::new()],
             tipler: vec![HashMap::new()],
             islevler: HashMap::new(),
+            yapilar: HashMap::new(),
             gozlemci: &mut gozlemci,
             ozet: BetikOzeti::default(),
             derinlik: 0,
@@ -3105,6 +3651,29 @@ yazdir(uzunluk(tahmin(girdiler)) > 0)
     }
 
     #[test]
+    fn oturum_yapilari_korur() {
+        let mut dil = TurkDil::new();
+        let mut oturum = Oturum::default();
+        oturumda_calistir(
+            &mut dil,
+            &mut oturum,
+            "yapı A {\n x: Sayı\n}",
+            false,
+            &mut |_| {},
+        )
+        .unwrap();
+        oturumda_calistir(
+            &mut dil,
+            &mut oturum,
+            "a = A(2)\nb = a.x",
+            false,
+            &mut |_| {},
+        )
+        .unwrap();
+        assert_eq!(oturum.degisken("b"), Some(&Deger::Sayi(2.0)));
+    }
+
+    #[test]
     fn oturum_tipleri_korur() {
         let mut dil = TurkDil::new();
         let mut oturum = Oturum::default();
@@ -3244,6 +3813,9 @@ işlev topla_(l, ek) {
             ": Liste[",
             "-> Metin",
             "->",
+            "yapı A {",
+            "bu.",
+            ".x = ",
             ".",
             ".buyuk(",
             "a=",

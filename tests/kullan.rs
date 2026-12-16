@@ -209,3 +209,27 @@ fn ornekler_anlamsal_denetimden_gecer() {
     }
     assert!(sayi >= 15, "yalnızca {sayi} örnek bulundu");
 }
+
+/// 0.7.3: başka dosyada tanımlanan `yapı` adı, kurucusu ve tipi kullanılabilir.
+#[test]
+fn yapilar_dosyalar_arasinda_kullanilir() {
+    let d = dosyalar(&[
+        (
+            "ana.turk",
+            "kullan \"ayarlar.turk\"\na: Ayar = Ayar(epoch=5)\na.iki_kat()\nyazdir(a)",
+        ),
+        (
+            "ayarlar.turk",
+            "yapı Ayar {\n    oran: Sayı = 0.1\n    epoch: Sayı = 10\n    \
+             işlev iki_kat() {\n        bu.epoch = bu.epoch * 2\n    }\n}",
+        ),
+        (
+            "hatali.turk",
+            "kullan \"ayarlar.turk\"\na = Ayar()\na.oran = \"x\"",
+        ),
+    ]);
+    let cikti = calistir(&d.path().join("ana.turk")).unwrap();
+    assert_eq!(cikti, vec!["Ayar(oran=0.1, epoch=10)"]);
+    let e = denetle(&d.path().join("hatali.turk"));
+    assert!(e.contains("Satır 3: 'Ayar.oran' Sayı tipinde"), "{e}");
+}

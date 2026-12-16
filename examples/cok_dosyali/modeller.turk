@@ -1,0 +1,16 @@
+# Model kurucuları. `kullan` yolları bu dosyanın dizinine göredir.
+kullan "ayarlar"
+
+islev siniflandirici(giris, gizli) {
+    dondur Model(
+        Katman.Giris(giris),
+        Katman.Yogun(gizli, aktivasyon="relu"),
+        Katman.Yogun(2, aktivasyon="softmax")
+    )
+}
+
+islev egit_ve_olc(model, veri) {
+    model.derle(Adam(AYAR["oran"]), kayip="capraz_entropi")
+    gecmis = model.egit(veri, epoch=AYAR["epoch"])
+    dondur {"kayip": gecmis.son_kayip, "dogruluk": model.dogruluk(veri.dogrulama)}
+}

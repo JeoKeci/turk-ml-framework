@@ -1,0 +1,9 @@
+# Projenin ortak ayarları. Başka dosyalar `kullan "ayarlar"` ile alır;
+# kaç dosya alırsa alsın bir kez yüklenir.
+
+AYAR = {
+    "veri": "examples/veri/yorumlar.csv",
+    "bolme": 0.2,
+    "epoch": 30,
+    "oran": 0.002,
+}

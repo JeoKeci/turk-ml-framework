@@ -97,6 +97,35 @@ pub enum TurkError {
 }
 
 impl TurkError {
+    /// Türü aynı kalarak mesajı değiştirir (ör. hataya dosya adı eklemek için).
+    pub fn mesaji_degistir(self, f: impl FnOnce(String) -> String) -> Self {
+        use TurkError::*;
+        match self {
+            SyntaxError(m) => SyntaxError(f(m)),
+            VariableNotFound(m) => VariableNotFound(f(m)),
+            TypeError(m) => TypeError(f(m)),
+            ValueError(m) => ValueError(f(m)),
+            ParseError(m) => ParseError(f(m)),
+            RuntimeError(m) => RuntimeError(f(m)),
+            ModelError(m) => ModelError(f(m)),
+            LayerError(m) => LayerError(f(m)),
+            OptimizerError(m) => OptimizerError(f(m)),
+            LossError(m) => LossError(f(m)),
+            MetricError(m) => MetricError(f(m)),
+            DataError(m) => DataError(f(m)),
+            IOError(m) => IOError(f(m)),
+            SerializationError(m) => SerializationError(f(m)),
+            DeserializationError(m) => DeserializationError(f(m)),
+            InternalError(m) => InternalError(f(m)),
+            DimensionMismatch(m) => DimensionMismatch(f(m)),
+            ShapeMismatch(m) => ShapeMismatch(f(m)),
+            InvalidValue(m) => InvalidValue(f(m)),
+            FileError(m) => FileError(f(m)),
+            OnnxError(m) => OnnxError(f(m)),
+            NotImplemented => NotImplemented,
+        }
+    }
+
     /// Sözdizimi hatası
     pub fn syntax_error(message: &str) -> Self {
         Self::SyntaxError(message.to_string())

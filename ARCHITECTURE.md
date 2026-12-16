@@ -43,6 +43,8 @@ Bu belge, `turk` crate’inin güncel mimarisini özetler (`Float`, `Sequential`
 
 1. `src/betik/sozcuk.rs` (lexer: konumlu sözcükler) → `src/betik/ayristirici.rs` (özyinelemeli
    iniş parser’ı) → konumlu deyim/ifade ağacı → `src/betik/mod.rs` yorumlayıcısı  
+   `src/betik/nesne.rs`: model, katman, veri değerleri; `src/betik/modul.rs`: standart
+   kütüphane modülleri (`kullan matematik`, …)  
    Model komutlarının argümanları `src/arguman.rs`'deki `Argumanlar` yapısıyla
    `TurkDil::argumanli_komut`'a ve `KatmanKayit::olustur`'a gider (metne çevrilmeden)  
 2. `TurkDil::calistir` → model / veri / eğitim  

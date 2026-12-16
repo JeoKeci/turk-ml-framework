@@ -15,6 +15,7 @@ planlanan yapılar en sonda ayrı bir bölümde listelenir.
 - [Hata yakalama](#hata-yakalama)
 - [Yerleşik işlevler](#yerleşik-işlevler)
 - [Yöntemler](#yöntemler)
+- [Modüller ve çok dosyalı betikler](#modüller-ve-çok-dosyalı-betikler)
 - [Model, katman ve veri değerleri](#model-katman-ve-veri-değerleri)
 - [Komutlar](#komutlar)
 - [Katmanlar](#katmanlar)
@@ -255,6 +256,74 @@ Yöntemler `deger.yontem(...)` biçiminde çağrılır ve zincirlenebilir:
 | Sözlük | `al(anahtar [, varsayilan])` | Değer; anahtar yoksa varsayılan ya da `yok` | `ayar.al("sabir", 10)` |
 | Sözlük | `ekle(anahtar, deger)` | Anahtarı eklenmiş ya da güncellenmiş yeni sözlük | `ayar = ayar.ekle("epoch", 30)` |
 | Hepsi | `uzunluk()` | Öğe ya da karakter sayısı | `"abc".uzunluk()` → `3` |
+
+## Modüller ve çok dosyalı betikler
+
+### Başka bir dosyayı kullanmak
+
+`kullan "dosya.turk"` o dosyayı çalıştırır; dosyadaki işlevler ve üst düzey
+değişkenler kullanan betikte tanımlı olur.
+
+```turk
+# ayarlar.turk
+AYAR = {"epoch": 30, "oran": 0.002}
+
+# ana.turk
+kullan "ayarlar"          # uzantı yazılmazsa .turk (ya da .türk) denenir
+yazdir(AYAR["epoch"])
+```
+
+- Yol, `kullan` yazan dosyanın dizinine göre çözülür (`turk calistir` ile
+  çalıştırılan dosya için de). REPL'de çalışma dizinine göredir.
+- Her dosya bir kez yüklenir: aynı dosyayı birden çok dosya `kullan`ırsa ikincisi
+  bir şey yapmaz.
+- Döngüsel içe aktarma hata verir:
+  `Döngüsel içe aktarma: a.turk → b.turk → a.turk`.
+- Yüklenen dosyadaki bir hata, hangi dosyada olduğunu söyler
+  (`[ayarlar.turk] Satır 3: ...`); `turk calistir` o dosyanın satırını gösterir.
+  Yarıda kalan bir dosya yüklenmiş sayılmaz.
+- `kullan` işlev içinde yazılamaz; dosyanın başında olması önerilir.
+
+Tam örnek: `examples/cok_dosyali/` (`ana.turk`, `modeller.turk`, `ayarlar.turk`).
+
+### Standart kütüphane
+
+`kullan modul` modülü aynı adla bir değer olarak tanımlar; işlevleri
+`modul.islev(...)`, sabitleri `modul.sabit` ile kullanılır. Modül işlevleri yalnızca
+konumsal argüman alır.
+
+```turk
+kullan matematik
+kullan metin
+yazdir(metin.bicimle("sin(pi/2) = {}", matematik.sin(matematik.pi / 2)))
+```
+
+Modül adları yerleşik işlevleri gölgelemez: `kullan metin` sonrasında da `metin(5)`
+yerleşik işlevdir. `kullan` yazmadan `matematik.pi` kullanılırsa hata
+`önce 'kullan matematik' yazın` der.
+
+| Modül | Üye | Ne yapar | Örnek |
+|-------|-----|----------|-------|
+| `matematik` | `pi`, `e` | Sabitler | `matematik.pi` |
+| `matematik` | `sin(x)`, `cos(x)`, `tan(x)`, `atan(x)` | Trigonometri (radyan) | `matematik.cos(0)` → `1` |
+| `matematik` | `ln(x)`, `log10(x)`, `log(x, taban)` | Logaritma (`x` pozitif olmalı) | `matematik.log(8, 2)` → `3` |
+| `matematik` | `ustel(x)`, `us(x, y)` | `e^x`, `x^y` | `matematik.ustel(0)` → `1` |
+| `matematik` | `taban(x)`, `tavan(x)`, `mutlak(x)`, `isaret(x)`, `karekok(x)` | | `matematik.taban(-1.5)` → `-2` |
+| `metin` | `bicimle(sablon, ...)` | Her `{}` yerine sıradaki değer | `metin.bicimle("{}/{}", 1, 2)` → `"1/2"` |
+| `metin` | `birlestir(liste [, ayirici])` | Öğeleri metin olarak birleştirir | `metin.birlestir([1, 2], "-")` → `"1-2"` |
+| `metin` | `tekrarla(m, n)`, `ters(m)` | | `metin.tekrarla("ab", 2)` → `"abab"` |
+| `metin` | `sayi_mi(m)` | Sayıya çevrilebilir mi (`"2,5"` de olur) | `metin.sayi_mi("12")` → `doğru` |
+| `dosya` | `oku(yol)`, `satirlar(yol)` | Metin ya da satır listesi | `dosya.satirlar("liste.txt")` |
+| `dosya` | `yaz(yol, x)`, `ekle(yol, x)` | Dosyaya yazar / sonuna ekler | `dosya.ekle("log.txt", "bitti\n")` |
+| `dosya` | `var_mi(yol)` | Dosya ya da dizin var mı | `dosya.var_mi("model.json")` |
+| `zaman` | `simdi()` | Unix zamanı (saniye) | |
+| `zaman` | `sayac()` | Program başından beri geçen süre (saniye, süre ölçmek için) | `bas = zaman.sayac()` |
+| `zaman` | `tarih()` | `YYYY-AA-GG SS:DD:SS` (UTC) | `"2026-12-16 17:05:00"` |
+| `zaman` | `bekle(saniye)` | Bekler (en çok 86400) | `zaman.bekle(0.5)` |
+
+`dosya` yolları çalışma dizinine göredir. `turk denetle` dosyaya yazmaz ve
+beklemez; henüz olmayan bir dosyayı okumak orada boş metin döndürür. `zaman`
+modülü tarayıcıda (WASM) kullanılamaz.
 
 ## Model, katman ve veri değerleri
 
@@ -525,5 +594,4 @@ yapılarla yazılmıştır ve yol haritasının hedefidir.
 | Yapı | Örnek | Hedef |
 |------|-------|-------|
 | Blok model tanımı | `Model Ad { Katman(...) }` | Faz 2 sonrası |
-| Dosya içe aktarma | `kullan "katmanlar.turk"` | Faz 2 sonrası |
 | Çok başlıklı dikkat, dolgu maskesi, öğrenilen konum gömmeleri | `dikkat(..., baslik=4)` | Sonraki sürüm |

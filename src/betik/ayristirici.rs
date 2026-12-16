@@ -9,7 +9,7 @@ use std::rc::Rc;
 
 use super::sozcuk::{konumlu_hata, sozcuklere_bol, tek_satir, Sozcuk, Tur};
 use super::{
-    katla, oneri, Deger, Deyim, DslArgumanlari, Ifade, Islec, Islev, DSL_KOMUTLARI,
+    katla, oneri, Deger, Deyim, DslArgumanlari, Ifade, Islec, Islev, Kullanim, DSL_KOMUTLARI,
     YERLESIK_ISLEVLER,
 };
 use crate::error::{Result, TurkError};
@@ -357,6 +357,21 @@ impl<'a> Ayristirici<'a> {
                     yakala,
                     satir,
                 })
+            }
+            // `kullan matematik` / `kullan "yardimci.turk"`; `kullan = 1` atamadır
+            "kullan" if matches!(self.bak_n(1), Tur::Ad(_) | Tur::Metin(_)) => {
+                self.ilerle();
+                let hedef = match self.bak() {
+                    Tur::Ad(a) => Kullanim::Modul(a.clone()),
+                    Tur::Metin(m) => Kullanim::Dosya(m.clone()),
+                    _ => unreachable!("yukarıda denetlendi"),
+                };
+                self.ilerle();
+                if !self.deyim_sonu_mu() {
+                    return Err(self
+                        .hata_burada("Kullanım: kullan modul_adi  ya da  kullan \"dosya.turk\""));
+                }
+                Ok(Deyim::Kullan { hedef, satir })
             }
             "yakala" => Err(self.hata_at(&bas, "'yakala' öncesinde bir 'dene' bloğu olmalı")),
             "degilse" => Err(self.hata_at(&bas, "'değilse' öncesinde bir 'eğer' bloğu olmalı")),

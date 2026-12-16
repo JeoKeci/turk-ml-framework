@@ -247,6 +247,7 @@ impl<'a> IfadeAyristirici<'a> {
                 return Ok(Ifade::Cagri {
                     ad: ad.to_string(),
                     argumanlar,
+                    adlandirilmis: Vec::new(),
                 });
             }
             return Ok(Ifade::Degisken(ad.to_string()));

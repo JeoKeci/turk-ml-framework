@@ -326,6 +326,36 @@ impl<'a> Ayristirici<'a> {
                 self.ilerle();
                 Ok(Deyim::Devam { satir })
             }
+            "dene" if matches!(self.bak_n(1), Tur::Sembol("{")) => {
+                self.ilerle();
+                let govde = self.govde(&bas, "dene", hatalar)?;
+                // `}` ile aynı satırda ya da sonraki satırda `yakala`
+                let mut j = self.i;
+                while matches!(self.s[j].tur, Tur::YeniSatir) {
+                    j += 1;
+                }
+                if !matches!(&self.s[j].tur, Tur::Ad(a) if katla(a) == "yakala") {
+                    return Err(self.hata_at(&bas, "'dene' bloğundan sonra 'yakala' gelmeli"));
+                }
+                self.i = j;
+                let baslik = self.ilerle().clone();
+                let degisken = match self.bak() {
+                    Tur::Ad(a) => {
+                        let a = a.clone();
+                        self.ilerle();
+                        Some(a)
+                    }
+                    _ => None,
+                };
+                let yakala = self.govde(&baslik, "yakala", hatalar)?;
+                Ok(Deyim::Dene {
+                    govde,
+                    degisken,
+                    yakala,
+                    satir,
+                })
+            }
+            "yakala" => Err(self.hata_at(&bas, "'yakala' öncesinde bir 'dene' bloğu olmalı")),
             "degilse" => Err(self.hata_at(&bas, "'değilse' öncesinde bir 'eğer' bloğu olmalı")),
             _ => {
                 // Atama: `ad = ifade`
@@ -472,12 +502,92 @@ impl<'a> Ayristirici<'a> {
             return Ok(Ifade::Eksi(Box::new(self.tekli()?)));
         }
         let mut ifade = self.birincil()?;
-        while self.sembol_mu("[") {
-            let indeks = self.ifade()?;
-            self.bekle("]")?;
-            ifade = Ifade::Indeks(Box::new(ifade), Box::new(indeks));
+        loop {
+            if self.sembol_mu("[") {
+                let indeks = self.ifade()?;
+                self.bekle("]")?;
+                ifade = Ifade::Indeks(Box::new(ifade), Box::new(indeks));
+            } else if self.sembol_mu(".") {
+                let ad = match self.bak() {
+                    Tur::Ad(a) => a.clone(),
+                    _ => return Err(self.hata_burada("'.' sonrasında bir ad bekleniyordu")),
+                };
+                self.ilerle();
+                if self.sembol_mu("(") {
+                    let (argumanlar, adlandirilmis) = self.argumanlar()?;
+                    ifade = Ifade::Yontem {
+                        nesne: Box::new(ifade),
+                        ad,
+                        argumanlar,
+                        adlandirilmis,
+                    };
+                } else {
+                    ifade = Ifade::Uye(Box::new(ifade), ad);
+                }
+            } else {
+                return Ok(ifade);
+            }
         }
-        Ok(ifade)
+    }
+
+    /// Çağrı argümanları, `(` sonrasından `)` dahil: önce konumsal, sonra
+    /// `ad=değer` biçiminde adlandırılmış argümanlar.
+    #[allow(clippy::type_complexity)]
+    fn argumanlar(&mut self) -> Sonuc<(Vec<Ifade>, Vec<(String, Ifade)>)> {
+        let mut konumsal = Vec::new();
+        let mut adlandirilmis: Vec<(String, Ifade)> = Vec::new();
+        if self.sembol_mu(")") {
+            return Ok((konumsal, adlandirilmis));
+        }
+        loop {
+            if let (Tur::Ad(ad), Tur::Sembol("=")) = (self.bak(), self.bak_n(1)) {
+                let ad = ad.clone();
+                let ad_s = self.su_an().clone();
+                if adlandirilmis.iter().any(|(a, _)| katla(a) == katla(&ad)) {
+                    return Err(self.hata_at(&ad_s, format!("'{ad}' argümanı iki kez verildi")));
+                }
+                self.ilerle();
+                self.ilerle();
+                adlandirilmis.push((ad, self.ifade()?));
+            } else {
+                if !adlandirilmis.is_empty() {
+                    return Err(self
+                        .hata_burada("Konumsal argüman, adlandırılmış argümandan sonra gelemez"));
+                }
+                konumsal.push(self.ifade()?);
+            }
+            if self.sembol_mu(",") {
+                continue;
+            }
+            self.bekle(")")?;
+            return Ok((konumsal, adlandirilmis));
+        }
+    }
+
+    /// `{` sonrasından `}` dahil: `anahtar: değer` çiftleri. Satır sonları yok sayılır.
+    fn sozluk(&mut self) -> Sonuc<Ifade> {
+        let mut ciftler = Vec::new();
+        loop {
+            self.satir_sonlarini_atla();
+            if self.sembol_mu("}") {
+                return Ok(Ifade::Sozluk(ciftler));
+            }
+            let anahtar = self.ifade()?;
+            self.satir_sonlarini_atla();
+            self.bekle(":")?;
+            self.satir_sonlarini_atla();
+            let deger = self.ifade()?;
+            ciftler.push((anahtar, deger));
+            self.satir_sonlarini_atla();
+            if self.sembol_mu(",") {
+                continue;
+            }
+            self.satir_sonlarini_atla();
+            if self.sembol_mu("}") {
+                return Ok(Ifade::Sozluk(ciftler));
+            }
+            return Err(self.hata_burada("Sözlükte ',' ya da '}' bekleniyordu"));
+        }
     }
 
     /// Virgülle ayrılmış ifadeler, `kapanis`a kadar.
@@ -501,9 +611,24 @@ impl<'a> Ayristirici<'a> {
         match &s.tur {
             Tur::Sembol("(") => {
                 self.ilerle();
+                if self.sembol_mu(")") {
+                    return Ok(Ifade::Demet(Vec::new()));
+                }
                 let ic = self.ifade()?;
-                self.bekle(")")?;
-                Ok(ic)
+                if !self.sembol_mu(",") {
+                    self.bekle(")")?;
+                    return Ok(ic);
+                }
+                // Demet: `(a,)`, `(a, b)`
+                let mut ogeler = vec![ic];
+                if !self.sembol_mu(")") {
+                    ogeler.extend(self.liste(")")?);
+                }
+                Ok(Ifade::Demet(ogeler))
+            }
+            Tur::Sembol("{") => {
+                self.ilerle();
+                self.sozluk()
             }
             Tur::Sembol("[") => {
                 self.ilerle();
@@ -534,9 +659,11 @@ impl<'a> Ayristirici<'a> {
                     return Ok(Ifade::Dsl { ad: katli, ham });
                 }
                 self.ilerle();
+                let (argumanlar, adlandirilmis) = self.argumanlar()?;
                 Ok(Ifade::Cagri {
                     ad: ad.clone(),
-                    argumanlar: self.liste(")")?,
+                    argumanlar,
+                    adlandirilmis,
                 })
             }
             Tur::YeniSatir | Tur::Son => Err(self.hata_burada("İfade bekleniyordu")),

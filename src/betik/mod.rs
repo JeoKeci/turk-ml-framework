@@ -84,6 +84,10 @@ pub enum Deger {
     Metin(String),
     Mantiksal(bool),
     Liste(Vec<Deger>),
+    /// Anahtarı metin olan, ekleme sırasını koruyan sözlük: `{"oran": 0.01}`
+    Sozluk(Vec<(String, Deger)>),
+    /// Değişmez demet: `(28, 28)`
+    Demet(Vec<Deger>),
     Yok,
 }
 
@@ -94,6 +98,8 @@ impl Deger {
             Deger::Metin(_) => "metin",
             Deger::Mantiksal(_) => "mantıksal",
             Deger::Liste(_) => "liste",
+            Deger::Sozluk(_) => "sözlük",
+            Deger::Demet(_) => "demet",
             Deger::Yok => "yok",
         }
     }
@@ -104,7 +110,8 @@ impl Deger {
             Deger::Sayi(n) => *n != 0.0,
             Deger::Metin(m) => !m.is_empty(),
             Deger::Mantiksal(b) => *b,
-            Deger::Liste(l) => !l.is_empty(),
+            Deger::Liste(l) | Deger::Demet(l) => !l.is_empty(),
+            Deger::Sozluk(s) => !s.is_empty(),
             Deger::Yok => false,
         }
     }
@@ -126,13 +133,14 @@ impl Deger {
             Deger::Sayi(n) => sayi_yaz(*n),
             Deger::Metin(m) => format!("\"{}\"", m.replace('"', "\\\"")),
             Deger::Mantiksal(b) => if *b { "evet" } else { "hayir" }.to_string(),
-            Deger::Liste(l) => format!(
+            Deger::Liste(l) | Deger::Demet(l) => format!(
                 "[{}]",
                 l.iter()
                     .map(Deger::dsl_metni)
                     .collect::<Vec<_>>()
                     .join(", ")
             ),
+            Deger::Sozluk(_) => format!("\"{}\"", self.to_string().replace('"', "\\\"")),
             Deger::Yok => "yok".to_string(),
         }
     }
@@ -146,20 +154,49 @@ impl fmt::Display for Deger {
             Deger::Mantiksal(b) => write!(f, "{}", if *b { "doğru" } else { "yanlış" }),
             Deger::Liste(l) => {
                 write!(f, "[")?;
-                for (i, d) in l.iter().enumerate() {
+                ogeleri_yaz(f, l)?;
+                write!(f, "]")
+            }
+            Deger::Demet(l) => {
+                write!(f, "(")?;
+                ogeleri_yaz(f, l)?;
+                if l.len() == 1 {
+                    write!(f, ",")?;
+                }
+                write!(f, ")")
+            }
+            Deger::Sozluk(s) => {
+                write!(f, "{{")?;
+                for (i, (k, d)) in s.iter().enumerate() {
                     if i > 0 {
                         write!(f, ", ")?;
                     }
-                    match d {
-                        Deger::Metin(m) => write!(f, "\"{m}\"")?,
-                        diger => write!(f, "{diger}")?,
-                    }
+                    write!(f, "\"{k}\": ")?;
+                    oge_yaz(f, d)?;
                 }
-                write!(f, "]")
+                write!(f, "}}")
             }
             Deger::Yok => write!(f, "yok"),
         }
     }
+}
+
+/// Bir topluluğun içindeki öğe: metinler tırnaklı yazılır.
+fn oge_yaz(f: &mut fmt::Formatter<'_>, d: &Deger) -> fmt::Result {
+    match d {
+        Deger::Metin(m) => write!(f, "\"{m}\""),
+        diger => write!(f, "{diger}"),
+    }
+}
+
+fn ogeleri_yaz(f: &mut fmt::Formatter<'_>, l: &[Deger]) -> fmt::Result {
+    for (i, d) in l.iter().enumerate() {
+        if i > 0 {
+            write!(f, ", ")?;
+        }
+        oge_yaz(f, d)?;
+    }
+    Ok(())
 }
 
 impl From<&Value> for Deger {
@@ -212,6 +249,21 @@ enum Ifade {
     Cagri {
         ad: String,
         argumanlar: Vec<Ifade>,
+        /// `ad=değer` biçimindeki argümanlar, yazıldıkları sırayla
+        adlandirilmis: Vec<(String, Ifade)>,
+    },
+    /// `{"a": 1, "b": x}`
+    Sozluk(Vec<(Ifade, Ifade)>),
+    /// `(a, b)`
+    Demet(Vec<Ifade>),
+    /// `nesne.ad`
+    Uye(Box<Ifade>, String),
+    /// `nesne.ad(argümanlar)`
+    Yontem {
+        nesne: Box<Ifade>,
+        ad: String,
+        argumanlar: Vec<Ifade>,
+        adlandirilmis: Vec<(String, Ifade)>,
     },
     /// Model komutu: argümanlar ham metin olarak tutulur, çalışırken
     /// değişkenler yerine konur.
@@ -263,6 +315,13 @@ enum Deyim {
         satir: usize,
     },
     Devam {
+        satir: usize,
+    },
+    /// `dene { … } yakala hata { … }`
+    Dene {
+        govde: Vec<Deyim>,
+        degisken: Option<String>,
+        yakala: Vec<Deyim>,
         satir: usize,
     },
 }
@@ -573,7 +632,8 @@ impl Yorumlayici<'_, '_> {
                 satir,
             } => {
                 let ogeler = match self.degerlendir(kaynak, *satir)? {
-                    Deger::Liste(l) => l,
+                    Deger::Liste(l) | Deger::Demet(l) => l,
+                    Deger::Sozluk(s) => s.into_iter().map(|(k, _)| Deger::Metin(k)).collect(),
                     Deger::Metin(m) => m.chars().map(|c| Deger::Metin(c.to_string())).collect(),
                     Deger::Sayi(n) if n >= 0.0 && n.fract() == 0.0 => {
                         (0..n as usize).map(|k| Deger::Sayi(k as f64)).collect()
@@ -624,6 +684,26 @@ impl Yorumlayici<'_, '_> {
             }
             Deyim::Islev(islev) => {
                 self.islevler.insert(katla(&islev.ad), Rc::clone(islev));
+            }
+            Deyim::Dene {
+                govde,
+                degisken,
+                yakala,
+                satir: _,
+            } => {
+                let derinlik = (self.derinlik, self.dongu_derinligi, self.kapsamlar.len());
+                match self.blok(govde) {
+                    Ok(akis) => return Ok(akis),
+                    Err(e) => {
+                        // Hata bir işlevin içinden gelmiş olabilir: yığını geri al
+                        (self.derinlik, self.dongu_derinligi) = (derinlik.0, derinlik.1);
+                        self.kapsamlar.truncate(derinlik.2);
+                        if let Some(ad) = degisken {
+                            self.ata(ad, hata_degeri(&e));
+                        }
+                        return self.blok(yakala);
+                    }
+                }
             }
             Deyim::Dondur { ifade, satir } => {
                 if self.derinlik == 0 {
@@ -729,11 +809,73 @@ impl Yorumlayici<'_, '_> {
                 let sag = self.degerlendir(b, satir)?;
                 ikili_islem(*islec, sol, sag).map_err(|e| satirla(satir, e))?
             }
+            Ifade::Sozluk(ciftler) => {
+                let mut sozluk: Vec<(String, Deger)> = Vec::with_capacity(ciftler.len());
+                for (a, d) in ciftler {
+                    let anahtar = match self.degerlendir(a, satir)? {
+                        Deger::Metin(m) => m,
+                        diger => {
+                            return Err(tip_hatasi(
+                                satir,
+                                format!(
+                                    "Sözlük anahtarı metin olmalı, {} geldi ({diger})",
+                                    diger.tur_adi()
+                                ),
+                            ))
+                        }
+                    };
+                    let deger = self.degerlendir(d, satir)?;
+                    match sozluk.iter_mut().find(|(k, _)| *k == anahtar) {
+                        Some(cift) => cift.1 = deger,
+                        None => sozluk.push((anahtar, deger)),
+                    }
+                }
+                Deger::Sozluk(sozluk)
+            }
+            Ifade::Demet(ogeler) => Deger::Demet(
+                ogeler
+                    .iter()
+                    .map(|o| self.degerlendir(o, satir))
+                    .collect::<Result<_>>()?,
+            ),
+            Ifade::Uye(nesne, ad) => {
+                let nesne = self.degerlendir(nesne, satir)?;
+                uye(nesne, ad, satir)?
+            }
+            Ifade::Yontem {
+                nesne,
+                ad,
+                argumanlar,
+                adlandirilmis,
+            } => {
+                let nesne = self.degerlendir(nesne, satir)?;
+                let degerler = argumanlar
+                    .iter()
+                    .map(|a| self.degerlendir(a, satir))
+                    .collect::<Result<Vec<_>>>()?;
+                if let Some((a, _)) = adlandirilmis.first() {
+                    return Err(tip_hatasi(
+                        satir,
+                        format!("'{ad}' yöntemi adlandırılmış argüman almaz ('{a}')"),
+                    ));
+                }
+                yontem(nesne, ad, degerler, satir)?
+            }
             Ifade::Indeks(liste, indeks) => {
                 let liste = self.degerlendir(liste, satir)?;
-                let indeks = self.degerlendir(indeks, satir)?.sayi("indeks")?;
+                let indeks = self.degerlendir(indeks, satir)?;
+                if let Deger::Sozluk(s) = &liste {
+                    let Deger::Metin(anahtar) = &indeks else {
+                        return Err(tip_hatasi(
+                            satir,
+                            format!("Sözlük anahtarı metin olmalı, {} geldi", indeks.tur_adi()),
+                        ));
+                    };
+                    return sozlukten_al(s, anahtar, satir);
+                }
+                let indeks = indeks.sayi("indeks")?;
                 let ogeler = match liste {
-                    Deger::Liste(l) => l,
+                    Deger::Liste(l) | Deger::Demet(l) => l,
                     Deger::Metin(m) => m.chars().map(|c| Deger::Metin(c.to_string())).collect(),
                     diger => {
                         return Err(tip_hatasi(
@@ -763,11 +905,21 @@ impl Yorumlayici<'_, '_> {
                 let deger = self.dsl_calistir(ad, ham, satir, None)?;
                 Deger::from(&deger)
             }
-            Ifade::Cagri { ad, argumanlar } => {
+            Ifade::Cagri {
+                ad,
+                argumanlar,
+                adlandirilmis,
+            } => {
                 let degerler = argumanlar
                     .iter()
                     .map(|a| self.degerlendir(a, satir))
                     .collect::<Result<Vec<_>>>()?;
+                if let Some((a, _)) = adlandirilmis.first() {
+                    return Err(tip_hatasi(
+                        satir,
+                        format!("'{ad}' adlandırılmış argüman almaz ('{a}')"),
+                    ));
+                }
                 self.cagir(ad, degerler, satir)?
             }
         })
@@ -866,12 +1018,16 @@ impl Yorumlayici<'_, '_> {
         match ifade {
             Ifade::Sabit(_) => true,
             Ifade::Degisken(ad) => self.oku(ad).is_some(),
-            Ifade::Liste(l) => l.iter().all(|o| self.hesaplanabilir(o)),
+            Ifade::Liste(l) | Ifade::Demet(l) => l.iter().all(|o| self.hesaplanabilir(o)),
+            Ifade::Sozluk(c) => c
+                .iter()
+                .all(|(a, d)| self.hesaplanabilir(a) && self.hesaplanabilir(d)),
+            Ifade::Uye(n, _) => self.hesaplanabilir(n),
             Ifade::Degil(i) | Ifade::Eksi(i) => self.hesaplanabilir(i),
             Ifade::Ikili(_, a, b) | Ifade::Indeks(a, b) => {
                 self.hesaplanabilir(a) && self.hesaplanabilir(b)
             }
-            Ifade::Cagri { .. } | Ifade::Dsl { .. } => false,
+            Ifade::Cagri { .. } | Ifade::Dsl { .. } | Ifade::Yontem { .. } => false,
         }
     }
 
@@ -941,7 +1097,8 @@ fn ifade_satiri(govde: &[Deyim]) -> Option<usize> {
         | Deyim::Tekrarla { satir, .. }
         | Deyim::Dondur { satir, .. }
         | Deyim::Kir { satir }
-        | Deyim::Devam { satir } => Some(*satir),
+        | Deyim::Devam { satir }
+        | Deyim::Dene { satir, .. } => Some(*satir),
         _ => None,
     })
 }
@@ -1053,6 +1210,291 @@ fn sonlu_sayi(x: f64) -> Result<Deger> {
     }
 }
 
+/// `yakala hata { … }` içinde `hata`nın değeri: `hata.mesaj`, `hata.tur`.
+fn hata_degeri(e: &TurkError) -> Deger {
+    let metin = e.to_string();
+    let (tur, mesaj) = metin
+        .split_once(": ")
+        .map(|(t, m)| (t.to_string(), m.to_string()))
+        .unwrap_or_else(|| ("Hata".to_string(), metin.clone()));
+    Deger::Sozluk(vec![
+        ("mesaj".into(), Deger::Metin(mesaj)),
+        ("tur".into(), Deger::Metin(tur)),
+    ])
+}
+
+fn sozlukten_al(s: &[(String, Deger)], anahtar: &str, satir: usize) -> Result<Deger> {
+    if let Some((_, d)) = s.iter().find(|(k, _)| k == anahtar) {
+        return Ok(d.clone());
+    }
+    let mut mesaj = format!("Sözlükte '{anahtar}' anahtarı yok");
+    if let Some(o) = oneri(anahtar, s.iter().map(|(k, _)| k.as_str())) {
+        mesaj.push_str(&format!(" — '{o}' mi demek istediniz?"));
+    }
+    Err(deger_hatasi(satir, mesaj))
+}
+
+/// `nesne.ad`: sözlükte anahtar.
+fn uye(nesne: Deger, ad: &str, satir: usize) -> Result<Deger> {
+    match &nesne {
+        Deger::Sozluk(s) => sozlukten_al(s, ad, satir),
+        diger => Err(tip_hatasi(
+            satir,
+            format!(
+                "{} değerinin '{ad}' özelliği yok (yöntemse '{ad}(...)' yazın)",
+                diger.tur_adi()
+            ),
+        )),
+    }
+}
+
+/// Türkçe büyük harf: `i` → `İ`, `ı` → `I`.
+fn buyuk_harf(m: &str) -> String {
+    m.chars()
+        .flat_map(|c| match c {
+            'i' => vec!['İ'],
+            'ı' => vec!['I'],
+            c => c.to_uppercase().collect(),
+        })
+        .collect()
+}
+
+/// Türkçe küçük harf: `I` → `ı`, `İ` → `i`.
+fn kucuk_harf(m: &str) -> String {
+    m.chars()
+        .flat_map(|c| match c {
+            'I' => vec!['ı'],
+            'İ' => vec!['i'],
+            c => c.to_lowercase().collect(),
+        })
+        .collect()
+}
+
+/// Metin, liste, demet ve sözlük yöntemleri. Değerler değişmez: yöntemler
+/// yeni bir değer döndürür (`l = l.ekle(3)`).
+fn yontem(nesne: Deger, ad: &str, a: Vec<Deger>, satir: usize) -> Result<Deger> {
+    let katli = katla(ad);
+    let arg_sayisi = |beklenen: &str, uygun: bool| -> Result<()> {
+        if uygun {
+            Ok(())
+        } else {
+            Err(tip_hatasi(
+                satir,
+                format!("'{ad}' {beklenen} argüman bekliyor, {} verildi", a.len()),
+            ))
+        }
+    };
+    let metin_arg = |i: usize| -> Result<&str> {
+        match &a[i] {
+            Deger::Metin(m) => Ok(m),
+            d => Err(tip_hatasi(
+                satir,
+                format!("'{ad}': metin bekleniyordu, {} geldi", d.tur_adi()),
+            )),
+        }
+    };
+    let bulunamadi = |tur: &str, adlar: &[&str]| -> TurkError {
+        let mut mesaj = format!("{tur} değerinin '{ad}' yöntemi yok");
+        if let Some(o) = oneri(&katli, adlar.iter().copied()) {
+            mesaj.push_str(&format!(" — '{o}' mi demek istediniz?"));
+        }
+        tip_hatasi(satir, mesaj)
+    };
+    Ok(match nesne {
+        Deger::Metin(m) => {
+            const ADLAR: &[&str] = &[
+                "buyuk", "kucuk", "kirp", "bol", "degistir", "icerir", "baslar", "biter", "bul",
+                "uzunluk",
+            ];
+            match katli.as_str() {
+                "buyuk" | "kucuk" | "kirp" | "uzunluk" => {
+                    arg_sayisi("0", a.is_empty())?;
+                    match katli.as_str() {
+                        "buyuk" => Deger::Metin(buyuk_harf(&m)),
+                        "kucuk" => Deger::Metin(kucuk_harf(&m)),
+                        "kirp" => Deger::Metin(m.trim().to_string()),
+                        _ => Deger::Sayi(m.chars().count() as f64),
+                    }
+                }
+                "bol" => {
+                    arg_sayisi("0-1", a.len() <= 1)?;
+                    let parcalar: Vec<Deger> = if a.is_empty() {
+                        m.split_whitespace()
+                            .map(|p| Deger::Metin(p.to_string()))
+                            .collect()
+                    } else {
+                        let ayirici = metin_arg(0)?;
+                        if ayirici.is_empty() {
+                            return Err(deger_hatasi(satir, "'bol': ayırıcı boş olamaz"));
+                        }
+                        m.split(ayirici)
+                            .map(|p| Deger::Metin(p.to_string()))
+                            .collect()
+                    };
+                    Deger::Liste(parcalar)
+                }
+                "degistir" => {
+                    arg_sayisi("2", a.len() == 2)?;
+                    let eski = metin_arg(0)?;
+                    if eski.is_empty() {
+                        return Err(deger_hatasi(satir, "'degistir': aranan metin boş olamaz"));
+                    }
+                    Deger::Metin(m.replace(eski, metin_arg(1)?))
+                }
+                "icerir" | "baslar" | "biter" | "bul" => {
+                    arg_sayisi("1", a.len() == 1)?;
+                    let x = metin_arg(0)?;
+                    match katli.as_str() {
+                        "icerir" => Deger::Mantiksal(m.contains(x)),
+                        "baslar" => Deger::Mantiksal(m.starts_with(x)),
+                        "biter" => Deger::Mantiksal(m.ends_with(x)),
+                        _ => Deger::Sayi(m.find(x).map_or(-1.0, |b| m[..b].chars().count() as f64)),
+                    }
+                }
+                _ => return Err(bulunamadi("metin", ADLAR)),
+            }
+        }
+        Deger::Liste(l) | Deger::Demet(l) if katli == "uzunluk" => {
+            arg_sayisi("0", a.is_empty())?;
+            Deger::Sayi(l.len() as f64)
+        }
+        Deger::Liste(l) | Deger::Demet(l) if katli == "icerir" => {
+            arg_sayisi("1", a.len() == 1)?;
+            Deger::Mantiksal(l.contains(&a[0]))
+        }
+        Deger::Liste(l) | Deger::Demet(l) if katli == "bul" => {
+            arg_sayisi("1", a.len() == 1)?;
+            Deger::Sayi(l.iter().position(|d| *d == a[0]).map_or(-1.0, |i| i as f64))
+        }
+        Deger::Demet(l) => {
+            if katli == "liste" {
+                arg_sayisi("0", a.is_empty())?;
+                Deger::Liste(l)
+            } else {
+                return Err(bulunamadi("demet", &["uzunluk", "icerir", "bul", "liste"]));
+            }
+        }
+        Deger::Liste(mut l) => match katli.as_str() {
+            "ekle" => {
+                arg_sayisi("1", a.len() == 1)?;
+                l.extend(a);
+                Deger::Liste(l)
+            }
+            "ters" => {
+                arg_sayisi("0", a.is_empty())?;
+                l.reverse();
+                Deger::Liste(l)
+            }
+            "sirala" => {
+                arg_sayisi("0", a.is_empty())?;
+                if l.iter().all(|d| matches!(d, Deger::Sayi(_))) {
+                    l.sort_by(|x, y| match (x, y) {
+                        (Deger::Sayi(x), Deger::Sayi(y)) => x.total_cmp(y),
+                        _ => unreachable!(),
+                    });
+                } else if l.iter().all(|d| matches!(d, Deger::Metin(_))) {
+                    l.sort_by_key(|x| x.to_string());
+                } else {
+                    return Err(tip_hatasi(
+                        satir,
+                        "'sirala' yalnızca hepsi sayı ya da hepsi metin olan listeyi sıralar",
+                    ));
+                }
+                Deger::Liste(l)
+            }
+            "birlestir" => {
+                arg_sayisi("0-1", a.len() <= 1)?;
+                let ayirici = if a.is_empty() { "" } else { metin_arg(0)? };
+                Deger::Metin(
+                    l.iter()
+                        .map(ToString::to_string)
+                        .collect::<Vec<_>>()
+                        .join(ayirici),
+                )
+            }
+            _ => {
+                return Err(bulunamadi(
+                    "liste",
+                    &[
+                        "uzunluk",
+                        "icerir",
+                        "bul",
+                        "ekle",
+                        "ters",
+                        "sirala",
+                        "birlestir",
+                    ],
+                ))
+            }
+        },
+        Deger::Sozluk(s) => match katli.as_str() {
+            "uzunluk" => {
+                arg_sayisi("0", a.is_empty())?;
+                Deger::Sayi(s.len() as f64)
+            }
+            "anahtarlar" => {
+                arg_sayisi("0", a.is_empty())?;
+                Deger::Liste(s.into_iter().map(|(k, _)| Deger::Metin(k)).collect())
+            }
+            "degerler" => {
+                arg_sayisi("0", a.is_empty())?;
+                Deger::Liste(s.into_iter().map(|(_, d)| d).collect())
+            }
+            "ogeler" => {
+                arg_sayisi("0", a.is_empty())?;
+                Deger::Liste(
+                    s.into_iter()
+                        .map(|(k, d)| Deger::Demet(vec![Deger::Metin(k), d]))
+                        .collect(),
+                )
+            }
+            "icerir" => {
+                arg_sayisi("1", a.len() == 1)?;
+                let k = metin_arg(0)?;
+                Deger::Mantiksal(s.iter().any(|(a, _)| a == k))
+            }
+            "al" => {
+                arg_sayisi("1-2", (1..=2).contains(&a.len()))?;
+                let k = metin_arg(0)?;
+                match s.iter().find(|(a, _)| a == k) {
+                    Some((_, d)) => d.clone(),
+                    None => a.get(1).cloned().unwrap_or(Deger::Yok),
+                }
+            }
+            "ekle" => {
+                arg_sayisi("2", a.len() == 2)?;
+                let k = metin_arg(0)?.to_string();
+                let mut s = s;
+                match s.iter_mut().find(|(a, _)| *a == k) {
+                    Some(c) => c.1 = a[1].clone(),
+                    None => s.push((k, a[1].clone())),
+                }
+                Deger::Sozluk(s)
+            }
+            _ => {
+                return Err(bulunamadi(
+                    "sözlük",
+                    &[
+                        "uzunluk",
+                        "anahtarlar",
+                        "degerler",
+                        "ogeler",
+                        "icerir",
+                        "al",
+                        "ekle",
+                    ],
+                ))
+            }
+        },
+        diger => {
+            return Err(tip_hatasi(
+                satir,
+                format!("{} değerinin yöntemi yok ('{ad}')", diger.tur_adi()),
+            ))
+        }
+    })
+}
+
 /// Yerleşik işlevler. Ad tanınmazsa `None` döner.
 fn yerlesik(
     ad: &str,
@@ -1091,7 +1533,8 @@ fn yerlesik(
             "uzunluk" => {
                 arg_sayisi("1", a.len() == 1)?;
                 Deger::Sayi(match &a[0] {
-                    Deger::Liste(l) => l.len() as f64,
+                    Deger::Liste(l) | Deger::Demet(l) => l.len() as f64,
+                    Deger::Sozluk(s) => s.len() as f64,
                     Deger::Metin(m) => m.chars().count() as f64,
                     d => {
                         return Err(tip_hatasi(
@@ -1452,6 +1895,175 @@ yazdir(d > 0.9, k < 0.1)
     }
 
     #[test]
+    fn sozluk_degeri() {
+        let c = calistir_yakala(
+            "ayar = {\"oran\": 0.01, \"epoch\": 20}\n\
+             yazdir(ayar)\n\
+             yazdir(ayar[\"epoch\"], ayar.oran, uzunluk(ayar))\n\
+             ayar = ayar.ekle(\"epoch\", 30).ekle(\"ad\", \"deneme\")\n\
+             yazdir(ayar.anahtarlar(), ayar.al(\"yok\", -1), ayar.icerir(\"ad\"))\n\
+             her k için ayar { yazdir(k) }\n\
+             bos = {}\n\
+             yazdir(bos, uzunluk(bos), bos == {})",
+        )
+        .unwrap();
+        assert_eq!(
+            c,
+            vec![
+                "{\"oran\": 0.01, \"epoch\": 20}",
+                "20 0.01 2",
+                "[\"oran\", \"epoch\", \"ad\"] -1 doğru",
+                "oran",
+                "epoch",
+                "ad",
+                "{} 0 doğru",
+            ]
+        );
+    }
+
+    #[test]
+    fn cok_satirli_sozluk() {
+        let c = calistir_yakala(
+            "ayar = {\n    \"a\": 1,   # yorum\n    \"b\": [1,\n 2],\n}\nyazdir(ayar.b[1] + ayar.a)",
+        )
+        .unwrap();
+        assert_eq!(c, vec!["3"]);
+    }
+
+    #[test]
+    fn sozluk_hatalari() {
+        let e = calistir_yakala("d = {\"oran\": 1}\nyazdir(d.orn)")
+            .unwrap_err()
+            .to_string();
+        assert!(
+            e.contains("Satır 2") && e.contains("'orn' anahtarı yok"),
+            "{e}"
+        );
+        assert!(e.contains("'oran' mi demek istediniz?"), "{e}");
+        let e = calistir_yakala("d = {1: 2}").unwrap_err().to_string();
+        assert!(e.contains("anahtarı metin olmalı"), "{e}");
+        let e = sozdizimi_denetle("d = {\"a\" 1}").unwrap_err().to_string();
+        assert!(e.contains("':' bekleniyordu"), "{e}");
+    }
+
+    #[test]
+    fn demet_degeri() {
+        let c = calistir_yakala(
+            "boyut = (28, 28)\n\
+             yazdir(boyut, boyut[0] * boyut[1], uzunluk(boyut))\n\
+             yazdir((1,), (), (2 + 3), (1, 2) == (1, 2), boyut.liste())\n\
+             her x için (\"a\", \"b\") { yazdir(x) }",
+        )
+        .unwrap();
+        assert_eq!(
+            c,
+            vec!["(28, 28) 784 2", "(1,) () 5 doğru [28, 28]", "a", "b"]
+        );
+    }
+
+    #[test]
+    fn metin_yontemleri() {
+        let c = calistir_yakala(
+            "m = \"  Iğdır ili  \"\n\
+             yazdir(m.kirp().buyuk(), m.kirp().kucuk())\n\
+             yazdir(\"istanbul\".buyuk(), \"a,b,,c\".bol(\",\"), \"bir iki  üç\".bol())\n\
+             yazdir(\"merhaba\".degistir(\"a\", \"e\"), \"çiçek\".bul(\"ek\"), \"x\".bul(\"y\"))\n\
+             yazdir(\"model.turk\".biter(\".turk\"), \"model\".baslar(\"mo\"), \"abc\".icerir(\"d\"))\n\
+             yazdir([\"a\", \"b\"].birlestir(\", \"), [3, 1, 2].sirala(), [1, 2].ters().ekle(0))",
+        )
+        .unwrap();
+        assert_eq!(
+            c,
+            vec![
+                "IĞDIR İLİ ığdır ili",
+                "İSTANBUL [\"a\", \"b\", \"\", \"c\"] [\"bir\", \"iki\", \"üç\"]",
+                "merhebe 3 -1",
+                "doğru doğru yanlış",
+                "a, b [1, 2, 3] [2, 1, 0]",
+            ]
+        );
+    }
+
+    #[test]
+    fn yontem_hatalari() {
+        let e = calistir_yakala("\"a\".buyk()").unwrap_err().to_string();
+        assert!(
+            e.contains("'buyk' yöntemi yok") && e.contains("'buyuk' mi"),
+            "{e}"
+        );
+        let e = calistir_yakala("x = 3\nx.uzunluk()")
+            .unwrap_err()
+            .to_string();
+        assert!(
+            e.contains("Satır 2") && e.contains("sayı değerinin yöntemi yok"),
+            "{e}"
+        );
+        let e = calistir_yakala("[1, \"a\"].sirala()")
+            .unwrap_err()
+            .to_string();
+        assert!(e.contains("hepsi sayı"), "{e}");
+        let e = calistir_yakala("yazdir(\"a\".uzunluk)")
+            .unwrap_err()
+            .to_string();
+        assert!(e.contains("'uzunluk(...)'"), "{e}");
+    }
+
+    #[test]
+    fn adlandirilmis_arguman() {
+        // Söz dizimi kabul edilir; adlandırılmış argüman almayan işlev açık hata verir
+        sozdizimi_denetle("f(1, b=2, c=[3])").unwrap();
+        let e = sozdizimi_denetle("f(a=1, 2)").unwrap_err().to_string();
+        assert!(e.contains("Konumsal argüman"), "{e}");
+        let e = sozdizimi_denetle("f(a=1, a=2)").unwrap_err().to_string();
+        assert!(e.contains("iki kez"), "{e}");
+        let e = calistir_yakala("yazdir(1, son=2)").unwrap_err().to_string();
+        assert!(e.contains("adlandırılmış argüman almaz"), "{e}");
+    }
+
+    #[test]
+    fn dene_yakala() {
+        let c = calistir_yakala(
+            "dene {\n    x = 1 / 0\n    yazdir(\"buraya gelmez\")\n} yakala hata {\n    yazdir(hata.tur, \"|\", hata.mesaj)\n}\n\
+             dene { yazdir(\"sorunsuz\") }\nyakala { yazdir(\"gelmez\") }\n\
+             işlev boluver(a) { döndür 1 / a }\n\
+             her i için [1, 0, 2] {\n    dene { yazdir(boluver(i)) } yakala h {\n        yazdir(\"atlandı\")\n        devam\n    }\n    yazdir(\"sonra\")\n}\n\
+             yazdir(boluver(4))",
+        )
+        .unwrap();
+        assert_eq!(
+            c,
+            vec![
+                "Değer hatası | Satır 2: Sıfıra bölme",
+                "sorunsuz",
+                "1",
+                "sonra",
+                "atlandı",
+                "0.5",
+                "sonra",
+                "0.25",
+            ]
+        );
+    }
+
+    #[test]
+    fn dene_sozdizimi_hatalari() {
+        let e = sozdizimi_denetle("dene {\n  x = 1\n}\ny = 2")
+            .unwrap_err()
+            .to_string();
+        assert!(
+            e.contains("Satır 1, sütun 1") && e.contains("'yakala' gelmeli"),
+            "{e}"
+        );
+        let e = sozdizimi_denetle("yakala {\n}").unwrap_err().to_string();
+        assert!(e.contains("'dene' bloğu olmalı"), "{e}");
+        // `dene` bir değişken adı olarak kullanılabilir
+        assert_eq!(
+            calistir_yakala("dene = 3\nyazdir(dene)").unwrap(),
+            vec!["3"]
+        );
+    }
+
+    #[test]
     fn yorumlar_ve_tirnak_ici_diyez() {
         let c = calistir_yakala("yazdir(\"#etiket // değil\") # yorum").unwrap();
         assert_eq!(c, vec!["#etiket // değil"]);
@@ -1607,6 +2219,13 @@ işlev topla_(l, ek) {
             "döndür",
             "kır",
             "devam",
+            "dene",
+            "yakala",
+            ".",
+            ".buyuk(",
+            "a=",
+            "{\"k\": ",
+            "(1,)",
             "ve",
             "veya",
             "değil",

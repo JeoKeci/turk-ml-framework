@@ -21,6 +21,37 @@ use std::fmt;
 use std::fs;
 use std::io::{Read, Write};
 
+/// Dosyayı yarım bırakmadan yazar: önce aynı dizinde geçici bir dosyaya yazar,
+/// diske indirir, sonra hedefin yerine taşır. Yazma sırasında bir hata ya da
+/// çökme olursa var olan dosya bozulmaz.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn atomik_yaz(yol: &str, bayt: &[u8]) -> std::io::Result<()> {
+    let hedef = std::path::Path::new(yol);
+    let ad = hedef
+        .file_name()
+        .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::InvalidInput, "dosya adı yok"))?;
+    let mut gecici_ad = std::ffi::OsString::from(".");
+    gecici_ad.push(ad);
+    gecici_ad.push(format!(".{}.gecici", std::process::id()));
+    let gecici = hedef.with_file_name(gecici_ad);
+    let sonuc = (|| {
+        let mut dosya = fs::File::create(&gecici)?;
+        dosya.write_all(bayt)?;
+        dosya.sync_all()?;
+        drop(dosya);
+        fs::rename(&gecici, hedef)
+    })();
+    if sonuc.is_err() {
+        let _ = fs::remove_file(&gecici);
+    }
+    sonuc
+}
+
+#[cfg(target_arch = "wasm32")]
+pub(crate) fn atomik_yaz(yol: &str, bayt: &[u8]) -> std::io::Result<()> {
+    fs::write(yol, bayt)
+}
+
 // ─────────────────────────────────────────────
 // Eğitim Geçmişi
 // ─────────────────────────────────────────────
@@ -123,7 +154,7 @@ impl History {
 
         #[cfg(not(target_arch = "wasm32"))]
         {
-            fs::write(dosya_yolu, json_str)
+            atomik_yaz(dosya_yolu, json_str.as_bytes())
                 .map_err(|e| TurkError::IOError(format!("'{dosya_yolu}' yazılamadı: {e}")))?;
             Ok(())
         }
@@ -1209,8 +1240,7 @@ impl Sequential {
     /// Modeli dosyaya kaydeder (JSON).
     pub fn save(&self, path: &str) -> Result<()> {
         let json = self.to_json_string()?;
-        let mut file = fs::File::create(path)?;
-        file.write_all(json.as_bytes())?;
+        atomik_yaz(path, json.as_bytes())?;
         info!("Model başarıyla kaydedildi: {}", path);
         Ok(())
     }
@@ -1218,8 +1248,7 @@ impl Sequential {
     /// Modeli ikili (bincode) dosyaya kaydeder — `modeli_ikili_kaydet`.
     pub fn modeli_ikili_kaydet(&self, path: &str) -> Result<()> {
         let bytes = self.to_bincode_bytes()?;
-        let mut file = fs::File::create(path)?;
-        file.write_all(&bytes)?;
+        atomik_yaz(path, &bytes)?;
         info!("Model ikili kaydedildi: {} ({} bayt)", path, bytes.len());
         Ok(())
     }
@@ -1581,6 +1610,7 @@ impl Sequential {
 
         let mut history = History::new();
         let mut en_iyi_metrik = Float::MAX;
+        let mut checkpoint_yazildi = false;
         let val_kullaniliyor = validation_data.is_some();
 
         self.plan_hazirla(epochs);
@@ -1619,6 +1649,7 @@ impl Sequential {
                     epoch_loss,
                     val_loss,
                     &mut en_iyi_metrik,
+                    &mut checkpoint_yazildi,
                 );
             }
 
@@ -1636,7 +1667,7 @@ impl Sequential {
         }
 
         if let Some(yol) = checkpoint_yolu {
-            self.en_iyi_checkpoint_yukle(yol, val_kullaniliyor, en_iyi_metrik)?;
+            self.en_iyi_checkpoint_yukle(yol, val_kullaniliyor, en_iyi_metrik, checkpoint_yazildi)?;
         }
 
         Ok(history)
@@ -1663,17 +1694,23 @@ impl Sequential {
         epoch_loss: Float,
         val_loss: Option<Float>,
         en_iyi: &mut Float,
+        kaydedildi: &mut bool,
     ) {
         let metrik = Self::checkpoint_metrik(epoch_loss, val_loss);
         let metrik_adi = Self::checkpoint_metrik_adi(val_loss);
         if metrik < *en_iyi {
-            *en_iyi = metrik;
+            // En iyi değer yalnızca dosya gerçekten yazılınca güncellenir; aksi halde
+            // diskteki dosya bu değere ait olmaz.
             match self.save(yol) {
-                Ok(_) => info!(
-                    "▶ En iyi model güncellendi! \
-                     Epoch={} │ en düşük {metrik_adi}: {metrik:.6} │ → '{yol}'",
-                    epoch + 1
-                ),
+                Ok(_) => {
+                    *en_iyi = metrik;
+                    *kaydedildi = true;
+                    info!(
+                        "▶ En iyi model güncellendi! \
+                         Epoch={} │ en düşük {metrik_adi}: {metrik:.6} │ → '{yol}'",
+                        epoch + 1
+                    )
+                }
                 Err(e) => warn!("Checkpoint kaydedilemedi ({yol}): {e}"),
             }
         }
@@ -1685,8 +1722,11 @@ impl Sequential {
         yol: &str,
         val_kullaniliyor: bool,
         en_iyi_metrik: Float,
+        kaydedildi: bool,
     ) -> Result<()> {
-        if !std::path::Path::new(yol).exists() {
+        // Yalnızca bu eğitimde yazılan dosya geri yüklenir; önceki bir
+        // çalıştırmadan kalan dosya eğitilen modelin yerine geçmez.
+        if !kaydedildi {
             return Ok(());
         }
         if val_kullaniliyor && en_iyi_metrik < Float::MAX {
@@ -1770,6 +1810,7 @@ impl Sequential {
         let val_ref = validation_data.as_ref().map(|pair| (&pair.0, &pair.1));
         let mut history = History::new();
         let mut en_iyi_metrik = Float::MAX;
+        let mut checkpoint_yazildi = false;
         let val_kullaniliyor = validation_data.is_some();
 
         self.plan_hazirla(epochs);
@@ -1808,6 +1849,7 @@ impl Sequential {
                     epoch_loss,
                     val_loss,
                     &mut en_iyi_metrik,
+                    &mut checkpoint_yazildi,
                 );
             }
 
@@ -1824,7 +1866,7 @@ impl Sequential {
         }
 
         if let Some(yol) = checkpoint_yolu {
-            self.en_iyi_checkpoint_yukle(yol, val_kullaniliyor, en_iyi_metrik)?;
+            self.en_iyi_checkpoint_yukle(yol, val_kullaniliyor, en_iyi_metrik, checkpoint_yazildi)?;
         }
 
         Ok(history)

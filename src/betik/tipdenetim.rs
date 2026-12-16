@@ -1,0 +1,923 @@
+//! Tip denetimi (`turk denetle`, çalıştırmadan).
+//!
+//! Tip yazılan değişkenler, parametreler ve dönüş değerleri ile yerleşik ve
+//! modül işlevlerinin imzaları denetlenir. Tip yazılmayan değişkenlerin tipi
+//! atamalarından çıkarılır: bir kapsamdaki bütün atamaları aynı tipteyse o
+//! tiptir, değilse `Herhangi`. `Herhangi` hiçbir denetime girmez; böylece tip
+//! yazılmamış kod yalnızca kesin hatalarda (ör. `"a" - 1`) uyarı alır.
+
+use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
+
+use super::tip::{ortak, Tip};
+use super::{katla, modul, nesne, Deyim, Ifade, Islec, Islev, Kullanim};
+
+/// Bir parametrenin kabul ettiği değerler (yerleşik ve modül işlevleri).
+#[derive(Clone, Copy)]
+enum Beklenen {
+    /// Sayı ya da mantıksal (`doğru` 1 sayılır)
+    Sayisal,
+    Metin,
+    Liste,
+    /// Liste ya da demet
+    Dizi,
+    /// Liste, demet, sözlük ya da metin
+    Topluluk,
+    Herhangi,
+}
+
+impl Beklenen {
+    fn kabul(self, t: &Tip) -> bool {
+        matches!(t, Tip::Herhangi)
+            || match self {
+                Beklenen::Sayisal => matches!(t, Tip::Sayi | Tip::Mantiksal),
+                Beklenen::Metin => matches!(t, Tip::Metin),
+                Beklenen::Liste => matches!(t, Tip::Liste(_)),
+                Beklenen::Dizi => matches!(t, Tip::Liste(_) | Tip::Demet),
+                Beklenen::Topluluk => {
+                    matches!(t, Tip::Liste(_) | Tip::Demet | Tip::Sozluk(_) | Tip::Metin)
+                }
+                Beklenen::Herhangi => true,
+            }
+    }
+
+    fn ad(self) -> &'static str {
+        match self {
+            Beklenen::Sayisal => "Sayı",
+            Beklenen::Metin => "Metin",
+            Beklenen::Liste => "Liste",
+            Beklenen::Dizi => "Liste ya da Demet",
+            Beklenen::Topluluk => "Liste, Demet, Sözlük ya da Metin",
+            Beklenen::Herhangi => "Herhangi",
+        }
+    }
+}
+
+/// İmza: parametreler (sonuncusu `degisken` ise tekrarlanır) ve dönüş tipi.
+struct Imza {
+    parametreler: &'static [Beklenen],
+    degisken: bool,
+    donus: Tip,
+}
+
+fn imza(parametreler: &'static [Beklenen], donus: Tip) -> Imza {
+    Imza {
+        parametreler,
+        degisken: false,
+        donus,
+    }
+}
+
+fn liste(t: Tip) -> Tip {
+    Tip::Liste(Box::new(t))
+}
+
+use Beklenen::*;
+
+/// Yerleşik işlevlerin imzaları.
+fn yerlesik_imza(ad: &str) -> Option<Imza> {
+    Some(match ad {
+        "yazdir" => Imza {
+            parametreler: &[Herhangi],
+            degisken: true,
+            donus: Tip::Yok,
+        },
+        "uzunluk" => imza(&[Topluluk], Tip::Sayi),
+        "aralik" => imza(&[Sayisal, Sayisal, Sayisal], liste(Tip::Sayi)),
+        "yuvarla" => imza(&[Sayisal, Sayisal], Tip::Sayi),
+        "mutlak" | "karekok" => imza(&[Sayisal], Tip::Sayi),
+        "us" => imza(&[Sayisal, Sayisal], Tip::Sayi),
+        "metin" => imza(&[Herhangi], Tip::Metin),
+        "sayi" => imza(&[Herhangi], Tip::Sayi),
+        // Tek bir liste ya da sayılar
+        "min" | "maks" | "toplam" | "ortalama" => Imza {
+            parametreler: &[Herhangi],
+            degisken: true,
+            donus: Tip::Sayi,
+        },
+        "ekle" => imza(&[Liste, Herhangi], liste(Tip::Herhangi)),
+        _ => return None,
+    })
+}
+
+/// Standart kütüphane işlevlerinin imzaları.
+fn modul_imza(modul: &str, ad: &str) -> Option<Imza> {
+    Some(match (modul, ad) {
+        ("matematik", "log" | "us") => imza(&[Sayisal, Sayisal], Tip::Sayi),
+        ("matematik", _) => imza(&[Sayisal], Tip::Sayi),
+        ("metin", "birlestir") => imza(&[Dizi, Metin], Tip::Metin),
+        ("metin", "tekrarla") => imza(&[Metin, Sayisal], Tip::Metin),
+        ("metin", "bicimle") => Imza {
+            parametreler: &[Metin, Herhangi],
+            degisken: true,
+            donus: Tip::Metin,
+        },
+        ("metin", "sayi_mi") => imza(&[Metin], Tip::Mantiksal),
+        ("metin", "ters") => imza(&[Metin], Tip::Metin),
+        ("dosya", "oku") => imza(&[Metin], Tip::Metin),
+        ("dosya", "satirlar") => imza(&[Metin], liste(Tip::Metin)),
+        ("dosya", "yaz" | "ekle") => imza(&[Metin, Herhangi], Tip::Yok),
+        ("dosya", "var_mi") => imza(&[Metin], Tip::Mantiksal),
+        ("zaman", "simdi" | "sayac") => imza(&[], Tip::Sayi),
+        ("zaman", "tarih") => imza(&[], Tip::Metin),
+        ("zaman", "bekle") => imza(&[Sayisal], Tip::Yok),
+        _ => return None,
+    })
+}
+
+impl Imza {
+    fn parametre(&self, i: usize) -> Option<Beklenen> {
+        self.parametreler.get(i).copied().or_else(|| {
+            self.degisken
+                .then(|| self.parametreler.last().copied())
+                .flatten()
+        })
+    }
+}
+
+/// Bir değişkenin değerinin geldiği yer.
+enum Kaynak<'a> {
+    Ifade(&'a Ifade),
+    /// `her x için liste`: listenin öğesi
+    Oge(&'a Ifade),
+    Sabit(Tip),
+}
+
+/// Üst düzey ya da bir işlevin kapsamı.
+#[derive(Default)]
+struct Kapsam {
+    /// Bu kapsamda tanımlanan adlar
+    adlar: HashSet<String>,
+    /// Tipi yazılarak tanımlananlar
+    bildirilen: HashMap<String, Tip>,
+    /// Yazılan ya da çıkarılan tipler
+    tipler: HashMap<String, Tip>,
+    /// İşlev kapsamında: işlevin adı ve yazılan dönüş tipi
+    donus: Option<(String, Tip)>,
+}
+
+pub(super) struct TipDenetci {
+    islevler: HashMap<String, Rc<Islev>>,
+    moduller: HashMap<String, &'static str>,
+    global: Kapsam,
+    pub(super) bulgular: Vec<String>,
+}
+
+impl TipDenetci {
+    /// Bütün dosyaların üst düzey deyimlerinden genel kapsamı kurar.
+    pub(super) fn yeni<'a>(dosyalar: impl Iterator<Item = &'a [Deyim]> + Clone) -> Self {
+        let mut d = TipDenetci {
+            islevler: HashMap::new(),
+            moduller: HashMap::new(),
+            global: Kapsam::default(),
+            bulgular: Vec::new(),
+        };
+        let mut kaynaklar: HashMap<String, Vec<Kaynak>> = HashMap::new();
+        for deyimler in dosyalar.clone() {
+            d.islevleri_topla(deyimler);
+            kapsam_topla(deyimler, &mut d.global, &mut kaynaklar, &mut d.moduller);
+        }
+        d.global.tipler = d.global.bildirilen.clone();
+        // Çıkarım: bir adın tipi başka adlara bağlı olabilir; birkaç tur yeterli
+        for _ in 0..3 {
+            let yeni = d.cikar(&kaynaklar, &d.global, None);
+            d.global.tipler = yeni;
+        }
+        d
+    }
+
+    fn islevleri_topla(&mut self, deyimler: &[Deyim]) {
+        for d in deyimler {
+            match d {
+                Deyim::Islev(i) => {
+                    self.islevler.insert(katla(&i.ad), Rc::clone(i));
+                }
+                Deyim::Eger { dallar, degilse } => {
+                    for (_, g) in dallar {
+                        self.islevleri_topla(g);
+                    }
+                    if let Some(g) = degilse {
+                        self.islevleri_topla(g);
+                    }
+                }
+                Deyim::Her { govde, .. } | Deyim::Tekrarla { govde, .. } => {
+                    self.islevleri_topla(govde)
+                }
+                Deyim::Dene { govde, yakala, .. } => {
+                    self.islevleri_topla(govde);
+                    self.islevleri_topla(yakala);
+                }
+                _ => {}
+            }
+        }
+    }
+
+    /// Kaynaklardan tipleri çıkarır (yazılan tipler önceliklidir).
+    fn cikar(
+        &self,
+        kaynaklar: &HashMap<String, Vec<Kaynak>>,
+        kapsam: &Kapsam,
+        yerel: Option<&Kapsam>,
+    ) -> HashMap<String, Tip> {
+        let mut tipler = kapsam.bildirilen.clone();
+        for (ad, k) in kaynaklar {
+            if tipler.contains_key(ad) {
+                continue;
+            }
+            let t = ortak(k.iter().map(|k| match k {
+                Kaynak::Ifade(i) => self.tip(i, yerel),
+                Kaynak::Oge(i) => oge_tipi(&self.tip(i, yerel)),
+                Kaynak::Sabit(t) => t.clone(),
+            }));
+            tipler.insert(ad.clone(), t);
+        }
+        tipler
+    }
+
+    fn bildir(&mut self, satir: usize, mesaj: impl std::fmt::Display) {
+        self.bulgular.push(format!("Satır {satir}: {mesaj}"));
+    }
+
+    /// Bir dosyanın deyimlerini denetler.
+    pub(super) fn denetle(&mut self, deyimler: &[Deyim]) {
+        self.blok(deyimler, None);
+    }
+
+    fn kapsam<'k>(&'k self, yerel: Option<&'k Kapsam>) -> &'k Kapsam {
+        yerel.unwrap_or(&self.global)
+    }
+
+    fn degisken_tipi(&self, ad: &str, yerel: Option<&Kapsam>) -> Tip {
+        if let Some(y) = yerel.filter(|y| y.adlar.contains(ad)) {
+            return y.tipler.get(ad).cloned().unwrap_or(Tip::Herhangi);
+        }
+        if self.moduller.contains_key(ad) {
+            return Tip::Modul;
+        }
+        self.global.tipler.get(ad).cloned().unwrap_or(Tip::Herhangi)
+    }
+
+    fn modul_adi(&self, ifade: &Ifade, yerel: Option<&Kapsam>) -> Option<&'static str> {
+        match ifade {
+            Ifade::Degisken(ad) if !yerel.is_some_and(|y| y.adlar.contains(ad)) => {
+                self.moduller.get(ad).copied()
+            }
+            _ => None,
+        }
+    }
+
+    /// İfadenin tipi (bilinmiyorsa `Herhangi`).
+    fn tip(&self, ifade: &Ifade, yerel: Option<&Kapsam>) -> Tip {
+        match ifade {
+            Ifade::Sabit(d) => Tip::degerin(d),
+            Ifade::Liste(l) => liste(ortak(l.iter().map(|i| self.tip(i, yerel)))),
+            Ifade::Sozluk(c) => {
+                Tip::Sozluk(Box::new(ortak(c.iter().map(|(_, d)| self.tip(d, yerel)))))
+            }
+            Ifade::Demet(_) => Tip::Demet,
+            Ifade::Degisken(ad) => self.degisken_tipi(ad, yerel),
+            Ifade::Degil(_) => Tip::Mantiksal,
+            Ifade::Eksi(_) => Tip::Sayi,
+            Ifade::Ikili(islec, a, b) => {
+                let (ta, tb) = (self.tip(a, yerel), self.tip(b, yerel));
+                match islec {
+                    Islec::Topla => match (&ta, &tb) {
+                        (Tip::Metin, _) | (_, Tip::Metin) => Tip::Metin,
+                        (Tip::Sayi | Tip::Mantiksal, Tip::Sayi | Tip::Mantiksal) => Tip::Sayi,
+                        (Tip::Liste(x), Tip::Liste(y)) if x == y => ta.clone(),
+                        (Tip::Liste(_), Tip::Liste(_)) => liste(Tip::Herhangi),
+                        _ => Tip::Herhangi,
+                    },
+                    Islec::Cikar | Islec::Carp | Islec::Bol | Islec::Mod => Tip::Sayi,
+                    _ => Tip::Mantiksal,
+                }
+            }
+            Ifade::Indeks(a, _) => match self.tip(a, yerel) {
+                Tip::Liste(t) | Tip::Sozluk(t) => *t,
+                Tip::Metin => Tip::Metin,
+                _ => Tip::Herhangi,
+            },
+            Ifade::Uye(n, ad) => match self.modul_adi(n, yerel) {
+                Some(m) if modul::sabitler(m).contains(&katla(ad).as_str()) => Tip::Sayi,
+                _ => Tip::Herhangi,
+            },
+            Ifade::Cagri { ad, argumanlar, .. } => {
+                let katli = katla(ad);
+                if let Some(i) = self.islevler.get(&katli) {
+                    return i.donus.clone().unwrap_or(Tip::Herhangi);
+                }
+                if katli == "model" {
+                    return Tip::Model;
+                }
+                if nesne::OPTIMIZERLER.contains(&katli.as_str()) {
+                    return Tip::Optimizer;
+                }
+                if katli == "ekle" {
+                    // `ekle(liste, x)`: öğe tipi korunursa liste tipi korunur
+                    if let [l, x] = argumanlar.as_slice() {
+                        if let Tip::Liste(t) = self.tip(l, yerel) {
+                            return liste(ortak([*t, self.tip(x, yerel)].into_iter()));
+                        }
+                    }
+                }
+                yerlesik_imza(&katli).map_or(Tip::Herhangi, |i| i.donus)
+            }
+            Ifade::Yontem { nesne, ad, .. } => {
+                if let Ifade::Degisken(k) = &**nesne {
+                    let tanimli =
+                        yerel.is_some_and(|y| y.adlar.contains(k)) || self.global.adlar.contains(k);
+                    if katla(k) == "katman" && !tanimli {
+                        return Tip::Katman;
+                    }
+                }
+                match self.modul_adi(nesne, yerel) {
+                    Some(m) => modul_imza(m, &katla(ad)).map_or(Tip::Herhangi, |i| i.donus),
+                    None => Tip::Herhangi,
+                }
+            }
+            Ifade::Dsl { ad, .. } if ad == "veri_yukle" => Tip::Veri,
+            Ifade::Dsl { .. } => Tip::Herhangi,
+        }
+    }
+
+    /// `ifade` `t` tipine verilebilir mi? Liste ve sözlük yazımlarında öğeler
+    /// tek tek denetlenir (`[1, "a"]` bir `Liste[Sayı]` değildir).
+    fn uyar(&self, t: &Tip, ifade: &Ifade, yerel: Option<&Kapsam>) -> bool {
+        match (t, ifade) {
+            (Tip::Liste(e), Ifade::Liste(l)) => l.iter().all(|i| self.uyar(e, i, yerel)),
+            (Tip::Sozluk(e), Ifade::Sozluk(c)) => c.iter().all(|(_, d)| self.uyar(e, d, yerel)),
+            _ => t.kabul_eder(&self.tip(ifade, yerel)),
+        }
+    }
+
+    fn blok(&mut self, deyimler: &[Deyim], yerel: Option<&Kapsam>) {
+        for d in deyimler {
+            self.deyim(d, yerel);
+        }
+    }
+
+    fn deyim(&mut self, d: &Deyim, yerel: Option<&Kapsam>) {
+        match d {
+            Deyim::Atama {
+                ad,
+                tip,
+                ifade,
+                satir,
+            } => {
+                self.ifade(ifade, *satir, yerel);
+                if let Some(m) = tip.as_ref().and_then(Tip::bilinmeyen) {
+                    self.bildir(*satir, m);
+                    return;
+                }
+                let beklenen = tip
+                    .clone()
+                    .or_else(|| self.kapsam(yerel).bildirilen.get(ad).cloned());
+                if let Some(t) = beklenen {
+                    let gelen = self.tip(ifade, yerel);
+                    if !self.uyar(&t, ifade, yerel) {
+                        self.bildir(
+                            *satir,
+                            format!("'{ad}' {t} tipinde; {gelen} değeri atanamaz"),
+                        );
+                    }
+                }
+            }
+            Deyim::Ifade { ifade, satir, .. } => self.ifade(ifade, *satir, yerel),
+            Deyim::HamDsl { .. }
+            | Deyim::Kir { .. }
+            | Deyim::Devam { .. }
+            | Deyim::Kullan { .. } => {}
+            Deyim::Eger { dallar, degilse } => {
+                for (kosul, govde) in dallar {
+                    let satir = super::ifade_satiri(govde).unwrap_or(0);
+                    self.ifade(kosul, satir, yerel);
+                    self.blok(govde, yerel);
+                }
+                if let Some(g) = degilse {
+                    self.blok(g, yerel);
+                }
+            }
+            Deyim::Her {
+                degisken,
+                kaynak,
+                govde,
+                satir,
+            } => {
+                self.ifade(kaynak, *satir, yerel);
+                if let Some(t) = self.kapsam(yerel).bildirilen.get(degisken).cloned() {
+                    let gelen = oge_tipi(&self.tip(kaynak, yerel));
+                    if !t.kabul_eder(&gelen) {
+                        self.bildir(
+                            *satir,
+                            format!("'{degisken}' {t} tipinde; öğeleri {gelen} olan bir döngüde kullanılamaz"),
+                        );
+                    }
+                }
+                self.blok(govde, yerel);
+            }
+            Deyim::Tekrarla { sayi, govde, satir } => {
+                self.ifade(sayi, *satir, yerel);
+                let t = self.tip(sayi, yerel);
+                if !Beklenen::Sayisal.kabul(&t) {
+                    self.bildir(*satir, format!("'tekrarla' Sayı bekliyor, {t} verildi"));
+                }
+                self.blok(govde, yerel);
+            }
+            Deyim::Islev(islev) => self.islev(islev),
+            Deyim::Dondur { ifade, satir } => {
+                if let Some(i) = ifade {
+                    self.ifade(i, *satir, yerel);
+                }
+                if let Some((ad, t)) = yerel.and_then(|y| y.donus.as_ref()) {
+                    let gelen = ifade.as_ref().map_or(Tip::Yok, |i| self.tip(i, yerel));
+                    if !ifade
+                        .as_ref()
+                        .map_or(t.kabul_eder(&Tip::Yok), |i| self.uyar(t, i, yerel))
+                    {
+                        self.bildir(
+                            *satir,
+                            format!("'{ad}' işlevi {t} döndürmeli, {gelen} döndürüyor"),
+                        );
+                    }
+                }
+            }
+            Deyim::Dene { govde, yakala, .. } => {
+                self.blok(govde, yerel);
+                self.blok(yakala, yerel);
+            }
+        }
+    }
+
+    fn islev(&mut self, islev: &Islev) {
+        let mut yerel = Kapsam::default();
+        let mut kaynaklar: HashMap<String, Vec<Kaynak>> = HashMap::new();
+        for (p, t) in islev.parametreler.iter().zip(&islev.parametre_tipleri) {
+            yerel.adlar.insert(p.clone());
+            match t {
+                Some(t) => {
+                    yerel.bildirilen.insert(p.clone(), t.clone());
+                }
+                None => kaynaklar
+                    .entry(p.clone())
+                    .or_default()
+                    .push(Kaynak::Sabit(Tip::Herhangi)),
+            }
+        }
+        let satir = super::ifade_satiri(&islev.govde).unwrap_or(0);
+        for t in islev.parametre_tipleri.iter().flatten().chain(&islev.donus) {
+            if let Some(m) = t.bilinmeyen() {
+                self.bildir(satir, format!("'{}' işlevi: {m}", islev.ad));
+            }
+        }
+        let mut moduller = HashMap::new();
+        kapsam_topla(&islev.govde, &mut yerel, &mut kaynaklar, &mut moduller);
+        yerel.donus = islev.donus.clone().map(|t| (islev.ad.clone(), t));
+        yerel.tipler = yerel.bildirilen.clone();
+        for _ in 0..3 {
+            let yeni = self.cikar(&kaynaklar, &yerel, Some(&yerel));
+            yerel.tipler = yeni;
+        }
+        self.blok(&islev.govde, Some(&yerel));
+    }
+
+    /// İşleçler ve çağrılar; alt ifadeler de gezilir.
+    fn ifade(&mut self, ifade: &Ifade, satir: usize, yerel: Option<&Kapsam>) {
+        match ifade {
+            Ifade::Sabit(_) | Ifade::Degisken(_) => {}
+            Ifade::Liste(l) | Ifade::Demet(l) => {
+                for i in l {
+                    self.ifade(i, satir, yerel);
+                }
+            }
+            Ifade::Sozluk(c) => {
+                for (a, d) in c {
+                    self.ifade(a, satir, yerel);
+                    self.ifade(d, satir, yerel);
+                }
+            }
+            Ifade::Degil(i) => self.ifade(i, satir, yerel),
+            Ifade::Eksi(i) => {
+                self.ifade(i, satir, yerel);
+                let t = self.tip(i, yerel);
+                if !t.sayisal_olabilir() {
+                    self.bildir(satir, format!("'-' işareti {t} ile kullanılamaz"));
+                }
+            }
+            Ifade::Ikili(islec, a, b) => {
+                self.ifade(a, satir, yerel);
+                self.ifade(b, satir, yerel);
+                let (ta, tb) = (self.tip(a, yerel), self.tip(b, yerel));
+                if let Some(m) = islem_hatasi(*islec, &ta, &tb) {
+                    self.bildir(satir, m);
+                }
+            }
+            Ifade::Indeks(a, b) => {
+                self.ifade(a, satir, yerel);
+                self.ifade(b, satir, yerel);
+            }
+            Ifade::Uye(n, _) => self.ifade(n, satir, yerel),
+            Ifade::Yontem {
+                nesne,
+                ad,
+                argumanlar,
+                adlandirilmis,
+            } => {
+                self.ifade(nesne, satir, yerel);
+                for i in argumanlar
+                    .iter()
+                    .chain(adlandirilmis.iter().map(|(_, i)| i))
+                {
+                    self.ifade(i, satir, yerel);
+                }
+                if let Some(m) = self.modul_adi(nesne, yerel) {
+                    if let Some(imza) = modul_imza(m, &katla(ad)) {
+                        self.argumanlari_denetle(
+                            &format!("{m}.{ad}"),
+                            &imza,
+                            argumanlar,
+                            satir,
+                            yerel,
+                        );
+                    }
+                }
+            }
+            Ifade::Dsl { argumanlar, .. } => {
+                if let Some(a) = argumanlar {
+                    for i in a.0.iter().chain(a.1.iter().map(|(_, i)| i)) {
+                        self.ifade(i, satir, yerel);
+                    }
+                }
+            }
+            Ifade::Cagri {
+                ad,
+                argumanlar,
+                adlandirilmis,
+            } => {
+                for i in argumanlar
+                    .iter()
+                    .chain(adlandirilmis.iter().map(|(_, i)| i))
+                {
+                    self.ifade(i, satir, yerel);
+                }
+                let katli = katla(ad);
+                if let Some(islev) = self.islevler.get(&katli).cloned() {
+                    for ((p, t), a) in islev
+                        .parametreler
+                        .iter()
+                        .zip(&islev.parametre_tipleri)
+                        .zip(argumanlar)
+                    {
+                        let Some(t) = t else { continue };
+                        let gelen = self.tip(a, yerel);
+                        if !self.uyar(t, a, yerel) {
+                            self.bildir(
+                                satir,
+                                format!(
+                                    "'{}' işlevinin '{p}' parametresi {t} bekliyor, {gelen} verildi",
+                                    islev.ad
+                                ),
+                            );
+                        }
+                    }
+                } else if let Some(imza) = yerlesik_imza(&katli) {
+                    self.argumanlari_denetle(&katli, &imza, argumanlar, satir, yerel);
+                }
+            }
+        }
+    }
+
+    fn argumanlari_denetle(
+        &mut self,
+        ad: &str,
+        imza: &Imza,
+        argumanlar: &[Ifade],
+        satir: usize,
+        yerel: Option<&Kapsam>,
+    ) {
+        for (i, a) in argumanlar.iter().enumerate() {
+            let Some(beklenen) = imza.parametre(i) else {
+                break;
+            };
+            let gelen = self.tip(a, yerel);
+            if !beklenen.kabul(&gelen) {
+                self.bildir(
+                    satir,
+                    format!(
+                        "'{ad}' {}. argüman olarak {} bekliyor, {gelen} verildi",
+                        i + 1,
+                        beklenen.ad()
+                    ),
+                );
+            }
+        }
+    }
+}
+
+/// `her x için kaynak`: `x`in tipi.
+fn oge_tipi(kaynak: &Tip) -> Tip {
+    match kaynak {
+        Tip::Liste(t) => (**t).clone(),
+        Tip::Metin | Tip::Sozluk(_) => Tip::Metin,
+        Tip::Sayi => Tip::Sayi,
+        _ => Tip::Herhangi,
+    }
+}
+
+/// İki tipi bilinen işlenenle işlem yapılamıyorsa hata metni.
+fn islem_hatasi(islec: Islec, a: &Tip, b: &Tip) -> Option<String> {
+    let sayisal = |t: &Tip| matches!(t, Tip::Sayi | Tip::Mantiksal);
+    // Sayıya çevrilemeyeceği kesin olan tip
+    let sayisal_degil = |t: &Tip| !t.sayisal_olabilir();
+    let bilinen = |t: &Tip| *t != Tip::Herhangi;
+    let simge = match islec {
+        Islec::Topla => "+",
+        Islec::Cikar => "-",
+        Islec::Carp => "*",
+        Islec::Bol => "/",
+        Islec::Mod => "%",
+        Islec::Kucuk => "<",
+        Islec::KucukEsit => "<=",
+        Islec::Buyuk => ">",
+        Islec::BuyukEsit => ">=",
+        Islec::Esit | Islec::EsitDegil | Islec::Ve | Islec::Veya => return None,
+    };
+    let hatali = match islec {
+        Islec::Topla => {
+            bilinen(a)
+                && bilinen(b)
+                && !matches!(a, Tip::Metin)
+                && !matches!(b, Tip::Metin)
+                && !(sayisal(a) && sayisal(b))
+                && !(matches!(a, Tip::Liste(_)) && matches!(b, Tip::Liste(_)))
+        }
+        Islec::Cikar | Islec::Carp | Islec::Bol | Islec::Mod => {
+            sayisal_degil(a) || sayisal_degil(b)
+        }
+        _ => {
+            // Karşılaştırma yalnızca iki metin ya da iki sayı arasında
+            let kotu = |t: &Tip| bilinen(t) && !matches!(t, Tip::Metin) && !sayisal(t);
+            let metin_sayi =
+                (matches!(a, Tip::Metin) && sayisal(b)) || (matches!(b, Tip::Metin) && sayisal(a));
+            kotu(a) || kotu(b) || metin_sayi
+        }
+    };
+    hatali.then(|| format!("'{simge}' işlemi {a} ve {b} ile yapılamaz"))
+}
+
+/// Bir kapsamın (iç bloklar dahil, işlev gövdeleri hariç) adlarını, yazılan
+/// tiplerini ve değer kaynaklarını toplar.
+fn kapsam_topla<'a>(
+    deyimler: &'a [Deyim],
+    kapsam: &mut Kapsam,
+    kaynaklar: &mut HashMap<String, Vec<Kaynak<'a>>>,
+    moduller: &mut HashMap<String, &'static str>,
+) {
+    for d in deyimler {
+        match d {
+            Deyim::Atama { ad, tip, ifade, .. } => {
+                kapsam.adlar.insert(ad.clone());
+                if let Some(t) = tip {
+                    kapsam
+                        .bildirilen
+                        .entry(ad.clone())
+                        .or_insert_with(|| t.clone());
+                }
+                kaynaklar
+                    .entry(ad.clone())
+                    .or_default()
+                    .push(Kaynak::Ifade(ifade));
+            }
+            Deyim::Her {
+                degisken,
+                kaynak,
+                govde,
+                ..
+            } => {
+                kapsam.adlar.insert(degisken.clone());
+                kaynaklar
+                    .entry(degisken.clone())
+                    .or_default()
+                    .push(Kaynak::Oge(kaynak));
+                kapsam_topla(govde, kapsam, kaynaklar, moduller);
+            }
+            Deyim::Kullan {
+                hedef: Kullanim::Modul(ad),
+                ..
+            } => {
+                kapsam.adlar.insert(ad.clone());
+                kaynaklar
+                    .entry(ad.clone())
+                    .or_default()
+                    .push(Kaynak::Sabit(Tip::Modul));
+                if let Some(m) = modul::bul(&katla(ad)) {
+                    moduller.insert(ad.clone(), m);
+                }
+            }
+            Deyim::Eger { dallar, degilse } => {
+                for (_, g) in dallar {
+                    kapsam_topla(g, kapsam, kaynaklar, moduller);
+                }
+                if let Some(g) = degilse {
+                    kapsam_topla(g, kapsam, kaynaklar, moduller);
+                }
+            }
+            Deyim::Tekrarla { govde, .. } => kapsam_topla(govde, kapsam, kaynaklar, moduller),
+            Deyim::Dene {
+                govde,
+                degisken,
+                yakala,
+                ..
+            } => {
+                kapsam_topla(govde, kapsam, kaynaklar, moduller);
+                if let Some(a) = degisken {
+                    kapsam.adlar.insert(a.clone());
+                    kaynaklar
+                        .entry(a.clone())
+                        .or_default()
+                        .push(Kaynak::Sabit(Tip::Sozluk(Box::new(Tip::Metin))));
+                }
+                kapsam_topla(yakala, kapsam, kaynaklar, moduller);
+            }
+            _ => {}
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::cozumle::bulgular;
+    use super::*;
+
+    fn bul(kaynak: &str) -> Vec<String> {
+        bulgular(kaynak, None).unwrap()
+    }
+
+    fn tek(kaynak: &str) -> String {
+        let b = bul(kaynak);
+        assert_eq!(b.len(), 1, "{b:?}");
+        b.into_iter().next().unwrap()
+    }
+
+    #[test]
+    fn yazilan_tipler_calistirmadan_denetlenir() {
+        assert_eq!(
+            tek("x: Sayı = \"bir\""),
+            "Satır 1: 'x' Sayı tipinde; Metin değeri atanamaz"
+        );
+        // Sonraki tipsiz atama da denetlenir; çalışmayan dalda bile
+        assert_eq!(
+            tek("x: Sayı = 1\neger yanlış {\n    x = [1]\n}"),
+            "Satır 3: 'x' Sayı tipinde; Liste[Sayı] değeri atanamaz"
+        );
+        assert_eq!(
+            tek("l: Liste[Sayı] = [1, \"a\"]"),
+            "Satır 1: 'l' Liste[Sayı] tipinde; Liste değeri atanamaz"
+        );
+        assert_eq!(
+            tek("islev ort(l: Liste[Sayı]) -> Sayı {\n    dondur toplam(l) / uzunluk(l)\n}\nyazdir(ort(\"abc\"))"),
+            "Satır 4: 'ort' işlevinin 'l' parametresi Liste[Sayı] bekliyor, Metin verildi"
+        );
+        assert_eq!(
+            tek("islev ad() -> Metin {\n    dondur 3\n}"),
+            "Satır 2: 'ad' işlevi Metin döndürmeli, Sayı döndürüyor"
+        );
+        // Dönüş tipi çağıranda kullanılır
+        assert_eq!(
+            tek("islev ad() -> Metin { dondur \"a\" }\nn: Sayı = ad()"),
+            "Satır 2: 'n' Sayı tipinde; Metin değeri atanamaz"
+        );
+        assert_eq!(
+            tek("x: Sayy = 1"),
+            "Satır 1: Bilinmeyen tip 'Sayy' — 'Sayı' mi demek istediniz?"
+        );
+    }
+
+    #[test]
+    fn tip_cikarimi_ve_imzalar() {
+        // Tip yazılmamış değişkenin tipi atamalarından çıkarılır
+        assert_eq!(
+            tek("ad = \"model\"\nsonuc = ad - 1"),
+            "Satır 2: '-' işlemi Metin ve Sayı ile yapılamaz"
+        );
+        assert_eq!(
+            tek("l = [1, 2]\nyazdir(karekok(l))"),
+            "Satır 2: 'karekok' 1. argüman olarak Sayı bekliyor, Liste[Sayı] verildi"
+        );
+        assert_eq!(
+            tek("yazdir(uzunluk(3))"),
+            "Satır 1: 'uzunluk' 1. argüman olarak Liste, Demet, Sözlük ya da Metin bekliyor, Sayı verildi"
+        );
+        assert_eq!(
+            tek("kullan matematik\nyazdir(matematik.sin(\"x\"))"),
+            "Satır 2: 'matematik.sin' 1. argüman olarak Sayı bekliyor, Metin verildi"
+        );
+        assert_eq!(
+            tek("x = [1] < 2"),
+            "Satır 1: '<' işlemi Liste[Sayı] ve Sayı ile yapılamaz"
+        );
+        assert_eq!(
+            tek("x = 1 + [2]"),
+            "Satır 1: '+' işlemi Sayı ve Liste[Sayı] ile yapılamaz"
+        );
+        // `her` döngü değişkeni listenin öğe tipini alır
+        assert_eq!(
+            tek("her s icin [\"a\", \"b\"] {\n    yazdir(s * 2)\n}"),
+            "Satır 2: '*' işlemi Metin ve Sayı ile yapılamaz"
+        );
+    }
+
+    #[test]
+    fn tipsiz_kod_ve_belirsiz_tipler_hata_vermez() {
+        let temiz = [
+            // Farklı tipte atamalar: Herhangi
+            "x = 1\nx = \"a\"\nyazdir(x - 1)",
+            // Metin + her şey birleştirme
+            "yazdir(\"sonuç: \" + 1, 1 + \"a\", doğru + 1)",
+            "yazdir([1] + [\"a\"], \"a\" < \"b\", doğru < 2)",
+            // Parametre tipi yazılmamış
+            "islev f(a) { dondur a * 2 }\nyazdir(f(\"x\"))",
+            // Yerel ad dışarıdakini gölgeler
+            "x: Metin = \"a\"\nislev f() {\n    x = 1\n    dondur x - 1\n}",
+            "d: Sözlük[Metin, Sayı] = {\"a\": 1}\ny: Sayı = d[\"a\"] + 1",
+            "l: Liste = [1, \"a\"]\nl = ekle(l, yok)",
+            "k: Katman = Katman.Yogun(4)\nm: Model = Model(Katman.Giris(2), k)",
+            "islev f() -> Yok { dondur }\nf()",
+            "dene { x = 1 / 0 } yakala h { m: Metin = h.mesaj + \"\" }",
+        ];
+        for k in temiz {
+            assert_eq!(bul(k), Vec::<String>::new(), "{k}");
+        }
+    }
+
+    /// Statik denetimin reddettiği her argüman tipi çalışırken de hata vermeli
+    /// (yanlış alarm olmasın diye imza tabloları yorumlayıcıya karşı sınanır).
+    #[test]
+    fn imzalar_calisma_zamaniyla_tutarli() {
+        let ornekler: &[(&str, Tip)] = &[
+            ("1", Tip::Sayi),
+            ("\"x\"", Tip::Metin),
+            ("doğru", Tip::Mantiksal),
+            ("[1]", liste(Tip::Sayi)),
+            ("{\"a\": 1}", Tip::Sozluk(Box::new(Tip::Sayi))),
+            ("(1, 2)", Tip::Demet),
+        ];
+        // Her parametre için uygun bir değer
+        let uygun = |b: Beklenen| match b {
+            Sayisal => "1",
+            Metin => "\"x.txt\"",
+            Liste | Dizi | Topluluk => "[1]",
+            Herhangi => "1",
+        };
+        let mut cagrilar: Vec<(String, Imza)> = super::super::YERLESIK_IMZALAR
+            .iter()
+            .filter(|(ad, ..)| *ad != "yazdir")
+            .map(|(ad, ..)| {
+                (
+                    ad.to_string(),
+                    yerlesik_imza(ad).expect("her yerleşiğin imzası var"),
+                )
+            })
+            .collect();
+        for m in modul::MODULLER {
+            for i in modul::islevler(m) {
+                if *m == "zaman" && i.ad == "bekle" || *m == "dosya" && i.ad != "var_mi" {
+                    continue; // bekler / diske yazar
+                }
+                let imza = modul_imza(m, i.ad).expect("her modül işlevinin imzası var");
+                cagrilar.push((format!("{m}.{}", i.ad), imza));
+            }
+        }
+        for (ad, imza) in &cagrilar {
+            let n = imza.parametreler.len().max(1);
+            for konum in 0..n {
+                let Some(beklenen) = imza.parametre(konum) else {
+                    continue;
+                };
+                for (ornek, tip) in ornekler {
+                    if beklenen.kabul(tip) {
+                        continue;
+                    }
+                    let args: Vec<&str> = (0..n)
+                        .map(|i| {
+                            if i == konum {
+                                ornek
+                            } else {
+                                uygun(imza.parametre(i).unwrap())
+                            }
+                        })
+                        .collect();
+                    let modul = ad.split_once('.').map(|(m, _)| format!("kullan {m}\n"));
+                    let kaynak =
+                        format!("{}x = {ad}({})", modul.unwrap_or_default(), args.join(", "));
+                    let mut dil = crate::dil::TurkDil::new();
+                    let sonuc = super::super::calistir(&mut dil, &kaynak, true, &mut |_| {});
+                    assert!(
+                        sonuc.is_err(),
+                        "statik denetim reddediyor ama çalışıyor: {kaynak}"
+                    );
+                    assert!(!bul(&kaynak).is_empty(), "{kaynak}");
+                }
+            }
+        }
+    }
+}

@@ -45,7 +45,8 @@ Bu belge, `turk` crate’inin güncel mimarisini özetler (`Float`, `Sequential`
    iniş parser’ı) → konumlu deyim/ifade ağacı → `src/betik/mod.rs` yorumlayıcısı  
    `src/betik/nesne.rs`: model, katman, veri değerleri; `src/betik/modul.rs`: standart
    kütüphane modülleri (`kullan matematik`, …); `src/betik/cozumle.rs`: `turk denetle`'nin
-   çalıştırmadan ad ve argüman denetimi  
+   çalıştırmadan ad ve argüman denetimi; `src/betik/tip.rs`: tipler (`Sayı`, `Liste[T]`, …);
+   `src/betik/tipdenetim.rs`: çalıştırmadan tip çıkarımı ve denetimi  
    Model komutlarının argümanları `src/arguman.rs`'deki `Argumanlar` yapısıyla
    `TurkDil::argumanli_komut`'a ve `KatmanKayit::olustur`'a gider (metne çevrilmeden)  
 2. `TurkDil::calistir` → model / veri / eğitim  

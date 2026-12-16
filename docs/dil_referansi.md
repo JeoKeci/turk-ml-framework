@@ -12,6 +12,7 @@ planlanan yapılar en sonda ayrı bir bölümde listelenir.
 - [Değişkenler ve ifadeler](#değişkenler-ve-ifadeler)
 - [Koşullar ve döngüler](#koşullar-ve-döngüler)
 - [İşlevler](#işlevler)
+- [Tipler](#tipler)
 - [Hata yakalama](#hata-yakalama)
 - [Yerleşik işlevler](#yerleşik-işlevler)
 - [Yöntemler](#yöntemler)
@@ -68,6 +69,9 @@ turk denetle dosya.turk    # ya da: turk check dosya.turk — eğitmeden doğrul
      anahtar argüman (`egit(10, 4, sabr=3)` → `'sabir' mi demek istediniz?`),
    - bilinmeyen modül, modül üyesi, katman ve model yöntemi; bulunamayan ya da
      döngüsel içe aktarılan dosya.
+   - tip hataları: tip yazılmış değişkene, parametreye ya da dönüş değerine uymayan
+     değer, yerleşik ve modül işlevlerine yanlış tipte argüman (`karekok("a")`),
+     birbirine uymayan işlemler (`"a" - 1`). Ayrıntılar: [Tipler](#tipler).
 
    Bir ad, dosyanın (ya da aldığı dosyaların) üst düzeyinde herhangi bir yerde
    atanıyorsa her yerde tanımlı sayılır; işlev içinde ayrıca parametreler ve
@@ -209,6 +213,62 @@ yazdir(kare(4))   # 16
   okunabilir ama değiştirilmez.
 - `döndür` değer döndürür; `döndür` olmayan işlev `yok` döndürür. Özyineleme
   desteklenir (en fazla 200 iç içe çağrı).
+
+## Tipler
+
+Tip yazmak isteğe bağlıdır (kademeli tipleme). Tip yazılmamış kod eskisi gibi
+çalışır; tip yazdığınız yerde hatalar `turk denetle` ile çalıştırmadan bulunur ve
+çalışırken de denetlenir.
+
+```turk
+oran: Sayı = 0.01
+adlar: Liste[Metin] = ["ali", "ayşe"]
+ayar: Sözlük[Sayı] = {"epoch": 10, "parti": 32}
+
+işlev ort(l: Liste[Sayı]) -> Sayı {
+    döndür toplam(l) / uzunluk(l)
+}
+
+işlev selamla(ad: Metin, kez) {   # tipsiz parametre de olur
+    tekrarla kez { yazdir("merhaba " + ad) }
+}
+```
+
+| Tip | Değerler |
+|-----|----------|
+| `Sayı` | `1`, `0.5` |
+| `Metin` | `"merhaba"` |
+| `Mantıksal` | `doğru`, `yanlış` |
+| `Liste[T]` | öğeleri `T` olan liste; `Liste` tek başına her listeyi kabul eder |
+| `Sözlük[V]` ya da `Sözlük[Metin, V]` | değerleri `V` olan sözlük (anahtarlar hep `Metin`) |
+| `Demet` | `boyut(...)` gibi işlevlerin döndürdüğü demet |
+| `Model`, `Katman`, `Veri`, `Optimizer`, `Modül` | model, katman, veri, optimizer ve `kullan` ile açılan modül değerleri |
+| `Yok` | `yok`; değer döndürmeyen işlevler için `-> Yok` |
+| `Herhangi` | her değer (tip yazılmamış gibi) |
+
+Tip adları büyük harfle başlar; ASCII yazım da geçerlidir (`Sayi`, `Mantiksal`,
+`Sozluk`). Bilinmeyen tip adı öneriyle hata verir (`Sayy` → `'Sayı' mi demek
+istediniz?`).
+
+Kurallar:
+
+- `x: Sayı = 1` değişkene tipini verir; sonraki her atama (`x = ...`, `her x için`,
+  `kullan` ile gelen ad) o tipe uymalıdır. Aynı ad başka bir tiple yeniden
+  bildirilemez. İşlevin yerel değişkenleri dışarıdaki tipten bağımsızdır.
+- Tip yazılmış parametreye uymayan argüman, `-> Tip` ile bildirilen dönüşe uymayan
+  `döndür` hata verir. Listeler ve sözlükler öğe öğe denetlenir
+  (`ort([1, "a"])` → `'ort' işlevinin 'l' parametresi Liste[Sayı]
+  bekliyor, Liste verildi ([1, "a"])`).
+- Çalışırken oluşan tip hatası `Tip hatası` türündedir ve `dene` / `yakala` ile
+  yakalanabilir.
+
+`turk denetle`, tip yazılmamış değişkenlerin tipini de değerlerinden çıkarır
+(sabitler, işlemler, `-> Tip` bildirilmiş işlevlerin sonucu, modül sabitleri ve
+işlevleri, `Model(...)`, `Katman.*`, optimizer'lar, `veri_yukle(...)`). Bir değişkene
+farklı tiplerde değerler atanıyorsa tipi bilinmiyor sayılır ve hata verilmez:
+denetleyici yalnızca kesin olan hataları bildirir. Her yerleşik ve modül işlevinin
+bir imzası vardır (`karekok` sayı, `uzunluk` liste/metin/sözlük, `metin.bicimle`
+ilk argüman olarak metin bekler); `tekrarla` sayı bekler.
 
 ## Hata yakalama
 

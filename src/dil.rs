@@ -1952,6 +1952,11 @@ pub(crate) fn komut_imzasi(ad: &str) -> Option<(&'static [&'static str], usize)>
     })
 }
 
+/// Komutun en az kaç konumsal argüman istediği (ör. `model_indir("id")`).
+pub(crate) fn komut_en_az(ad: &str) -> usize {
+    usize::from(matches!(ad, "model_indir" | "model_calistir"))
+}
+
 /// Argüman almayan komutlar.
 pub(crate) const ARGUMANSIZ_KOMUTLAR: &[&str] = &[
     "model_olustur",

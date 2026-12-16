@@ -24,7 +24,7 @@ use super::{
     ayristir, katla, modul, nesne, oneri, Deyim, Ifade, Islev, Kullanim, DSL_KOMUTLARI,
     YERLESIK_IMZALAR, YERLESIK_ISLEVLER,
 };
-use crate::dil::komut_imzasi;
+use crate::dil::{komut_en_az, komut_imzasi};
 use crate::error::{Result, TurkError};
 
 /// Bir dosyada bildirilen en çok anlamsal hata.
@@ -509,6 +509,16 @@ impl Denetci {
                 if let Some((_, azami)) = komut_imzasi(ad) {
                     self.konumsal_sayisi(ad, konumsal.len(), azami, satir);
                 }
+                let en_az = komut_en_az(ad);
+                if konumsal.len() < en_az {
+                    self.bildir(
+                        satir,
+                        format!(
+                            "{ad}: en az {en_az} konumsal argüman bekliyor, {} verildi",
+                            konumsal.len()
+                        ),
+                    );
+                }
                 self.arg_ifadeleri(konumsal, adlandirilmis, satir, yerel);
             }
             Ifade::Cagri {
@@ -861,6 +871,12 @@ mod tests {
             tek("egit(10, 4, 1, 2)"),
             "Satır 1: egit: en fazla 3 konumsal argüman alır, 4 verildi"
         );
+        // Çalışmayan dalda eksik argüman
+        assert_eq!(
+            tek("eger yanlış {\n    model_indir()\n}"),
+            "Satır 2: model_indir: en az 1 konumsal argüman bekliyor, 0 verildi"
+        );
+        assert_eq!(bul("model_calistir(\"xor\")"), Vec::<String>::new());
         assert_eq!(
             tek("model_bilgisi(1)"),
             "Satır 1: model_bilgisi() argüman almaz, 1 verildi"

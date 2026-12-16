@@ -1619,10 +1619,23 @@ impl Yorumlayici<'_, '_> {
             let d = match (d, &alan.varsayilan) {
                 (Some(d), _) => d,
                 (None, Some(v)) => {
+                    // Varsayılan bir kurucuyu yeniden çağırabilir (`yapı A { b = A() }`):
+                    // işlev çağrısı gibi derinliği sayılır
+                    if self.derinlik >= AZAMI_DERINLIK {
+                        return Err(calisma_hatasi(
+                            satir,
+                            format!(
+                                "Çok derin yapı kurulumu (>{AZAMI_DERINLIK}) — '{}' varsayılanı kendini mi kuruyor?",
+                                tanim.ad
+                            ),
+                        ));
+                    }
                     // Varsayılan, işlev gövdesi gibi yeni bir kapsamda hesaplanır
                     self.kapsamlar.push(HashMap::new());
                     self.tipler.push(HashMap::new());
+                    self.derinlik += 1;
                     let d = self.degerlendir(v, satir);
+                    self.derinlik -= 1;
                     self.kapsamlar.pop();
                     self.tipler.pop();
                     d?
@@ -3306,6 +3319,32 @@ yazdir(d > 0.9, k < 0.1)
             .unwrap_err()
             .to_string();
         assert!(e.contains("'A.b': Bilinmeyen tip 'Bilinmez'"), "{e}");
+    }
+
+    #[test]
+    fn kendini_kuran_yapi_hata_verir() {
+        // Derin kurulum: hata ayıklama derlemesinde test iş parçacığının 2 MB
+        // yığını yetmez; ana iş parçacığı gibi geniş yığınla çalıştır.
+        std::thread::Builder::new()
+            .stack_size(32 * 1024 * 1024)
+            .spawn(|| {
+                for k in [
+                    "yapı A {\n    b = A()\n}\nA()",
+                    "yapı A {\n    b = B()\n}\nyapı B {\n    a = A()\n}\nA()",
+                ] {
+                    let e = calistir_yakala(k).unwrap_err().to_string();
+                    assert!(e.contains("Çok derin yapı kurulumu"), "{e}");
+                }
+                // Derinlik sayacı kurulumdan sonra geri alınır
+                let c = calistir_yakala(
+                    "yapı A {\n    x = 1\n}\nislev f(n) {\n    eger n == 0 { dondur A().x }\n    dondur f(n - 1)\n}\nyazdir(f(150))",
+                )
+                .unwrap();
+                assert_eq!(c, vec!["1"]);
+            })
+            .unwrap()
+            .join()
+            .unwrap();
     }
 
     #[test]

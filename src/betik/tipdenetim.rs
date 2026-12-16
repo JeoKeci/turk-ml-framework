@@ -654,6 +654,12 @@ impl TipDenetci {
                     self.ifade(i, satir, yerel);
                 }
                 if let Some(y) = self.yapi(&self.tip(nesne, yerel)) {
+                    if let Some((a, _)) = adlandirilmis.first() {
+                        self.bildir(
+                            satir,
+                            format!("'{ad}' yöntemi adlandırılmış argüman almaz ('{a}')"),
+                        );
+                    }
                     match y.yontem(ad).cloned() {
                         Some(islev) => {
                             let gorunen = format!("{}.{}", y.ad, islev.ad);
@@ -1048,6 +1054,10 @@ mod tests {
             (
                 "p = Nokta(1)\np.tasi()",
                 "'Nokta.tasi' 1 argüman bekliyor, 0 verildi",
+            ),
+            (
+                "p = Nokta(1)\np.tasi(dx=1)",
+                "'tasi' yöntemi adlandırılmış argüman almaz ('dx')",
             ),
             (
                 "p = Nokta(1)\np.tasi(\"a\")",

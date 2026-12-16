@@ -40,12 +40,14 @@ impl Hasher for HizliHasher {
     #[inline]
     fn write(&mut self, bayt: &[u8]) {
         const K: u64 = 0x51_7c_c1_b7_27_22_0a_95;
-        let mut parcalar = bayt.chunks_exact(8);
-        for p in &mut parcalar {
-            let w = u64::from_le_bytes(p.try_into().expect("8 bayt"));
+        let tam = bayt.len() / 8 * 8;
+        let mut i = 0;
+        while i < tam {
+            let w = u64::from_le_bytes(bayt[i..i + 8].try_into().expect("8 bayt"));
             self.0 = (self.0.rotate_left(5) ^ w).wrapping_mul(K);
+            i += 8;
         }
-        for &b in parcalar.remainder() {
+        for &b in &bayt[tam..] {
             self.0 = (self.0.rotate_left(5) ^ u64::from(b)).wrapping_mul(K);
         }
     }

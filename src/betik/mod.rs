@@ -426,6 +426,8 @@ struct Islev {
     /// `-> Sayı`
     donus: Option<Tip>,
     govde: Vec<Deyim>,
+    /// `işlev` sözcüğünün satırı
+    satir: usize,
 }
 
 // ─── Yardımcılar ────────────────────────────────────────────────────────────

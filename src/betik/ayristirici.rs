@@ -324,6 +324,7 @@ impl<'a> Ayristirici<'a> {
                     parametre_tipleri,
                     donus,
                     govde,
+                    satir,
                 })))
             }
             "dondur" => {

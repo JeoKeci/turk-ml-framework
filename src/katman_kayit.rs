@@ -171,6 +171,11 @@ impl KatmanKayit {
         }
     }
 
+    /// `tip` adıyla (büyük/küçük harf fark etmez) kayıtlı bir katman var mı?
+    pub fn dsl_kayitli(&self, tip: &str) -> bool {
+        self.dsl.contains_key(&tip.trim().to_lowercase())
+    }
+
     /// DSL string'ini tip ve parametrelere ayırarak katman üretir.
     /// Girdi: `"yogun(2, 8, relu)"` veya `"batch_norm(8)"`
     pub fn dsl_olustur_tamam(&self, katman_str: &str) -> Result<Box<dyn Layer>> {

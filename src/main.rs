@@ -366,33 +366,57 @@ fn dosyayi_calistir(dosya_yolu: &str) -> Result<()> {
     }
 }
 
-/// `Satır N, sütun M: mesaj` biçimli satırdan konumu ve mesajı ayıklar.
-fn konum_ayikla(satir: &str) -> Option<(usize, usize, &str)> {
-    let sonra = &satir[satir.find("Satır ")? + "Satır ".len()..];
-    let (no, sonra) = sonra.split_once(", sütun ")?;
-    let (sutun, mesaj) = sonra.split_once(": ")?;
-    Some((no.trim().parse().ok()?, sutun.trim().parse().ok()?, mesaj))
+/// Hata mesajındaki bir konum: `[yol] Satır N, sütun M: mesaj`. Yol (`kullan`
+/// ile yüklenen dosya) ve sütun isteğe bağlıdır.
+struct Konum<'a> {
+    yol: Option<&'a str>,
+    satir: usize,
+    sutun: Option<usize>,
+    mesaj: &'a str,
 }
 
-/// Hatayı kaynak satırıyla gösterir. Konumlu (`Satır N, sütun M`) her hata
-/// için satır ve altında `^` işareti; yalnızca satırı bilinen hatada satır.
+fn konum_ayikla(satir: &str) -> Option<Konum<'_>> {
+    let bas = satir.find("Satır ")?;
+    let yol = satir[..bas]
+        .strip_suffix("] ")
+        .and_then(|o| o.rfind('[').map(|i| &o[i + 1..]));
+    let sonra = &satir[bas + "Satır ".len()..];
+    let rakam = sonra.find(|c: char| !c.is_ascii_digit())?;
+    let no = sonra[..rakam].parse().ok()?;
+    let sonra = &sonra[rakam..];
+    let (sutun, mesaj) = match sonra.strip_prefix(", sütun ") {
+        Some(s) => {
+            let (sutun, mesaj) = s.split_once(": ")?;
+            (Some(sutun.trim().parse().ok()?), mesaj)
+        }
+        None => (None, sonra.strip_prefix(": ")?),
+    };
+    Some(Konum {
+        yol,
+        satir: no,
+        sutun,
+        mesaj,
+    })
+}
+
+/// Hatayı kaynak satırıyla gösterir: her konum için satır ve sütun biliniyorsa
+/// altında `^` işareti. `kullan` ile yüklenen dosyadaki hatada satır o dosyadan
+/// okunur.
 fn betik_hatasini_goster(kaynak: &str, e: &TurkError) {
     let mesaj = e.to_string();
-    // `kullan` ile yüklenen bir dosyadaki hata: `[yol] Satır N: ...`. Gösterilen
-    // satır o dosyadan alınır.
-    let diger_dosya = mesaj
-        .split_once(": [")
-        .and_then(|(_, sonra)| sonra.split_once("] "))
-        .and_then(|(yol, _)| Some((yol, fs::read_to_string(yol).ok()?)));
-    if let Some((yol, _)) = &diger_dosya {
-        eprintln!("  \x1b[90m--> {yol}\x1b[0m");
-    }
-    let kaynak = diger_dosya.as_ref().map_or(kaynak, |(_, d)| d.as_str());
-    let satirlar: Vec<&str> = kaynak.lines().collect();
-    let goster = |no: usize, sutun: Option<usize>| {
-        if let Some(s) = satirlar.get(no.saturating_sub(1)) {
+    let mut dosyalar: std::collections::HashMap<String, Option<String>> = Default::default();
+    let mut goster = |k: &Konum| {
+        let icerik = match k.yol {
+            Some(y) => dosyalar
+                .entry(y.to_string())
+                .or_insert_with(|| fs::read_to_string(y).ok())
+                .as_deref(),
+            None => Some(kaynak),
+        };
+        if let Some(s) = icerik.and_then(|i| i.lines().nth(k.satir.saturating_sub(1))) {
+            let no = k.satir;
             eprintln!("  \x1b[90m{no:>4} │\x1b[0m {s}");
-            if let Some(sutun) = sutun {
+            if let Some(sutun) = k.sutun {
                 eprintln!(
                     "  \x1b[90m     │\x1b[0m {}\x1b[31m^\x1b[0m",
                     " ".repeat(sutun.saturating_sub(1))
@@ -400,26 +424,27 @@ fn betik_hatasini_goster(kaynak: &str, e: &TurkError) {
             }
         }
     };
-    let konumlular: Vec<_> = mesaj.lines().filter_map(konum_ayikla).collect();
-    if konumlular.is_empty() {
-        eprintln!("  \x1b[31m✗\x1b[0m {e}");
-        let satir_no = mesaj.split("Satır ").nth(1).and_then(|p| {
-            p.chars()
-                .take_while(char::is_ascii_digit)
-                .collect::<String>()
-                .parse()
-                .ok()
-        });
-        if let Some(no) = satir_no {
-            goster(no, None);
+    let konumlular: Vec<Konum> = mesaj.lines().filter_map(konum_ayikla).collect();
+    match konumlular.as_slice() {
+        [] => eprintln!("  \x1b[31m✗\x1b[0m {e}"),
+        // Tek hata: türüyle birlikte bütün mesaj
+        [k] if mesaj.lines().count() == 1 => {
+            eprintln!("  \x1b[31m✗\x1b[0m {e}");
+            goster(k);
         }
-    } else {
-        if konumlular.len() > 1 {
-            eprintln!("  \x1b[31m✗\x1b[0m {}", mesaj.lines().next().unwrap_or(""));
-        }
-        for (no, sutun, m) in konumlular {
-            eprintln!("  \x1b[31m✗\x1b[0m Satır {no}, sütun {sutun}: {m}");
-            goster(no, Some(sutun));
+        _ => {
+            if konumlular.len() > 1 || konum_ayikla(mesaj.lines().next().unwrap_or("")).is_none() {
+                eprintln!("  \x1b[31m✗\x1b[0m {}", mesaj.lines().next().unwrap_or(""));
+            }
+            for k in &konumlular {
+                let sutun = k.sutun.map(|s| format!(", sütun {s}")).unwrap_or_default();
+                let dosya = k.yol.map(|y| format!("[{y}] ")).unwrap_or_default();
+                eprintln!(
+                    "  \x1b[31m✗\x1b[0m {dosya}Satır {}{sutun}: {}",
+                    k.satir, k.mesaj
+                );
+                goster(k);
+            }
         }
     }
     eprintln!();
@@ -438,6 +463,13 @@ fn dosyayi_kontrol_et(dosya_yolu: &str) -> Result<()> {
         "  \x1b[35m◈\x1b[0m \x1b[1mTÜRK CHECK\x1b[0m — statik analiz: \x1b[36m{dosya_yolu}\x1b[0m"
     );
     println!("  \x1b[90m{}\x1b[0m", "─".repeat(54));
+
+    // Önce çalıştırmadan ad ve argüman denetimi; sonra model komutları eğitimsiz işletilir
+    if let Err(e) = betik::anlamsal_denetle(&icerik, Some(yol)) {
+        eprintln!("  \x1b[31m✗ STATİK HATA\x1b[0m");
+        betik_hatasini_goster(&icerik, &e);
+        return Err(e);
+    }
 
     let mut dil = TurkDil::new();
     let sonuc = betik::dosya_calistir(&mut dil, yol, &icerik, true, &mut |olay| {

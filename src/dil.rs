@@ -391,15 +391,7 @@ impl TurkDil {
             "cihazlar" => "cihaz_bilgisi",
             diger => diger,
         };
-        let argumansiz = [
-            "model_olustur",
-            "model_bilgisi",
-            "cihaz_bilgisi",
-            "model_zoo",
-            "degerlendir",
-            "dogruluk",
-        ];
-        if argumansiz.contains(&ad) && !a.bos_mu() {
+        if ARGUMANSIZ_KOMUTLAR.contains(&ad) && !a.bos_mu() {
             return Err(TurkError::SyntaxError(format!(
                 "{ad}() argüman almaz (gelen: {})",
                 a.kaynak()
@@ -749,26 +741,7 @@ impl TurkDil {
     /// kimliğe kodlar (gömme katmanının girdisi) ve etiketleri sınıf
     /// kimliklerine çevirir: iki sınıf → tek sütun 0/1, daha fazlası → one-hot.
     fn metin_veri_yukle_icerik(&mut self, a: &Argumanlar, kontrol_modu: bool) -> Result<Value> {
-        a.denetle(
-            "metin_veri_yukle",
-            &[
-                "dosya",
-                "kaynak",
-                "metin",
-                "metin_kolon",
-                "text",
-                "etiket",
-                "hedef",
-                "label",
-                "sozluk",
-                "sozluk_boyutu",
-                "kelime",
-                "uzunluk",
-                "sekans",
-                "bolme",
-            ],
-            1,
-        )?;
+        a.denetle("metin_veri_yukle", METIN_VERI_YUKLE_ANAHTARLARI, 1)?;
         let mut dosya = a.konum(0).map(Arg::metin);
         let mut metin_sutun = "metin".to_string();
         let mut etiket_sutun = "etiket".to_string();
@@ -1676,22 +1649,7 @@ impl TurkDil {
 
     /// Veri yükleme — parser tarafından ayrıştırılmış içerik.
     fn veri_yukle_icerik(&mut self, a: &Argumanlar) -> Result<Value> {
-        a.denetle(
-            "veri_yukle",
-            &[
-                "kaynak",
-                "dosya",
-                "source",
-                "hedef_kolon",
-                "hedef",
-                "label",
-                "etiket",
-                "bolme",
-                "val_oran",
-                "validation",
-            ],
-            1,
-        )?;
+        a.denetle("veri_yukle", VERI_YUKLE_ANAHTARLARI, 1)?;
         let dosya_yolu = veri_yolu(a).ok();
         let hedef_kolon = a
             .ad(&["hedef_kolon", "hedef", "label", "etiket"])
@@ -1917,6 +1875,99 @@ impl TurkDil {
 
 // ─── Yardımcı Fonksiyonlar ─────────────────────────────────────────────────
 
+// ─── Komut imzaları ─────────────────────────────────────────────────────────
+// Çalışırken `Argumanlar::denetle` ve çalıştırmadan `turk denetle` aynı listeyi kullanır.
+
+pub(crate) const METIN_VERI_YUKLE_ANAHTARLARI: &[&str] = &[
+    "dosya",
+    "kaynak",
+    "metin",
+    "metin_kolon",
+    "text",
+    "etiket",
+    "hedef",
+    "label",
+    "sozluk",
+    "sozluk_boyutu",
+    "kelime",
+    "uzunluk",
+    "sekans",
+    "bolme",
+];
+pub(crate) const VERI_YUKLE_ANAHTARLARI: &[&str] = &[
+    "kaynak",
+    "dosya",
+    "source",
+    "hedef_kolon",
+    "hedef",
+    "label",
+    "etiket",
+    "bolme",
+    "val_oran",
+    "validation",
+];
+pub(crate) const DERLE_ANAHTARLARI: &[&str] = &[
+    "optimizer",
+    "eniyileyici",
+    "loss",
+    "kayip",
+    "ogrenme_orani",
+    "lr",
+    "learning_rate",
+    "cihaz",
+];
+pub(crate) const EGIT_ANAHTARLARI: &[&str] = &[
+    "epoch",
+    "epochs",
+    "batch_boyutu",
+    "batch",
+    "devam_et",
+    "devam",
+    "sabir",
+    "patience",
+    "min_delta",
+    "esik",
+    "gecmis",
+    "kirp",
+    "plan",
+    "isinma",
+    "adim_her",
+    "adim_carpan",
+    "min_oran",
+    "plan_suresi",
+];
+
+/// Komutun kabul ettiği adlandırılmış argümanlar ve en çok konumsal argüman sayısı.
+/// `None`: bu komutun argümanları çalıştırmadan denetlenmez.
+pub(crate) fn komut_imzasi(ad: &str) -> Option<(&'static [&'static str], usize)> {
+    Some(match ad {
+        "veri_yukle" => (VERI_YUKLE_ANAHTARLARI, 1),
+        "metin_veri_yukle" => (METIN_VERI_YUKLE_ANAHTARLARI, 1),
+        "derle" => (DERLE_ANAHTARLARI, 2),
+        "egit" => (EGIT_ANAHTARLARI, 3),
+        "model_indir" => (&[], 2),
+        "model_calistir" => (&[], 1),
+        _ if ARGUMANSIZ_KOMUTLAR.contains(&ad) => (&[], 0),
+        _ => return None,
+    })
+}
+
+/// Komutun en az kaç konumsal argüman istediği (ör. `model_indir("id")`).
+pub(crate) fn komut_en_az(ad: &str) -> usize {
+    usize::from(matches!(ad, "model_indir" | "model_calistir"))
+}
+
+/// Argüman almayan komutlar.
+pub(crate) const ARGUMANSIZ_KOMUTLAR: &[&str] = &[
+    "model_olustur",
+    "model_bilgisi",
+    "cihaz_bilgisi",
+    "cihazlar",
+    "model_zoo",
+    "degerlendir",
+    "dogruluk",
+];
+
 /// İçerikteki ilk `"..."` değerini döndürür.
 /// `egit(..., sabir=n)` için varsayılan en küçük iyileşme.
 const VARSAYILAN_MIN_DELTA: f64 = 1e-4;
@@ -2019,20 +2070,7 @@ struct EgitParametreleri {
 }
 
 fn derle_parametreleri(a: &Argumanlar) -> Result<DerleParametreleri> {
-    a.denetle(
-        "derle",
-        &[
-            "optimizer",
-            "eniyileyici",
-            "loss",
-            "kayip",
-            "ogrenme_orani",
-            "lr",
-            "learning_rate",
-            "cihaz",
-        ],
-        2,
-    )?;
+    a.denetle("derle", DERLE_ANAHTARLARI, 2)?;
 
     let (optimizer, opt_argumanlar) = a
         .al(&["optimizer", "eniyileyici"], 0)
@@ -2239,30 +2277,7 @@ fn sinif_kimliklerini_dogrula(y: &ndarray::Array2<Float>, k: usize) -> Result<()
 }
 
 fn egit_parametreleri(a: &Argumanlar) -> Result<EgitParametreleri> {
-    a.denetle(
-        "egit",
-        &[
-            "epoch",
-            "epochs",
-            "batch_boyutu",
-            "batch",
-            "devam_et",
-            "devam",
-            "sabir",
-            "patience",
-            "min_delta",
-            "esik",
-            "gecmis",
-            "kirp",
-            "plan",
-            "isinma",
-            "adim_her",
-            "adim_carpan",
-            "min_oran",
-            "plan_suresi",
-        ],
-        3,
-    )?;
+    a.denetle("egit", EGIT_ANAHTARLARI, 3)?;
 
     let epochs = a
         .al(&["epoch", "epochs"], 0)

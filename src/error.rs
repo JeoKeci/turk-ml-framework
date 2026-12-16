@@ -91,6 +91,10 @@ pub enum TurkError {
     #[error("ONNX hatası: {0}")]
     OnnxError(String),
 
+    /// Anlamsal hata (`turk denetle`: tanımsız ad, yanlış argüman, ...)
+    #[error("Anlamsal hata: {0}")]
+    SemanticError(String),
+
     /// Uygulanmamış
     #[error("Bu özellik henüz uygulanmamış")]
     NotImplemented,
@@ -122,6 +126,7 @@ impl TurkError {
             InvalidValue(m) => InvalidValue(f(m)),
             FileError(m) => FileError(f(m)),
             OnnxError(m) => OnnxError(f(m)),
+            SemanticError(m) => SemanticError(f(m)),
             NotImplemented => NotImplemented,
         }
     }

@@ -175,7 +175,7 @@ pub fn model_kur(ogeler: &[Deger], satir: usize) -> Result<Deger> {
             if i != 0 {
                 return Err(hata(satir, "Katman.Giris(...) modelin ilk katmanı olmalı"));
             }
-            a.denetle("Katman.Giris", &[], 1)?;
+            katman_denetle(a, "Katman.Giris", "giris")?;
             giris = Some(
                 a.konum(0)
                     .and_then(Arg::tamsayi)
@@ -199,7 +199,7 @@ pub fn model_kur(ogeler: &[Deger], satir: usize) -> Result<Deger> {
         };
         let (tip, kayit_a) = match tur.as_str() {
             "yogun" | "dense" => {
-                a.denetle("Katman.Yogun", &["aktivasyon"], 2)?;
+                katman_denetle(a, "Katman.Yogun", "yogun")?;
                 let cikis = a
                     .konum(0)
                     .cloned()
@@ -217,7 +217,7 @@ pub fn model_kur(ogeler: &[Deger], satir: usize) -> Result<Deger> {
                 )
             }
             "batchnorm" | "batch_norm" => {
-                a.denetle("Katman.BatchNorm", &[], 2)?;
+                katman_denetle(a, "Katman.BatchNorm", "batchnorm")?;
                 let mut konumsal = vec![Arg::Sayi(boyut_gerekli()? as f64)];
                 konumsal.extend(a.konumsal.iter().cloned());
                 (
@@ -229,7 +229,7 @@ pub fn model_kur(ogeler: &[Deger], satir: usize) -> Result<Deger> {
                 )
             }
             "duzlestir" | "flatten" => {
-                a.denetle("Katman.Duzlestir", &[], 0)?;
+                katman_denetle(a, "Katman.Duzlestir", "duzlestir")?;
                 (
                     "flatten",
                     Argumanlar {
@@ -239,7 +239,7 @@ pub fn model_kur(ogeler: &[Deger], satir: usize) -> Result<Deger> {
                 )
             }
             "prelu" => {
-                a.denetle("Katman.PReLU", &[], 1)?;
+                katman_denetle(a, "Katman.PReLU", "prelu")?;
                 let mut konumsal = vec![Arg::Sayi(boyut_gerekli()? as f64)];
                 konumsal.extend(a.konumsal.iter().cloned());
                 (
@@ -288,7 +288,31 @@ pub fn model_kur(ogeler: &[Deger], satir: usize) -> Result<Deger> {
 }
 
 /// Öneri için katman adları.
-const KATMAN_ADLARI: &[&str] = &[
+/// Giriş boyutunu `Model(...)`'den alan katmanların adlandırılmış argümanları ve
+/// en çok konumsal argüman sayısı. Diğer katmanlar argümanlarını katman kaydına
+/// olduğu gibi verir ve orada denetlenir.
+pub(super) fn katman_imzasi(tur: &str) -> Option<(&'static [&'static str], usize)> {
+    Some(match tur {
+        "giris" | "girdi" => (&[], 1),
+        "yogun" | "dense" => (&["aktivasyon"], 2),
+        "batchnorm" | "batch_norm" => (&[], 2),
+        "duzlestir" | "flatten" => (&[], 0),
+        "prelu" => (&[], 1),
+        _ => return None,
+    })
+}
+
+fn katman_denetle(a: &Argumanlar, gosterim: &str, tur: &str) -> Result<()> {
+    let (izinli, azami) = katman_imzasi(tur).expect("imzası olan katman");
+    a.denetle(gosterim, izinli, azami)
+}
+
+/// `Katman.<ad>` bilinen bir katman mı? (`ad` katlanmış)
+pub(super) fn katman_var_mi(tur: &str) -> bool {
+    katman_imzasi(tur).is_some() || KatmanKayit::varsayilan().dsl_kayitli(tur)
+}
+
+pub(super) const KATMAN_ADLARI: &[&str] = &[
     "giris",
     "yogun",
     "dropout",
@@ -537,7 +561,7 @@ pub fn model_yontemi(
 /// `model.egit(veri, ...)` batch boyutu verilmezse.
 pub const VARSAYILAN_BATCH: usize = 32;
 
-const MODEL_YONTEMLERI: &[&str] = &[
+pub(super) const MODEL_YONTEMLERI: &[&str] = &[
     "derle",
     "egit",
     "dogruluk",

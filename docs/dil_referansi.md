@@ -54,9 +54,26 @@ turk calistir dosya.turk   # ya da: turk run dosya.turk
 turk denetle dosya.turk    # ya da: turk check dosya.turk — eğitmeden doğrular
 ```
 
-`turk denetle` önce tüm dosyanın sözdizimini (kapanmayan bloklar dahil) denetler,
-sonra katman zincirini ve veri ile modelin giriş boyutunun uyumunu kontrol eder;
-eğitim yapmaz ve diske yazmaz. Koşullar ve döngüler yine işletilir; `egit`,
+`turk denetle` üç adımda denetler; eğitim yapmaz ve diske yazmaz:
+
+1. **Sözdizimi**: tüm dosya (kapanmayan bloklar dahil).
+2. **Adlar ve çağrılar** (çalıştırmadan, hiç çalışmayacak dallar ve `kullan` ile
+   alınan dosyalar dahil):
+   - tanımsız değişken ve bilinmeyen işlev (yakın bir ad varsa öneriyle),
+   - kendi işlevlerinizde, yerleşik işlevlerde, modül işlevlerinde, model
+     yöntemlerinde ve model komutlarında yanlış argüman sayısı,
+   - `egit`, `derle`, `veri_yukle`, `metin_veri_yukle` komutlarında,
+     `model.egit` / `model.derle` yöntemlerinde ve `Katman.Giris`, `Katman.Yogun`,
+     `Katman.BatchNorm`, `Katman.Duzlestir`, `Katman.PReLU` kurucularında bilinmeyen
+     anahtar argüman (`egit(10, 4, sabr=3)` → `'sabir' mi demek istediniz?`),
+   - bilinmeyen modül, modül üyesi, katman ve model yöntemi; bulunamayan ya da
+     döngüsel içe aktarılan dosya.
+
+   Bir ad, dosyanın (ya da aldığı dosyaların) üst düzeyinde herhangi bir yerde
+   atanıyorsa her yerde tanımlı sayılır; işlev içinde ayrıca parametreler ve
+   gövdede atanan adlar tanımlıdır. Model komutlarındaki çıplak adlar (`relu`,
+   `mse`) ad olarak geçerlidir. Bütün hatalar (en çok 20) birlikte bildirilir.
+3. **Model komutları**: katman zinciri ve veri ile modelin giriş boyutunun uyumu. Koşullar ve döngüler yine işletilir; `egit`,
 `degerlendir` ve `dogruluk` bu modda `0` döndürür. Veri dosyası diskte yoksa
 (ör. henüz indirilmemiş MNIST CSV'si) hata yerine uyarı verir ve boyut kontrolünü atlar.
 

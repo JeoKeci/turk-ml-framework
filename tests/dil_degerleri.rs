@@ -22,6 +22,8 @@ fn calistir_yakala(kaynak: &str) -> Vec<String> {
         }
     })
     .unwrap_or_else(|e| panic!("betik çalışmadı: {e}"));
+    // Hatasız çalışan betikte anlamsal denetim de hata bulmamalı
+    turk::betik::anlamsal_denetle(kaynak, None).unwrap();
     cikti
 }
 

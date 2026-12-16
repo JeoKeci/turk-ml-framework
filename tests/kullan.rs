@@ -1,7 +1,7 @@
 //! 0.7.2: `kullan "dosya.turk"` ile çok dosyalı betikler.
 
 use std::path::Path;
-use turk::betik::{dosya_calistir, BetikOlay};
+use turk::betik::{anlamsal_denetle, dosya_calistir, BetikOlay};
 use turk::dil::TurkDil;
 use turk::error::TurkError;
 
@@ -14,7 +14,16 @@ fn calistir(yol: &Path) -> Result<Vec<String>, TurkError> {
             cikti.push(m.to_string());
         }
     })?;
+    // Hatasız çalışan betikte anlamsal denetim de hata bulmamalı
+    anlamsal_denetle(&kaynak, Some(yol)).unwrap();
     Ok(cikti)
+}
+
+fn denetle(yol: &Path) -> String {
+    let kaynak = std::fs::read_to_string(yol).unwrap();
+    anlamsal_denetle(&kaynak, Some(yol))
+        .unwrap_err()
+        .to_string()
 }
 
 fn dosyalar(dosyalar: &[(&str, &str)]) -> tempfile::TempDir {
@@ -77,6 +86,8 @@ fn ice_aktarilan_dosyadaki_hata_dosya_adini_tasir() {
     let d = dosyalar(&[
         ("ana.turk", "kullan \"bozuk.turk\""),
         ("bozuk.turk", "a = 1\nb = a +\n"),
+        ("ana3.turk", "kullan \"iki_hata.turk\""),
+        ("iki_hata.turk", "a = +\nb = 1\nc = *\n"),
         ("ana2.turk", "x = 1\nkullan \"tanimsiz.turk\""),
         ("tanimsiz.turk", "\nyazdir(bilinmez)"),
         ("yok.turk", "kullan \"olmayan.turk\""),
@@ -85,6 +96,16 @@ fn ice_aktarilan_dosyadaki_hata_dosya_adini_tasir() {
         .unwrap_err()
         .to_string();
     assert!(e.contains("bozuk.turk] Satır 2, sütun 8"), "{e}");
+    // Birden çok sözdizimi hatasında her konum dosya adını taşır
+    let e = calistir(&d.path().join("ana3.turk"))
+        .unwrap_err()
+        .to_string();
+    let konumlar: Vec<&str> = e.lines().filter(|s| s.contains("Satır ")).collect();
+    assert!(konumlar.len() >= 2, "{e}");
+    assert!(
+        konumlar.iter().all(|s| s.contains("iki_hata.turk] Satır")),
+        "{e}"
+    );
     let e = calistir(&d.path().join("ana2.turk")).unwrap_err();
     // Hatanın türü korunur (yakala içinde hata.tur aynı kalır)
     assert!(matches!(e, TurkError::RuntimeError(_)), "{e:?}");
@@ -128,4 +149,63 @@ fn cok_dosyali_ornek_proje_calisir() {
         assert!(dogruluk > 0.75, "doğrulama doğruluğu düşük: {satir}");
     }
     assert_eq!(cikti[2], "Süre (sn) ölçüldü: doğru");
+}
+
+#[test]
+fn anlamsal_denetim_ice_aktarilan_dosyalari_da_denetler() {
+    let d = dosyalar(&[
+        // `kare` ve `ORAN` lib/yardimci.turk'ten gelir: hata değil
+        (
+            "ana.turk",
+            "kullan \"lib/yardimci\"\nyazdir(kare(ORAN))\nyazdir(kare(1, 2))",
+        ),
+        (
+            "lib/yardimci.turk",
+            "ORAN = 0.5\nislev kare(x) { dondur x * x }\n\nyazdir(bilinmez)",
+        ),
+        ("eksik.turk", "x = 1\nkullan \"olmayan\""),
+        ("a.turk", "kullan \"b.turk\""),
+        ("b.turk", "kullan \"a.turk\""),
+    ]);
+    let e = denetle(&d.path().join("ana.turk"));
+    assert!(e.starts_with("Anlamsal hata: 2 hata bulundu"), "{e}");
+    assert!(
+        e.contains("\nSatır 3: 'kare' 1 argüman bekliyor, 2 verildi"),
+        "{e}"
+    );
+    assert!(
+        e.contains("yardimci.turk] Satır 4: Tanımsız değişken 'bilinmez'"),
+        "{e}"
+    );
+    let e = denetle(&d.path().join("eksik.turk"));
+    assert!(e.contains("Satır 2: kullan: 'olmayan' bulunamadı"), "{e}");
+    let e = denetle(&d.path().join("a.turk"));
+    assert!(
+        e.contains("Döngüsel içe aktarma: a.turk → b.turk → a.turk"),
+        "{e}"
+    );
+}
+
+#[test]
+fn ornekler_anlamsal_denetimden_gecer() {
+    let mut sayi = 0;
+    let mut dizinler = vec![std::path::PathBuf::from("examples"), "model_zoo".into()];
+    while let Some(dizin) = dizinler.pop() {
+        for g in std::fs::read_dir(&dizin).unwrap() {
+            let yol = g.unwrap().path();
+            if yol.is_dir() {
+                // examples/taslak: henüz desteklenmeyen sözdizimi
+                if !yol.ends_with("taslak") {
+                    dizinler.push(yol);
+                }
+            } else if yol.extension().is_some_and(|u| u == "turk") {
+                let kaynak = std::fs::read_to_string(&yol).unwrap();
+                if let Err(e) = anlamsal_denetle(&kaynak, Some(&yol)) {
+                    panic!("{}: {e}", yol.display());
+                }
+                sayi += 1;
+            }
+        }
+    }
+    assert!(sayi >= 15, "yalnızca {sayi} örnek bulundu");
 }

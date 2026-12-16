@@ -31,9 +31,11 @@ use std::fmt;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
+pub use cozumle::anlamsal_denetle;
 use nesne::Nesne;
 
 mod ayristirici;
+mod cozumle;
 mod modul;
 mod nesne;
 mod sozcuk;
@@ -77,6 +79,24 @@ pub const DSL_KOMUTLARI: &[&str] = &[
 pub const YERLESIK_ISLEVLER: &[&str] = &[
     "yazdir", "uzunluk", "aralik", "yuvarla", "mutlak", "karekok", "us", "metin", "sayi", "min",
     "maks", "ekle", "toplam", "ortalama",
+];
+
+/// Yerleşik işlevlerin kabul ettiği argüman sayısı: (ad, en az, en çok).
+pub(crate) const YERLESIK_IMZALAR: &[(&str, usize, Option<usize>)] = &[
+    ("yazdir", 0, None),
+    ("uzunluk", 1, Some(1)),
+    ("aralik", 1, Some(3)),
+    ("yuvarla", 1, Some(2)),
+    ("mutlak", 1, Some(1)),
+    ("karekok", 1, Some(1)),
+    ("us", 2, Some(2)),
+    ("metin", 1, Some(1)),
+    ("sayi", 1, Some(1)),
+    ("min", 1, None),
+    ("maks", 1, None),
+    ("ekle", 2, Some(2)),
+    ("toplam", 0, None),
+    ("ortalama", 1, None),
 ];
 
 // ─── Değerler ───────────────────────────────────────────────────────────────
@@ -889,28 +909,9 @@ impl Yorumlayici<'_, '_> {
     /// `kullan "x.turk"`: dosyanın işlevleri ve üst düzey değişkenleri bu
     /// betikte tanımlı olur. Her dosya bir kez yüklenir.
     fn dosya_kullan(&mut self, yol: &str, satir: usize) -> Result<()> {
-        let goreli = Path::new(yol);
-        let aday = match &self.dizin {
-            Some(d) if goreli.is_relative() => d.join(goreli),
-            _ => goreli.to_path_buf(),
-        };
-        // Uzantısız yazıldıysa `.turk` / `.türk` denenir
-        let bulunan = std::iter::once(aday.clone())
-            .chain(
-                aday.extension()
-                    .is_none()
-                    .then(|| ["turk", "türk"].map(|u| aday.with_extension(u)))
-                    .into_iter()
-                    .flatten(),
-            )
-            .find(|y| y.is_file())
-            .ok_or_else(|| {
-                TurkError::IOError(format!(
-                    "Satır {satir}: kullan: '{}' bulunamadı",
-                    aday.display()
-                ))
-            })?;
-        let tam = std::fs::canonicalize(&bulunan).unwrap_or(bulunan);
+        let tam = kullan_yolu(self.dizin.as_deref(), yol).ok_or_else(|| {
+            TurkError::IOError(format!("Satır {satir}: kullan: '{yol}' bulunamadı"))
+        })?;
         if let Some(i) = self.yigin.iter().position(|y| *y == tam) {
             let zincir: Vec<String> = self.yigin[i..]
                 .iter()
@@ -925,13 +926,7 @@ impl Yorumlayici<'_, '_> {
         if self.yuklenenler.contains(&tam) {
             return Ok(());
         }
-        // Mesajlarda mümkünse çalışma dizinine göre yol
-        let goster = std::env::current_dir()
-            .ok()
-            .and_then(|c| tam.strip_prefix(c).ok().map(Path::to_path_buf))
-            .unwrap_or_else(|| tam.clone())
-            .display()
-            .to_string();
+        let goster = yol_gosterimi(&tam);
         let kaynak = std::fs::read_to_string(&tam).map_err(|e| {
             TurkError::IOError(format!("Satır {satir}: kullan: '{goster}' okunamadı: {e}"))
         })?;
@@ -1507,22 +1502,61 @@ impl Yorumlayici<'_, '_> {
     }
 }
 
+/// `kullan "yol"` hangi dosyayı gösteriyor? Göreli yol `dizin`e göredir;
+/// uzantısız yazıldıysa `.turk` / `.türk` denenir. Bulunamazsa `None`.
+fn kullan_yolu(dizin: Option<&Path>, yol: &str) -> Option<PathBuf> {
+    let goreli = Path::new(yol);
+    let aday = match dizin {
+        Some(d) if goreli.is_relative() => d.join(goreli),
+        _ => goreli.to_path_buf(),
+    };
+    let uzantisiz = aday.extension().is_none();
+    let bulunan = std::iter::once(aday.clone())
+        .chain(
+            uzantisiz
+                .then(|| ["turk", "türk"].map(|u| aday.with_extension(u)))
+                .into_iter()
+                .flatten(),
+        )
+        .find(|y| y.is_file())?;
+    Some(std::fs::canonicalize(&bulunan).unwrap_or(bulunan))
+}
+
+/// Mesajlarda gösterilecek yol: mümkünse çalışma dizinine göre.
+fn yol_gosterimi(tam: &Path) -> String {
+    std::env::current_dir()
+        .ok()
+        .and_then(|c| tam.strip_prefix(c).ok().map(Path::to_path_buf))
+        .unwrap_or_else(|| tam.to_path_buf())
+        .display()
+        .to_string()
+}
+
 fn dosya_adi(yol: &Path) -> String {
     yol.file_name()
         .map(|a| a.to_string_lossy().into_owned())
         .unwrap_or_else(|| yol.display().to_string())
 }
 
-/// İçe aktarılan dosyadaki hata: hangi dosyada olduğu mesajın başına yazılır
-/// (`[yol/x.turk] Satır 3: ...`). İç içe içe aktarmada en içteki dosya kalır.
+/// İçe aktarılan dosyadaki hata: hangi dosyada olduğu, konum içeren her satırın
+/// başına yazılır (`[yol/x.turk] Satır 3: ...`). İç içe içe aktarmada en içteki
+/// dosya kalır.
 fn dosya_onekle(e: TurkError, yol: &str) -> TurkError {
-    e.mesaji_degistir(|m| {
-        if m.starts_with('[') {
-            m
-        } else {
-            format!("[{yol}] {m}")
-        }
-    })
+    e.mesaji_degistir(|m| satirlara_onekle(&m, yol))
+}
+
+fn satirlara_onekle(m: &str, yol: &str) -> String {
+    m.lines()
+        .map(|s| {
+            let govde = s.trim_start();
+            if govde.starts_with("Satır ") {
+                format!("{}[{yol}] {govde}", &s[..s.len() - govde.len()])
+            } else {
+                s.to_string()
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 /// Betik değeri → model komutu argümanı.
@@ -2144,6 +2178,9 @@ mod tests {
                 cikti.push(m.to_string());
             }
         })?;
+        // Hatasız çalışan hiçbir betikte anlamsal denetim hata bulmamalı
+        let bulgular = cozumle::bulgular(kaynak, None).unwrap();
+        assert!(bulgular.is_empty(), "yanlış alarm: {bulgular:?}\n{kaynak}");
         Ok(cikti)
     }
 
@@ -3090,8 +3127,12 @@ işlev topla_(l, ek) {
             let sonuc = std::panic::catch_unwind(|| {
                 let _ = sozdizimi_denetle(&kaynak);
                 let _ = blok_acik_mi(&kaynak);
+                let _ = anlamsal_denetle(&kaynak, None);
             });
-            assert!(sonuc.is_ok(), "ayrıştırıcı paniğe girdi:\n{kaynak}");
+            assert!(
+                sonuc.is_ok(),
+                "ayrıştırıcı ya da denetim paniğe girdi:\n{kaynak}"
+            );
         }
     }
 

@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **`turk denetle`: çalıştırmadan anlamsal denetim (0.7.2)** — tanımsız değişken ve bilinmeyen
+  işlev, yanlış argüman sayısı (kendi işlevleriniz, yerleşik işlevler, modül işlevleri, model
+  yöntemleri ve komutları) ve bilinmeyen anahtar argüman (`egit`, `derle`, `veri_yukle`,
+  `metin_veri_yukle`, `model.egit` / `model.derle`, `Katman.*`) betik çalıştırılmadan, hiç
+  çalışmayacak dallarda ve `kullan` ile alınan dosyalarda da bulunur; bütün hatalar satırlarıyla
+  birlikte bildirilir (`src/betik/cozumle.rs`). Komut ve katman anahtar listeleri çalışma
+  zamanıyla ortak; hatasız çalışan her test betiği ve her örnek yanlış alarm vermediği için
+  denetleniyor. Yeni `TurkError::SemanticError`
 - **TÜRK dili: `kullan` ve standart kütüphane (0.7.2)** — `kullan "ayarlar.turk"` başka bir
   dosyanın işlevlerini ve değişkenlerini alır: yol kullanan dosyanın dizinine göredir, her
   dosya bir kez yüklenir, döngüsel içe aktarma hata verir, yüklenen dosyadaki hata dosya adını

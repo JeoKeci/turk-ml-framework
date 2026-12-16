@@ -32,11 +32,17 @@ pub(crate) fn atomik_yaz(yol: &str, bayt: &[u8]) -> std::io::Result<()> {
         .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::InvalidInput, "dosya adı yok"))?;
     let mut gecici_ad = std::ffi::OsString::from(".");
     gecici_ad.push(ad);
-    gecici_ad.push(format!(".{}.gecici", std::process::id()));
+    // Aynı süreçte aynı hedefe eşzamanlı kayıtlar birbirinin geçici dosyasını ezmesin.
+    static SAYAC: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let sira = SAYAC.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    gecici_ad.push(format!(".{}.{}.gecici", std::process::id(), sira));
     let gecici = hedef.with_file_name(gecici_ad);
     let sonuc = (|| {
         use std::io::Write;
-        let mut dosya = fs::File::create(&gecici)?;
+        let mut dosya = fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&gecici)?;
         dosya.write_all(bayt)?;
         dosya.sync_all()?;
         drop(dosya);

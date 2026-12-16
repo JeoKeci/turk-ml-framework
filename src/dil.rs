@@ -1,4 +1,5 @@
 use crate::aktivasyon::Activation;
+use crate::arguman::{Arg, Argumanlar};
 use crate::cihaz::{cihaz_listesi_metin, Cihaz};
 use crate::dtype::{self, Float};
 use crate::error::{Result, TurkError};
@@ -294,8 +295,9 @@ impl TurkDil {
             return Ok(Value::None);
         }
 
-        // Resmi parser — sözdizimi + satır/sütun doğrulama
-        let parsed = crate::dsl_parser::komut_ayristir(komut, satir_no)?;
+        // Eski metin biçimi tek yerde yapılandırılmış argümanlara çevrilir
+        let (ad, argumanlar) =
+            crate::dsl_parser::komut_ayristir(komut, satir_no)?.ad_ve_argumanlar();
         debug!(
             "Komut {}: {}",
             if kontrol_modu {
@@ -305,121 +307,162 @@ impl TurkDil {
             },
             komut
         );
+        self.argumanli_komut(ad, &argumanlar, satir_no, kontrol_modu)
+    }
 
-        if kontrol_modu && self.model.is_none() && self.harici_model_bekleniyor {
-            use crate::dsl_parser::DslKomut as K;
-            if matches!(
-                parsed,
-                K::Tahmin { .. }
-                    | K::TahminMetin { .. }
-                    | K::Degerlendir
-                    | K::Dogruluk
-                    | K::ModelBilgisi
-                    | K::Kaydet { .. }
-                    | K::ModeliIkiliKaydet { .. }
-                    | K::OnnxDisaAktar { .. }
-            ) {
-                warn!("⚠ Satır {satir_no}: yüklenecek model diskte yok — kontrol atlandı");
-                return Ok(Value::None);
-            }
+    /// Model komutunu yapılandırılmış argümanlarla çalıştırır. `.turk` betikleri
+    /// bu yolu kullanır: argümanlar metne çevrilmeden doğrudan iletilir.
+    /// `kontrol` doğruysa eğitim yapılmaz (`turk check`).
+    pub fn argumanli_komut(
+        &mut self,
+        ad: &str,
+        a: &Argumanlar,
+        satir_no: usize,
+        kontrol: bool,
+    ) -> Result<Value> {
+        let _ = satir_no;
+        let kontrol_modu = kontrol;
+        let ad = match ad {
+            "ikili_kaydet" => "modeli_ikili_kaydet",
+            "ikili_yukle" => "modeli_ikili_yukle",
+            "tahmin_et" => "tahmin",
+            "cihazlar" => "cihaz_bilgisi",
+            diger => diger,
+        };
+        let argumansiz = [
+            "model_olustur",
+            "model_bilgisi",
+            "cihaz_bilgisi",
+            "model_zoo",
+            "degerlendir",
+            "dogruluk",
+        ];
+        if argumansiz.contains(&ad) && !a.bos_mu() {
+            return Err(TurkError::SyntaxError(format!(
+                "{ad}() argüman almaz (gelen: {})",
+                a.kaynak()
+            )));
         }
 
-        match parsed {
-            crate::dsl_parser::DslKomut::ModelOlustur => {
+        if kontrol_modu
+            && self.model.is_none()
+            && self.harici_model_bekleniyor
+            && matches!(
+                ad,
+                "tahmin"
+                    | "tahmin_metin"
+                    | "degerlendir"
+                    | "dogruluk"
+                    | "model_bilgisi"
+                    | "kaydet"
+                    | "modeli_ikili_kaydet"
+                    | "onnx_disa_aktar"
+            )
+        {
+            warn!("⚠ Satır {satir_no}: yüklenecek model diskte yok — kontrol atlandı");
+            return Ok(Value::None);
+        }
+
+        match ad {
+            "model_olustur" => {
                 info!("Yeni model oluşturuluyor");
                 self.harici_model_bekleniyor = false;
                 self.model = Some(Sequential::new());
                 Ok(Value::None)
             }
-            crate::dsl_parser::DslKomut::KatmanEkle { icerik } => {
-                self.katman_ekle_icerik(icerik.as_str())
-            }
-            crate::dsl_parser::DslKomut::Derle { icerik } => self.derle_icerik(icerik.as_str()),
-            crate::dsl_parser::DslKomut::ModelBilgisi => self.model_bilgisi_komutu(),
-            crate::dsl_parser::DslKomut::Egit { icerik } => {
+            "katman_ekle" => self.katman_ekle_icerik(a),
+            "derle" => self.derle_icerik(a),
+            "model_bilgisi" => self.model_bilgisi_komutu(),
+            "egit" => {
                 if kontrol_modu {
-                    self.egit_on_kontrol_icerik(icerik.as_str())
+                    self.egit_on_kontrol_icerik(a)
                 } else {
-                    self.egit_icerik(icerik.as_str())
+                    self.egit_icerik(a)
                 }
             }
-            crate::dsl_parser::DslKomut::Degerlendir => self.degerlendir_komutu(kontrol_modu),
-            crate::dsl_parser::DslKomut::Dogruluk => self.dogruluk_komutu(kontrol_modu),
-            crate::dsl_parser::DslKomut::Tahmin { icerik } => {
-                self.tahmin_icerik(icerik.as_str(), kontrol_modu)
-            }
-            crate::dsl_parser::DslKomut::MetinVeriYukle { icerik } => {
-                self.metin_veri_yukle_icerik(icerik.as_str(), kontrol_modu)
-            }
-            crate::dsl_parser::DslKomut::TahminMetin { icerik } => {
-                self.tahmin_metin_icerik(icerik.as_str(), kontrol_modu)
-            }
-            crate::dsl_parser::DslKomut::SozlukKaydet { icerik } => {
-                self.sozluk_kaydet_icerik(icerik.as_str(), kontrol_modu)
-            }
-            crate::dsl_parser::DslKomut::SozlukYukle { icerik } => {
-                self.sozluk_yukle_icerik(icerik.as_str(), kontrol_modu)
-            }
-            crate::dsl_parser::DslKomut::VeriYukle { icerik } => {
+            "degerlendir" => self.degerlendir_komutu(kontrol_modu),
+            "dogruluk" => self.dogruluk_komutu(kontrol_modu),
+            "tahmin" => self.tahmin_icerik(a, kontrol_modu),
+            "metin_veri_yukle" => self.metin_veri_yukle_icerik(a, kontrol_modu),
+            "tahmin_metin" => self.tahmin_metin_icerik(a, kontrol_modu),
+            "sozluk_kaydet" => self.sozluk_kaydet_icerik(a, kontrol_modu),
+            "sozluk_yukle" => self.sozluk_yukle_icerik(a, kontrol_modu),
+            "veri_yukle" => {
                 if kontrol_modu {
-                    self.veri_yukle_on_kontrol_icerik(icerik.as_str())
+                    self.veri_yukle_on_kontrol_icerik(a)
                 } else {
-                    self.veri_yukle_icerik(icerik.as_str())
+                    self.veri_yukle_icerik(a)
                 }
             }
-            crate::dsl_parser::DslKomut::Kaydet { icerik } => {
+            "kaydet" => {
                 if kontrol_modu {
-                    self.kaydet_on_kontrol_icerik(icerik.as_str())
+                    self.kaydet_on_kontrol_icerik(a)
                 } else {
-                    self.kaydet_icerik(icerik.as_str())
+                    self.kaydet_icerik(a)
                 }
             }
-            crate::dsl_parser::DslKomut::Yukle { icerik } => {
+            "yukle" => {
                 if kontrol_modu {
-                    self.yukle_on_kontrol_icerik(icerik.as_str(), false)
+                    self.yukle_on_kontrol_icerik(a, false)
                 } else {
-                    self.yukle_icerik(icerik.as_str())
+                    self.yukle_icerik(a)
                 }
             }
-            crate::dsl_parser::DslKomut::ModeliIkiliKaydet { icerik } => {
+            "modeli_ikili_kaydet" => {
                 if kontrol_modu {
-                    self.kaydet_on_kontrol_icerik(icerik.as_str())
+                    self.kaydet_on_kontrol_icerik(a)
                 } else {
-                    self.ikili_kaydet_icerik(icerik.as_str())
+                    self.ikili_kaydet_icerik(a)
                 }
             }
-            crate::dsl_parser::DslKomut::ModeliIkiliYukle { icerik } => {
+            "modeli_ikili_yukle" => {
                 if kontrol_modu {
-                    self.yukle_on_kontrol_icerik(icerik.as_str(), true)
+                    self.yukle_on_kontrol_icerik(a, true)
                 } else {
-                    self.ikili_yukle_icerik(icerik.as_str())
+                    self.ikili_yukle_icerik(a)
                 }
             }
-            crate::dsl_parser::DslKomut::OnnxDisaAktar { dosya } => {
+            "onnx_disa_aktar" => {
+                let dosya = match a.konum(0) {
+                    Some(Arg::Metin(m)) if a.konumsal.len() == 1 && a.adlandirilmis.is_empty() => {
+                        m.clone()
+                    }
+                    _ => {
+                        return Err(TurkError::SyntaxError(
+                            "onnx_disa_aktar(\"dosya.onnx.json\") bekleniyor".into(),
+                        ))
+                    }
+                };
                 if kontrol_modu {
                     self.onnx_on_kontrol(dosya.as_str())
                 } else {
                     self.onnx_disa_aktar_komutu(dosya.as_str())
                 }
             }
-            crate::dsl_parser::DslKomut::Tohum { icerik } => {
-                let tohum = icerik.trim().parse::<u64>().map_err(|_| {
-                    TurkError::ValueError(format!(
-                        "tohum: negatif olmayan bir tam sayı bekleniyordu, gelen '{}'",
-                        icerik.trim()
-                    ))
-                })?;
+            "tohum" => {
+                let metin = a.konum(0).map(Arg::metin).unwrap_or_default();
+                let tohum = match a.konum(0).and_then(Arg::tamsayi) {
+                    Some(t) if a.konumsal.len() == 1 && a.adlandirilmis.is_empty() => t as u64,
+                    _ => {
+                        return Err(TurkError::ValueError(format!(
+                            "tohum: negatif olmayan bir tam sayı bekleniyordu, gelen '{}'",
+                            if a.konumsal.len() == 1 {
+                                metin
+                            } else {
+                                a.kaynak()
+                            }
+                        )))
+                    }
+                };
                 if !kontrol_modu {
                     crate::rastgele::tohum_ayarla(Some(tohum));
                     info!("Rastgele tohum ayarlandı: {tohum}");
                 }
                 Ok(Value::None)
             }
-            crate::dsl_parser::DslKomut::OnnxIceAktar { icerik } => {
-                self.onnx_ice_aktar_komutu(icerik.as_str(), kontrol_modu)
-            }
-            crate::dsl_parser::DslKomut::CihazBilgisi => Ok(Value::Text(cihaz_listesi_metin())),
-            crate::dsl_parser::DslKomut::ModelZoo => {
+            "onnx_ice_aktar" => self.onnx_ice_aktar_komutu(a, kontrol_modu),
+            "cihaz_bilgisi" => Ok(Value::Text(cihaz_listesi_metin())),
+            "model_zoo" => {
                 #[cfg(not(target_arch = "wasm32"))]
                 {
                     Ok(Value::Text(zoo_listesi_metin()))
@@ -430,56 +473,59 @@ impl TurkDil {
                     Ok(Value::Text(metin))
                 }
             }
-            crate::dsl_parser::DslKomut::ModelIndir { id, hedef } => {
+            "model_indir" | "model_calistir" => {
+                let (id, hedef) = zoo_argumanlari(ad, a)?;
                 #[cfg(not(target_arch = "wasm32"))]
                 {
                     if kontrol_modu {
                         model_bilgi_metin(id.as_str())?;
                         Ok(Value::None)
-                    } else {
+                    } else if ad == "model_indir" {
                         self.model_indir_komutu(id.as_str(), hedef.as_deref())
-                    }
-                }
-                #[cfg(target_arch = "wasm32")]
-                {
-                    let _ = (id, hedef, kontrol_modu);
-                    Err(TurkError::RuntimeError(
-                        "model_indir WASM ortamında desteklenmiyor.".into(),
-                    ))
-                }
-            }
-            crate::dsl_parser::DslKomut::ModelCalistir { id } => {
-                #[cfg(not(target_arch = "wasm32"))]
-                {
-                    if kontrol_modu {
-                        model_bilgi_metin(id.as_str())?;
-                        Ok(Value::None)
                     } else {
                         self.model_calistir_komutu(id.as_str())
                     }
                 }
                 #[cfg(target_arch = "wasm32")]
                 {
-                    let _ = (id, kontrol_modu);
-                    Err(TurkError::RuntimeError(
-                        "model_calistir WASM ortamında desteklenmiyor.".into(),
-                    ))
+                    let _ = (id, hedef, kontrol_modu);
+                    Err(TurkError::RuntimeError(format!(
+                        "{ad} WASM ortamında desteklenmiyor."
+                    )))
                 }
             }
+            diger => Err(TurkError::SyntaxError(format!(
+                "Desteklenmeyen komut: {diger}({})",
+                a.kaynak()
+            ))),
         }
     }
 
     /// Katman türü, `KatmanKayit::varsayilan()` üzerinden çözülür.
-    fn katman_ekle_icerik(&mut self, katman_str: &str) -> Result<Value> {
+    fn katman_ekle_icerik(&mut self, a: &Argumanlar) -> Result<Value> {
+        let (tip, katman_a) = match (a.konumsal.as_slice(), a.adlandirilmis.is_empty()) {
+            ([k @ Arg::Cagri(..)], true) => k.cagri(),
+            ([], true) => {
+                return Err(TurkError::SyntaxError(
+                    "katman_ekle() içi boş olamaz".into(),
+                ))
+            }
+            _ => {
+                return Err(TurkError::SyntaxError(format!(
+                    "Geçersiz katman formatı: '{}'. Beklenen: tip(parametre,...)",
+                    a.kaynak()
+                )))
+            }
+        };
         let model = self
             .model
             .as_mut()
             .ok_or_else(|| TurkError::RuntimeError("Önce model oluşturmalısınız".into()))?;
 
-        info!("Katman ekleniyor: {katman_str}");
+        info!("Katman ekleniyor: {tip}({})", katman_a.kaynak());
 
         // ── KatmanKayit üzerinden üret (artık match/if-else yok) ──────────
-        let katman = KatmanKayit::varsayilan().dsl_olustur_tamam(katman_str)?;
+        let katman = KatmanKayit::varsayilan().olustur(&tip, &katman_a)?;
 
         // ── Önceki katmanla boyut uyum kontrolü ───────────────────────────
         // (sadece boyutu bilinen katmanlar için — 0 dönenler atlanır)
@@ -513,13 +559,13 @@ impl TurkDil {
     /// derle(adam, loss=mse)
     /// derle(optimizer=adam, loss=mse, ogrenme_orani=0.05)
     /// ```
-    fn derle_icerik(&mut self, icerik: &str) -> Result<Value> {
+    fn derle_icerik(&mut self, a: &Argumanlar) -> Result<Value> {
         let model = self
             .model
             .as_mut()
             .ok_or_else(|| TurkError::RuntimeError("Önce model oluşturmalısınız".into()))?;
 
-        let params = derle_parametreleri_parse(icerik)?;
+        let params = derle_parametreleri(a)?;
         let optimizer = optimizer_olustur(&params.optimizer, params.ogrenme_orani)?;
         let loss = create_loss(&params.loss)?;
 
@@ -640,8 +686,28 @@ impl TurkDil {
     /// Metin sütunundan alt-sözcük (BPE) tokenizer eğitir, her metni `uzunluk`
     /// kimliğe kodlar (gömme katmanının girdisi) ve etiketleri sınıf
     /// kimliklerine çevirir: iki sınıf → tek sütun 0/1, daha fazlası → one-hot.
-    fn metin_veri_yukle_icerik(&mut self, icerik: &str, kontrol_modu: bool) -> Result<Value> {
-        let mut dosya = ilk_tirnakli_deger(icerik);
+    fn metin_veri_yukle_icerik(&mut self, a: &Argumanlar, kontrol_modu: bool) -> Result<Value> {
+        a.denetle(
+            "metin_veri_yukle",
+            &[
+                "dosya",
+                "kaynak",
+                "metin",
+                "metin_kolon",
+                "text",
+                "etiket",
+                "hedef",
+                "label",
+                "sozluk",
+                "sozluk_boyutu",
+                "kelime",
+                "uzunluk",
+                "sekans",
+                "bolme",
+            ],
+            1,
+        )?;
+        let mut dosya = a.konum(0).map(Arg::metin);
         let mut metin_sutun = "metin".to_string();
         let mut etiket_sutun = "etiket".to_string();
         let mut sozluk = 300usize;
@@ -654,12 +720,8 @@ impl TurkDil {
                 ))
             })
         };
-        for kisim in ust_duzey_bol(icerik) {
-            let Some(pos) = anahtar_ayirici(kisim) else {
-                continue;
-            };
-            let anahtar = kisim[..pos].trim().to_lowercase();
-            let deger = kisim[pos + 1..].trim().trim_matches('"').trim().to_string();
+        for (anahtar, d) in &a.adlandirilmis {
+            let deger = d.metin();
             match anahtar.as_str() {
                 "dosya" | "kaynak" => dosya = Some(deger),
                 "metin" | "metin_kolon" | "text" => metin_sutun = deger,
@@ -811,16 +873,22 @@ impl TurkDil {
     }
 
     /// `tahmin_metin("çok güzel bir film")` — metni kodlayıp modelle sınıflandırır.
-    fn tahmin_metin_icerik(&mut self, icerik: &str, kontrol_modu: bool) -> Result<Value> {
-        let metinler: Vec<String> = ust_duzey_bol(icerik)
-            .into_iter()
-            .map(|p| {
-                tirnak_ici(p).map(str::to_string).ok_or_else(|| {
-                    TurkError::SyntaxError(format!(
-                        "tahmin_metin: tırnaklı metin bekleniyordu, gelen: '{}'",
-                        p.trim()
-                    ))
-                })
+    fn tahmin_metin_icerik(&mut self, a: &Argumanlar, kontrol_modu: bool) -> Result<Value> {
+        if let Some((k, d)) = a.adlandirilmis.first() {
+            return Err(TurkError::SyntaxError(format!(
+                "tahmin_metin: tırnaklı metin bekleniyordu, gelen: '{k}={}'",
+                d.kaynak()
+            )));
+        }
+        let metinler: Vec<String> = a
+            .konumsal
+            .iter()
+            .map(|d| match d {
+                Arg::Metin(m) => Ok(m.clone()),
+                diger => Err(TurkError::SyntaxError(format!(
+                    "tahmin_metin: tırnaklı metin bekleniyordu, gelen: '{}'",
+                    diger.kaynak()
+                ))),
             })
             .collect::<Result<_>>()?;
         if metinler.is_empty() || metinler.iter().all(|m| m.trim().is_empty()) {
@@ -893,8 +961,8 @@ impl TurkDil {
     }
 
     /// `sozluk_kaydet("sozluk.json")` — tokenizer, uzunluk ve sınıf adlarını yazar.
-    fn sozluk_kaydet_icerik(&mut self, icerik: &str, kontrol_modu: bool) -> Result<Value> {
-        let yol = dosya_yolu_icerikten(icerik)?;
+    fn sozluk_kaydet_icerik(&mut self, a: &Argumanlar, kontrol_modu: bool) -> Result<Value> {
+        let yol = dosya_yolu_argumandan(a)?;
         if kontrol_modu {
             return Ok(Value::None);
         }
@@ -917,8 +985,8 @@ impl TurkDil {
     }
 
     /// `sozluk_yukle("sozluk.json")`
-    fn sozluk_yukle_icerik(&mut self, icerik: &str, kontrol_modu: bool) -> Result<Value> {
-        let yol = dosya_yolu_icerikten(icerik)?;
+    fn sozluk_yukle_icerik(&mut self, a: &Argumanlar, kontrol_modu: bool) -> Result<Value> {
+        let yol = dosya_yolu_argumandan(a)?;
         #[cfg(target_arch = "wasm32")]
         {
             let _ = (yol, kontrol_modu);
@@ -944,15 +1012,13 @@ impl TurkDil {
         }
     }
 
-    fn tahmin_icerik(&mut self, icerik: &str, kontrol_modu: bool) -> Result<Value> {
-        let ham = icerik.trim();
-        let satirlar: Vec<Vec<f64>> = serde_json::from_str::<Vec<Vec<f64>>>(ham)
-            .or_else(|_| serde_json::from_str::<Vec<f64>>(ham).map(|v| vec![v]))
-            .map_err(|_| {
-                TurkError::SyntaxError(format!(
-                    "tahmin: girdi sayı listesi olmalı, örnek: tahmin([[0.0, 1.0]]) (gelen: '{ham}')"
-                ))
-            })?;
+    fn tahmin_icerik(&mut self, a: &Argumanlar, kontrol_modu: bool) -> Result<Value> {
+        let satirlar: Vec<Vec<f64>> = tahmin_girdisi(a).ok_or_else(|| {
+            TurkError::SyntaxError(format!(
+                "tahmin: girdi sayı listesi olmalı, örnek: tahmin([[0.0, 1.0]]) (gelen: '{}')",
+                a.kaynak()
+            ))
+        })?;
         if satirlar.is_empty() {
             return Err(TurkError::ValueError(
                 "tahmin: en az bir örnek gerekli".into(),
@@ -1026,8 +1092,8 @@ impl TurkDil {
     /// egit(200, 4, sabir=10, min_delta=0.0001)
     /// egit(epoch=200, batch_boyutu=4, sabir=10)
     /// ```
-    fn egit_icerik(&mut self, icerik: &str) -> Result<Value> {
-        let p = egit_parametreleri_parse(icerik)?;
+    fn egit_icerik(&mut self, a: &Argumanlar) -> Result<Value> {
+        let p = egit_parametreleri(a)?;
 
         let veri_ismi = self.aktif_veri.clone().ok_or_else(|| {
             TurkError::DataError(
@@ -1295,8 +1361,8 @@ impl TurkDil {
     /// henüz indirilmemişse) uyarı verilir ve boyut kontrolü atlanır; sözdizimi
     /// yine doğrulanır.
     #[cfg(not(target_arch = "wasm32"))]
-    fn veri_yukle_on_kontrol_icerik(&mut self, icerik: &str) -> Result<Value> {
-        if let Some(yol) = ilk_tirnakli_deger(icerik) {
+    fn veri_yukle_on_kontrol_icerik(&mut self, a: &Argumanlar) -> Result<Value> {
+        if let Ok(yol) = veri_yolu(a) {
             let yerlesik = matches!(yol.to_lowercase().as_str(), "xor" | "kume");
             if !yerlesik && !std::path::Path::new(&yol).exists() {
                 let ipucu = if yol.to_lowercase().contains("mnist") {
@@ -1314,16 +1380,16 @@ impl TurkDil {
                 return Ok(Value::None);
             }
         }
-        self.veri_yukle_icerik(icerik)
+        self.veri_yukle_icerik(a)
     }
 
     #[cfg(target_arch = "wasm32")]
-    fn veri_yukle_on_kontrol_icerik(&mut self, icerik: &str) -> Result<Value> {
-        self.veri_yukle_icerik(icerik)
+    fn veri_yukle_on_kontrol_icerik(&mut self, a: &Argumanlar) -> Result<Value> {
+        self.veri_yukle_icerik(a)
     }
 
-    fn egit_on_kontrol_icerik(&mut self, icerik: &str) -> Result<Value> {
-        let p = egit_parametreleri_parse(icerik)?;
+    fn egit_on_kontrol_icerik(&mut self, a: &Argumanlar) -> Result<Value> {
+        let p = egit_parametreleri(a)?;
 
         let model = self.model.as_ref().ok_or_else(|| {
             TurkError::RuntimeError("Önce model oluşturmalı ve derlemelisiniz".into())
@@ -1401,19 +1467,19 @@ impl TurkDil {
         Ok(Value::Number(0.0))
     }
 
-    fn kaydet_on_kontrol_icerik(&self, icerik: &str) -> Result<Value> {
+    fn kaydet_on_kontrol_icerik(&self, a: &Argumanlar) -> Result<Value> {
         self.model
             .as_ref()
             .ok_or_else(|| TurkError::RuntimeError("Kaydedilecek model bulunmuyor".into()))?;
-        dosya_yolu_icerikten(icerik)?;
+        dosya_yolu_argumandan(a)?;
         Ok(Value::None)
     }
 
     /// Statik analizde `yukle` / `modeli_ikili_yukle`: dosya varsa model gerçekten
     /// yüklenir (sonraki `tahmin` gibi komutlar boyut denetimi yapabilsin);
     /// yoksa uyarı verilir ve modele bağlı komutlar atlanır.
-    fn yukle_on_kontrol_icerik(&mut self, icerik: &str, ikili: bool) -> Result<Value> {
-        let dosya_yolu = dosya_yolu_icerikten(icerik)?;
+    fn yukle_on_kontrol_icerik(&mut self, a: &Argumanlar, ikili: bool) -> Result<Value> {
+        let dosya_yolu = dosya_yolu_argumandan(a)?;
         #[cfg(not(target_arch = "wasm32"))]
         if std::path::Path::new(&dosya_yolu).exists() {
             let mut model = Sequential::new();
@@ -1466,8 +1532,8 @@ impl TurkDil {
     }
 
     /// `onnx_ice_aktar("model.onnx.json")`: ONNX JSON dosyasından model yükler.
-    fn onnx_ice_aktar_komutu(&mut self, icerik: &str, kontrol_modu: bool) -> Result<Value> {
-        let dosya = dosya_yolu_icerikten(icerik)?;
+    fn onnx_ice_aktar_komutu(&mut self, a: &Argumanlar, kontrol_modu: bool) -> Result<Value> {
+        let dosya = dosya_yolu_argumandan(a)?;
         #[cfg(target_arch = "wasm32")]
         {
             let _ = (dosya, kontrol_modu);
@@ -1546,14 +1612,9 @@ impl TurkDil {
     }
 
     /// Veri yükleme — parser tarafından ayrıştırılmış içerik.
-    fn veri_yukle_icerik(&mut self, icerik: &str) -> Result<Value> {
-        let mut dosya_yolu: Option<String> = None;
-        let mut hedef_kolon: Option<String> = None;
-        let mut bolme: Option<f64> = None;
-
-        komut_parametre_kontrol(
+    fn veri_yukle_icerik(&mut self, a: &Argumanlar) -> Result<Value> {
+        a.denetle(
             "veri_yukle",
-            icerik,
             &[
                 "kaynak",
                 "dosya",
@@ -1566,41 +1627,23 @@ impl TurkDil {
                 "val_oran",
                 "validation",
             ],
-            0,
+            1,
         )?;
-
-        // İlk tırnaklı string CSV yolu olarak kullanılır
-        if let Some(yol) = ilk_tirnakli_deger(icerik) {
-            dosya_yolu = Some(yol);
-        }
-
-        // key: "value" ya da key=value çiftleri
-        for kisim in ust_duzey_bol(icerik) {
-            let kisim = kisim.trim();
-            for ayirici in [':', '='] {
-                if let Some(pos) = kisim.find(ayirici) {
-                    let anahtar = kisim[..pos].trim().to_lowercase();
-                    let deger = kisim[pos + 1..].trim().trim_matches('"').trim().to_string();
-                    match anahtar.as_str() {
-                        "kaynak" | "dosya" | "source" => {
-                            dosya_yolu = Some(deger);
-                        }
-                        "hedef_kolon" | "hedef" | "label" | "etiket" => {
-                            hedef_kolon = Some(deger);
-                        }
-                        "bolme" | "val_oran" | "validation" => {
-                            bolme = Some(deger.parse::<f64>().map_err(|_| {
-                                TurkError::SyntaxError(format!(
-                                    "bolme sayısal olmalı (örn. 0.2), gelen: '{deger}'"
-                                ))
-                            })?);
-                        }
-                        _ => {}
-                    }
-                    break;
-                }
-            }
-        }
+        let dosya_yolu = veri_yolu(a).ok();
+        let hedef_kolon = a
+            .ad(&["hedef_kolon", "hedef", "label", "etiket"])
+            .map(Arg::metin);
+        let bolme = a
+            .ad(&["bolme", "val_oran", "validation"])
+            .map(|d| {
+                d.sayi().ok_or_else(|| {
+                    TurkError::SyntaxError(format!(
+                        "bolme sayısal olmalı (örn. 0.2), gelen: '{}'",
+                        d.metin()
+                    ))
+                })
+            })
+            .transpose()?;
 
         let dosya_yolu = dosya_yolu.ok_or_else(|| {
             TurkError::SyntaxError(
@@ -1696,10 +1739,10 @@ impl TurkDil {
         Ok(Value::None)
     }
 
-    fn kaydet_icerik(&mut self, icerik: &str) -> Result<Value> {
+    fn kaydet_icerik(&mut self, a: &Argumanlar) -> Result<Value> {
         #[cfg(target_arch = "wasm32")]
         {
-            let _ = icerik;
+            let _ = a;
             return Err(TurkError::RuntimeError(
                 "kaydet() WASM ortamında desteklenmiyor (disk yok).".into(),
             ));
@@ -1710,7 +1753,7 @@ impl TurkDil {
                 .model
                 .as_ref()
                 .ok_or_else(|| TurkError::RuntimeError("Kaydedilecek model bulunmuyor".into()))?;
-            let dosya_yolu = dosya_yolu_icerikten(icerik)?;
+            let dosya_yolu = dosya_yolu_argumandan(a)?;
             info!("Model kaydediliyor: {dosya_yolu}");
             model.save(&dosya_yolu)?;
             self.kaydet_yolu = Some(dosya_yolu);
@@ -1718,17 +1761,17 @@ impl TurkDil {
         }
     }
 
-    fn yukle_icerik(&mut self, icerik: &str) -> Result<Value> {
+    fn yukle_icerik(&mut self, a: &Argumanlar) -> Result<Value> {
         #[cfg(target_arch = "wasm32")]
         {
-            let _ = icerik;
+            let _ = a;
             return Err(TurkError::RuntimeError(
                 "yukle() WASM ortamında desteklenmiyor (disk yok).".into(),
             ));
         }
         #[cfg(not(target_arch = "wasm32"))]
         {
-            let dosya_yolu = dosya_yolu_icerikten(icerik)?;
+            let dosya_yolu = dosya_yolu_argumandan(a)?;
             info!("Model yükleniyor: {dosya_yolu}");
             let mut model = Sequential::new();
             model.load(&dosya_yolu)?;
@@ -1738,10 +1781,10 @@ impl TurkDil {
         }
     }
 
-    fn ikili_kaydet_icerik(&mut self, icerik: &str) -> Result<Value> {
+    fn ikili_kaydet_icerik(&mut self, a: &Argumanlar) -> Result<Value> {
         #[cfg(target_arch = "wasm32")]
         {
-            let _ = icerik;
+            let _ = a;
             return Err(TurkError::RuntimeError(
                 "modeli_ikili_kaydet() WASM ortamında desteklenmiyor (disk yok).".into(),
             ));
@@ -1752,7 +1795,7 @@ impl TurkDil {
                 .model
                 .as_ref()
                 .ok_or_else(|| TurkError::RuntimeError("Kaydedilecek model bulunmuyor".into()))?;
-            let dosya_yolu = dosya_yolu_icerikten(icerik)?;
+            let dosya_yolu = dosya_yolu_argumandan(a)?;
             info!("Model ikili kaydediliyor: {dosya_yolu}");
             model.modeli_ikili_kaydet(&dosya_yolu)?;
             self.kaydet_yolu = Some(dosya_yolu);
@@ -1760,17 +1803,17 @@ impl TurkDil {
         }
     }
 
-    fn ikili_yukle_icerik(&mut self, icerik: &str) -> Result<Value> {
+    fn ikili_yukle_icerik(&mut self, a: &Argumanlar) -> Result<Value> {
         #[cfg(target_arch = "wasm32")]
         {
-            let _ = icerik;
+            let _ = a;
             return Err(TurkError::RuntimeError(
                 "modeli_ikili_yukle() WASM ortamında desteklenmiyor (disk yok).".into(),
             ));
         }
         #[cfg(not(target_arch = "wasm32"))]
         {
-            let dosya_yolu = dosya_yolu_icerikten(icerik)?;
+            let dosya_yolu = dosya_yolu_argumandan(a)?;
             info!("Model ikili yükleniyor: {dosya_yolu}");
             let mut model = Sequential::new();
             model.modeli_ikili_yukle(&dosya_yolu)?;
@@ -1812,38 +1855,80 @@ impl TurkDil {
 // ─── Yardımcı Fonksiyonlar ─────────────────────────────────────────────────
 
 /// İçerikteki ilk `"..."` değerini döndürür.
-fn ilk_tirnakli_deger(s: &str) -> Option<String> {
-    let start = s.find('"')?;
-    let rest = &s[start + 1..];
-    let end = rest.find('"')?;
-    Some(rest[..end].to_string())
-}
-
-/// `"metin"` veya `'metin'` içindeki değeri döndürür (tüm string tırnaklı olmalı).
-fn tirnak_ici(s: &str) -> Option<&str> {
-    let s = s.trim();
-    if (s.starts_with('"') && s.ends_with('"')) || (s.starts_with('\'') && s.ends_with('\'')) {
-        Some(&s[1..s.len() - 1])
-    } else {
-        None
-    }
-}
-
-/// `kaydet("...")` / `yukle("...")` içindeki dosya yolunu çıkarır.
 /// `egit(..., sabir=n)` için varsayılan en küçük iyileşme.
 const VARSAYILAN_MIN_DELTA: f64 = 1e-4;
 
-fn dosya_yolu_icerikten(icerik: &str) -> Result<String> {
-    let dosya_yolu = icerik.trim();
-    let dosya_yolu = if dosya_yolu.starts_with('"') && dosya_yolu.ends_with('"') {
-        &dosya_yolu[1..dosya_yolu.len() - 1]
-    } else {
-        dosya_yolu
+/// `kaydet("...")` / `yukle("...")`: tek konumsal argüman dosya yoludur.
+fn dosya_yolu_argumandan(a: &Argumanlar) -> Result<String> {
+    let yol = match (a.konumsal.as_slice(), a.adlandirilmis.is_empty()) {
+        ([d], true) => d.metin(),
+        ([], true) => String::new(),
+        _ => a.kaynak(),
     };
-    if dosya_yolu.is_empty() {
+    let yol = yol.trim();
+    if yol.is_empty() {
         return Err(TurkError::SyntaxError("Dosya yolu boş olamaz".into()));
     }
-    Ok(dosya_yolu.to_string())
+    Ok(yol.to_string())
+}
+
+/// `veri_yukle` / `metin_veri_yukle` kaynağı: `kaynak=` / `dosya=` ya da ilk konumsal argüman.
+fn veri_yolu(a: &Argumanlar) -> Result<String> {
+    a.al(&["kaynak", "dosya", "source"], 0)
+        .map(Arg::metin)
+        .ok_or_else(|| {
+            TurkError::SyntaxError(
+                "veri_yukle: kaynak dosya belirtilmedi. Örnek: veri_yukle(\"dosya.csv\")".into(),
+            )
+        })
+}
+
+/// `tahmin([[0, 1], [1, 0]])` ya da tek örnek `tahmin([0, 1])`.
+fn tahmin_girdisi(a: &Argumanlar) -> Option<Vec<Vec<f64>>> {
+    if !a.adlandirilmis.is_empty() || a.konumsal.len() != 1 {
+        return None;
+    }
+    let sayilar = |l: &[Arg]| -> Option<Vec<f64>> {
+        l.iter()
+            .map(|d| match d {
+                Arg::Sayi(n) => Some(*n),
+                _ => None,
+            })
+            .collect()
+    };
+    match &a.konumsal[0] {
+        Arg::Liste(l) if l.iter().all(|d| matches!(d, Arg::Liste(_))) => l
+            .iter()
+            .map(|d| match d {
+                Arg::Liste(ic) => sayilar(ic),
+                _ => None,
+            })
+            .collect(),
+        Arg::Liste(l) => sayilar(l).map(|v| vec![v]),
+        _ => None,
+    }
+}
+
+/// `model_indir("id" [, "hedef"])`, `model_calistir("id")`.
+fn zoo_argumanlari(ad: &str, a: &Argumanlar) -> Result<(String, Option<String>)> {
+    a.denetle(ad, &[], if ad == "model_indir" { 2 } else { 1 })?;
+    let id = a
+        .konum(0)
+        .map(Arg::metin)
+        .filter(|m| !m.trim().is_empty())
+        .ok_or_else(|| TurkError::SyntaxError(format!("{ad}: model id belirtilmedi")))?;
+    Ok((id, a.konum(1).map(Arg::metin)))
+}
+
+/// Sayı argümanı; değilse `{ad} sayısal olmalı` hatası.
+fn sayi_arg(d: &Arg, ad: &str) -> Result<f64> {
+    d.sayi()
+        .ok_or_else(|| TurkError::SyntaxError(format!("{ad} sayısal olmalı: '{}'", d.metin())))
+}
+
+fn tamsayi_arg(d: &Arg, ad: &str) -> Result<usize> {
+    d.tamsayi()
+        .ok_or_else(|| TurkError::SyntaxError(format!("{ad} tamsayı olmalı: '{}'", d.metin())))
 }
 
 // ─── DSL Parametre Yardımcıları ─────────────────────────────────────────────
@@ -1870,122 +1955,9 @@ struct EgitParametreleri {
     plan: Option<crate::zamanlayici::OgrenmePlani>,
 }
 
-/// Virgülleri yalnızca en üst düzeyde böler: parantez ve tırnak içindeki
-/// virgüller korunur (`adam(0.01, 0.9), mse` → `["adam(0.01, 0.9)", "mse"]`).
-fn ust_duzey_bol(icerik: &str) -> Vec<&str> {
-    let mut parcalar = Vec::new();
-    let mut derinlik = 0i32;
-    let mut tirnak: Option<char> = None;
-    let mut bas = 0;
-    for (i, c) in icerik.char_indices() {
-        match (tirnak, c) {
-            (Some(t), _) if c == t => tirnak = None,
-            (Some(_), _) => {}
-            (None, '"') | (None, '\'') => tirnak = Some(c),
-            (None, '(') | (None, '[') => derinlik += 1,
-            (None, ')') | (None, ']') => derinlik -= 1,
-            (None, ',') if derinlik == 0 => {
-                parcalar.push(&icerik[bas..i]);
-                bas = i + 1;
-            }
-            _ => {}
-        }
-    }
-    parcalar.push(&icerik[bas..]);
-    parcalar
-}
-
-/// `anahtar=deger` / `anahtar: deger` biçimindeki üst düzey parçanın ayırıcı
-/// konumu. Ayırıcı bir parantezden sonra geliyorsa (ör. `adam(lr=0.01)`) parça
-/// anahtar-değer sayılmaz.
-fn anahtar_ayirici(kisim: &str) -> Option<usize> {
-    if tirnak_ici(kisim).is_some() {
-        return None;
-    }
-    let parantez = kisim.find('(').unwrap_or(usize::MAX);
-    kisim
-        .char_indices()
-        .find(|&(_, c)| c == ':' || c == '=')
-        .map(|(i, _)| i)
-        .filter(|&i| i < parantez)
-}
-
-/// Komut parametrelerini doğrular: yalnızca `izinli` adlara ve en fazla
-/// `azami_konumsal` konumsal değere izin verir. Yazım hatalı parametreler
-/// (ör. `egit(10, 4, sabirr=3)`) sessizce yok sayılmak yerine hata verir.
-fn komut_parametre_kontrol(
-    komut: &str,
-    icerik: &str,
-    izinli: &[&str],
-    azami_konumsal: usize,
-) -> Result<()> {
-    for anahtar in dsl_anahtar_degerler(icerik).keys() {
-        if !izinli.contains(&anahtar.as_str()) {
-            return Err(TurkError::SyntaxError(format!(
-                "{komut}: bilinmeyen parametre '{anahtar}' (geçerli adlar: {})",
-                izinli.join(", ")
-            )));
-        }
-    }
-    let konumsal = dsl_pozisyonel_tokenler(icerik).len();
-    if konumsal > azami_konumsal {
-        return Err(TurkError::SyntaxError(format!(
-            "{komut}: en fazla {azami_konumsal} konumsal parametre alır, {konumsal} verildi"
-        )));
-    }
-    Ok(())
-}
-
-fn dsl_anahtar_degerler(icerik: &str) -> HashMap<String, String> {
-    let mut map = HashMap::new();
-    for kisim in ust_duzey_bol(icerik) {
-        let kisim = kisim.trim();
-        if let Some(pos) = anahtar_ayirici(kisim) {
-            let anahtar = kisim[..pos].trim().to_lowercase();
-            let deger = kisim[pos + 1..].trim().trim_matches('"').trim().to_string();
-            map.insert(anahtar, deger);
-        }
-    }
-    map
-}
-
-fn dsl_pozisyonel_tokenler(icerik: &str) -> Vec<String> {
-    ust_duzey_bol(icerik)
-        .into_iter()
-        .map(str::trim)
-        .filter(|t| !t.is_empty() && anahtar_ayirici(t).is_none() && tirnak_ici(t).is_none())
-        .map(|t| t.to_lowercase())
-        .collect()
-}
-
-/// `adam(0.01)` → (`adam`, [`0.01`]); `adam` → (`adam`, []).
-fn cagri_ayir(token: &str) -> (String, Vec<String>) {
-    let token = token.trim();
-    match (token.find('('), token.ends_with(')')) {
-        (Some(ac), true) => {
-            let ad = token[..ac].trim().to_lowercase();
-            let ic = &token[ac + 1..token.len() - 1];
-            let argumanlar = ust_duzey_bol(ic)
-                .into_iter()
-                .map(|a| a.trim().to_string())
-                .filter(|a| !a.is_empty())
-                .collect();
-            (ad, argumanlar)
-        }
-        _ => (token.trim_matches('"').to_lowercase(), Vec::new()),
-    }
-}
-
-fn sayi_parse(s: &str, ad: &str) -> Result<f64> {
-    s.trim()
-        .parse::<f64>()
-        .map_err(|_| TurkError::SyntaxError(format!("{ad} sayısal olmalı: '{s}'")))
-}
-
-fn derle_parametreleri_parse(icerik: &str) -> Result<DerleParametreleri> {
-    komut_parametre_kontrol(
+fn derle_parametreleri(a: &Argumanlar) -> Result<DerleParametreleri> {
+    a.denetle(
         "derle",
-        icerik,
         &[
             "optimizer",
             "eniyileyici",
@@ -1998,60 +1970,48 @@ fn derle_parametreleri_parse(icerik: &str) -> Result<DerleParametreleri> {
         ],
         2,
     )?;
-    let map = dsl_anahtar_degerler(icerik);
-    let poz = dsl_pozisyonel_tokenler(icerik);
 
-    let optimizer_token = map
-        .get("optimizer")
-        .or_else(|| map.get("eniyileyici"))
-        .cloned()
-        .or_else(|| poz.first().cloned())
+    let (optimizer, opt_argumanlar) = a
+        .al(&["optimizer", "eniyileyici"], 0)
         .ok_or_else(|| {
             TurkError::SyntaxError("derle: optimizer belirtilmedi. Örnek: derle(adam)".into())
-        })?;
+        })?
+        .cagri();
 
     // `adam(0.01)` veya `adam(ogrenme_orani=0.01)` — satır içi öğrenme oranı
-    let (optimizer, opt_argumanlar) = cagri_ayir(&optimizer_token);
-    if opt_argumanlar.len() > 1 {
+    if opt_argumanlar.konumsal.len() + opt_argumanlar.adlandirilmis.len() > 1 {
         return Err(TurkError::SyntaxError(format!(
             "{optimizer}(...): yalnızca öğrenme oranı verilebilir, ör. {optimizer}(0.01)"
         )));
     }
     let mut satir_ici_lr = None;
-    for arg in &opt_argumanlar {
-        match anahtar_ayirici(arg) {
-            Some(pos) => {
-                let anahtar = arg[..pos].trim().to_lowercase();
-                if !matches!(anahtar.as_str(), "ogrenme_orani" | "lr" | "learning_rate") {
-                    return Err(TurkError::SyntaxError(format!(
-                        "{optimizer}(...): bilinmeyen parametre '{anahtar}' \
-                         (geçerli adlar: ogrenme_orani, lr, learning_rate)"
-                    )));
-                }
-                satir_ici_lr = Some(sayi_parse(&arg[pos + 1..], "ogrenme_orani")?);
-            }
-            None => satir_ici_lr = Some(sayi_parse(arg, "ogrenme_orani")?),
+    for (anahtar, d) in &opt_argumanlar.adlandirilmis {
+        if !matches!(anahtar.as_str(), "ogrenme_orani" | "lr" | "learning_rate") {
+            return Err(TurkError::SyntaxError(format!(
+                "{optimizer}(...): bilinmeyen parametre '{anahtar}' \
+                 (geçerli adlar: ogrenme_orani, lr, learning_rate)"
+            )));
         }
+        satir_ici_lr = Some(sayi_arg(d, "ogrenme_orani")?);
+    }
+    if let Some(d) = opt_argumanlar.konumsal.first() {
+        satir_ici_lr = Some(sayi_arg(d, "ogrenme_orani")?);
     }
 
     // Kayıp: `loss=` / `kayip=` anahtarı ya da ikinci konumsal argüman
     // (`derle(adam(0.01), ikili_capraz_entropi())`).
-    let loss = map
-        .get("loss")
-        .or_else(|| map.get("kayip"))
-        .cloned()
-        .or_else(|| poz.get(1).map(|t| cagri_ayir(t).0))
+    let loss = a
+        .al(&["loss", "kayip"], 1)
+        .map(|d| d.cagri().0)
         .unwrap_or_else(|| "mse".to_string());
 
-    let ogrenme_orani = map
-        .get("ogrenme_orani")
-        .or_else(|| map.get("lr"))
-        .or_else(|| map.get("learning_rate"))
-        .map(|s| sayi_parse(s, "ogrenme_orani"))
+    let ogrenme_orani = a
+        .ad(&["ogrenme_orani", "lr", "learning_rate"])
+        .map(|d| sayi_arg(d, "ogrenme_orani"))
         .transpose()?
         .or(satir_ici_lr);
 
-    let cihaz = map.get("cihaz").cloned();
+    let cihaz = a.ad(&["cihaz"]).map(Arg::metin);
 
     Ok(DerleParametreleri {
         optimizer,
@@ -2215,10 +2175,9 @@ fn sinif_kimliklerini_dogrula(y: &ndarray::Array2<Float>, k: usize) -> Result<()
     Ok(())
 }
 
-fn egit_parametreleri_parse(icerik: &str) -> Result<EgitParametreleri> {
-    komut_parametre_kontrol(
+fn egit_parametreleri(a: &Argumanlar) -> Result<EgitParametreleri> {
+    a.denetle(
         "egit",
-        icerik,
         &[
             "epoch",
             "epochs",
@@ -2241,26 +2200,18 @@ fn egit_parametreleri_parse(icerik: &str) -> Result<EgitParametreleri> {
         ],
         3,
     )?;
-    let map = dsl_anahtar_degerler(icerik);
-    let poz = dsl_pozisyonel_tokenler(icerik);
 
-    let epochs = map
-        .get("epoch")
-        .or_else(|| map.get("epochs"))
-        .cloned()
-        .or_else(|| poz.first().cloned())
+    let epochs = a
+        .al(&["epoch", "epochs"], 0)
         .ok_or_else(|| TurkError::SyntaxError("egit: epoch belirtilmedi.".into()))?
-        .parse::<usize>()
-        .map_err(|_| TurkError::SyntaxError("Epoch sayısı tamsayı olmalıdır.".into()))?;
+        .tamsayi()
+        .ok_or_else(|| TurkError::SyntaxError("Epoch sayısı tamsayı olmalıdır.".into()))?;
 
-    let batch_size = map
-        .get("batch_boyutu")
-        .or_else(|| map.get("batch"))
-        .cloned()
-        .or_else(|| poz.get(1).cloned())
+    let batch_size = a
+        .al(&["batch_boyutu", "batch"], 1)
         .ok_or_else(|| TurkError::SyntaxError("egit: batch_boyutu belirtilmedi.".into()))?
-        .parse::<usize>()
-        .map_err(|_| TurkError::SyntaxError("Batch boyutu tamsayı olmalıdır.".into()))?;
+        .tamsayi()
+        .ok_or_else(|| TurkError::SyntaxError("Batch boyutu tamsayı olmalıdır.".into()))?;
 
     if epochs == 0 {
         return Err(TurkError::ValueError(
@@ -2273,53 +2224,22 @@ fn egit_parametreleri_parse(icerik: &str) -> Result<EgitParametreleri> {
         ));
     }
 
-    let devam_et = map
-        .get("devam_et")
-        .or_else(|| map.get("devam"))
-        .map(|v| v.eq_ignore_ascii_case("true") || v == "1" || v.eq_ignore_ascii_case("evet"))
-        .unwrap_or_else(|| {
-            poz.get(2)
-                .map(|v| {
-                    v.eq_ignore_ascii_case("true") || v == "1" || v.eq_ignore_ascii_case("devam")
-                })
-                .unwrap_or(false)
-        });
-
-    let sabir = map
-        .get("sabir")
-        .or_else(|| map.get("patience"))
-        .map(|s| {
-            s.parse::<usize>()
-                .map_err(|_| TurkError::SyntaxError(format!("sabir tamsayı olmalı: '{s}'")))
-        })
-        .transpose()?;
-
-    let min_delta = map
-        .get("min_delta")
-        .or_else(|| map.get("esik"))
-        .map(|s| {
-            s.parse::<f64>()
-                .map_err(|_| TurkError::SyntaxError(format!("min_delta sayısal olmalı: '{s}'")))
-        })
-        .transpose()?;
-
-    let sayi = |ad: &str| -> Result<Option<f64>> {
-        map.get(ad)
-            .map(|s| {
-                s.parse::<f64>()
-                    .map_err(|_| TurkError::SyntaxError(format!("{ad} sayısal olmalı: '{s}'")))
-            })
-            .transpose()
+    let devam_et = match a.ad(&["devam_et", "devam"]) {
+        Some(d) => d.mantiksal(),
+        None => a
+            .konum(2)
+            .is_some_and(|d| d.mantiksal() || d.metin().eq_ignore_ascii_case("devam")),
     };
-    let tamsayi = |ad: &str| -> Result<Option<usize>> {
-        map.get(ad)
-            .map(|s| {
-                s.parse::<usize>()
-                    .map_err(|_| TurkError::SyntaxError(format!("{ad} tamsayı olmalı: '{s}'")))
-            })
-            .transpose()
+
+    let tamsayi = |adlar: &[&str]| -> Result<Option<usize>> {
+        a.ad(adlar).map(|d| tamsayi_arg(d, adlar[0])).transpose()
     };
-    let kirp = sayi("kirp")?;
+    let sayi = |adlar: &[&str]| -> Result<Option<f64>> {
+        a.ad(adlar).map(|d| sayi_arg(d, adlar[0])).transpose()
+    };
+    let sabir = tamsayi(&["sabir", "patience"])?;
+    let min_delta = sayi(&["min_delta", "esik"])?;
+    let kirp = sayi(&["kirp"])?;
     if let Some(k) = kirp {
         if !(k.is_finite() && k > 0.0) {
             return Err(TurkError::ValueError(format!(
@@ -2327,23 +2247,22 @@ fn egit_parametreleri_parse(icerik: &str) -> Result<EgitParametreleri> {
             )));
         }
     }
-    let isinma = tamsayi("isinma")?;
-    let plan_adi = map.get("plan").map(|p| p.trim_matches('"').to_lowercase());
+    let isinma = tamsayi(&["isinma"])?;
+    let plan_adi = a.ad(&["plan"]).map(|p| p.metin().to_lowercase());
     let plan_ayari_var = isinma.is_some()
-        || ["adim_her", "adim_carpan", "min_oran"]
+        || ["adim_her", "adim_carpan", "min_oran", "plan_suresi"]
             .iter()
-            .chain(std::iter::once(&"plan_suresi"))
-            .any(|k| map.contains_key(*k));
+            .any(|k| a.ad(&[k]).is_some());
     let plan = if plan_adi.is_some() || plan_ayari_var {
         use crate::zamanlayici::{Azalma, OgrenmePlani};
         let azalma = match plan_adi.as_deref().unwrap_or("sabit") {
             "sabit" => Azalma::Sabit,
             "adim" | "adım" | "step" => Azalma::Adim {
-                her: tamsayi("adim_her")?.unwrap_or(10),
-                carpan: dtype::from_f64(sayi("adim_carpan")?.unwrap_or(0.5)),
+                her: tamsayi(&["adim_her"])?.unwrap_or(10),
+                carpan: dtype::from_f64(sayi(&["adim_carpan"])?.unwrap_or(0.5)),
             },
             "kosinus" | "kosinüs" | "cosine" => Azalma::Kosinus {
-                min_carpan: dtype::from_f64(sayi("min_oran")?.unwrap_or(0.0)),
+                min_carpan: dtype::from_f64(sayi(&["min_oran"])?.unwrap_or(0.0)),
             },
             diger => {
                 return Err(TurkError::SyntaxError(format!(
@@ -2352,7 +2271,7 @@ fn egit_parametreleri_parse(icerik: &str) -> Result<EgitParametreleri> {
             }
         };
         let mut plan = OgrenmePlani::yeni(isinma.unwrap_or(0), azalma)?;
-        plan.toplam = tamsayi("plan_suresi")?;
+        plan.toplam = tamsayi(&["plan_suresi"])?;
         Some(plan)
     } else {
         None
@@ -2366,10 +2285,7 @@ fn egit_parametreleri_parse(icerik: &str) -> Result<EgitParametreleri> {
         devam_et,
         sabir,
         min_delta,
-        gecmis: map
-            .get("gecmis")
-            .map(|g| g.trim_matches('"').to_string())
-            .filter(|g| !g.is_empty()),
+        gecmis: a.ad(&["gecmis"]).map(Arg::metin).filter(|g| !g.is_empty()),
     })
 }
 
@@ -2553,29 +2469,33 @@ mod tests {
     #[test]
     fn test_ust_duzey_bol_parantez_ve_tirnak() {
         assert_eq!(
-            ust_duzey_bol("adam(0.01, 0.9), mse, \"a,b\""),
+            crate::arguman::ust_duzey_bol("adam(0.01, 0.9), mse, \"a,b\""),
             vec!["adam(0.01, 0.9)", " mse", " \"a,b\""]
         );
     }
 
     #[test]
     fn test_derle_satir_ici_ogrenme_orani() {
-        let p = derle_parametreleri_parse("adam(0.01), ikili_capraz_entropi()").unwrap();
+        let p = derle_parametreleri(&Argumanlar::metinden("adam(0.01), ikili_capraz_entropi()"))
+            .unwrap();
         assert_eq!(p.optimizer, "adam");
         assert_eq!(p.loss, "ikili_capraz_entropi");
         assert_eq!(p.ogrenme_orani, Some(0.01));
 
-        let p = derle_parametreleri_parse("sgd(ogrenme_orani=0.1), loss=mae").unwrap();
+        let p =
+            derle_parametreleri(&Argumanlar::metinden("sgd(ogrenme_orani=0.1), loss=mae")).unwrap();
         assert_eq!(p.optimizer, "sgd");
         assert_eq!(p.loss, "mae");
         assert_eq!(p.ogrenme_orani, Some(0.1));
 
         // Açık anahtar satır içi değerden önceliklidir
-        let p = derle_parametreleri_parse("adam(0.5), ogrenme_orani=0.002").unwrap();
+        let p =
+            derle_parametreleri(&Argumanlar::metinden("adam(0.5), ogrenme_orani=0.002")).unwrap();
         assert_eq!(p.ogrenme_orani, Some(0.002));
 
         // Eski biçim aynen çalışır
-        let p = derle_parametreleri_parse("adam, loss=mse, ogrenme_orani=0.05").unwrap();
+        let p = derle_parametreleri(&Argumanlar::metinden("adam, loss=mse, ogrenme_orani=0.05"))
+            .unwrap();
         assert_eq!(p.optimizer, "adam");
         assert_eq!(p.loss, "mse");
         assert_eq!(p.ogrenme_orani, Some(0.05));
@@ -2583,7 +2503,7 @@ mod tests {
 
     #[test]
     fn test_derle_gecersiz_ogrenme_orani() {
-        assert!(derle_parametreleri_parse("adam(hizli)").is_err());
+        assert!(derle_parametreleri(&Argumanlar::metinden("adam(hizli)")).is_err());
     }
 
     #[test]
@@ -2809,14 +2729,14 @@ mod tests {
     #[test]
     fn egit_sifir_epoch_ve_batch_reddedilir() {
         assert!(matches!(
-            egit_parametreleri_parse("0, 4"),
+            egit_parametreleri(&Argumanlar::metinden("0, 4")),
             Err(TurkError::ValueError(_))
         ));
         assert!(matches!(
-            egit_parametreleri_parse("5, 0"),
+            egit_parametreleri(&Argumanlar::metinden("5, 0")),
             Err(TurkError::ValueError(_))
         ));
-        let p = egit_parametreleri_parse("5, 4, gecmis=\"g.json\"").unwrap();
+        let p = egit_parametreleri(&Argumanlar::metinden("5, 4, gecmis=\"g.json\"")).unwrap();
         assert_eq!(p.gecmis.as_deref(), Some("g.json"));
     }
 
@@ -2902,8 +2822,13 @@ mod tests {
             let hata = dil.calistir(komut).unwrap_err().to_string();
             assert!(hata.contains(beklenen), "{komut}: {hata}");
         }
-        assert!(egit_parametreleri_parse("10, 4, sabir=3, min_delta=0.001").is_ok());
-        assert!(derle_parametreleri_parse("adam(lr=0.01), kayip=mse, cihaz=cpu").is_ok());
+        assert!(
+            egit_parametreleri(&Argumanlar::metinden("10, 4, sabir=3, min_delta=0.001")).is_ok()
+        );
+        assert!(
+            derle_parametreleri(&Argumanlar::metinden("adam(lr=0.01), kayip=mse, cihaz=cpu"))
+                .is_ok()
+        );
     }
 
     #[test]

@@ -18,6 +18,7 @@ use std::path::Path;
 
 // Standart modüller
 pub mod aktivasyon;
+pub mod arguman;
 pub mod dtype;
 pub mod error;
 pub mod initializers;

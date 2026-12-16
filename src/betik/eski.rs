@@ -229,7 +229,12 @@ impl<'a> IfadeAyristirici<'a> {
                 let katli = katla(ad);
                 if DSL_KOMUTLARI.contains(&katli.as_str()) {
                     let ham = self.ham_argumanlar()?;
-                    return Ok(Ifade::Dsl { ad: katli, ham });
+                    let argumanlar = super::ayristirici::dsl_argumanlari(&ham).map(Box::new);
+                    return Ok(Ifade::Dsl {
+                        ad: katli,
+                        ham,
+                        argumanlar,
+                    });
                 }
                 self.konum += 1;
                 let mut argumanlar = Vec::new();

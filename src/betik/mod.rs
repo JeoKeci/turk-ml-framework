@@ -23,6 +23,7 @@
 //! Anahtar kelimeler Türkçe karakterli ya da karaktersiz yazılabilir
 //! (`eğer` / `eger`, `için` / `icin`, `işlev` / `islev`, …).
 
+use crate::arguman::{Arg, Argumanlar};
 use crate::dil::{TurkDil, Value};
 use crate::error::{Result, TurkError};
 use std::collections::HashMap;
@@ -265,14 +266,19 @@ enum Ifade {
         argumanlar: Vec<Ifade>,
         adlandirilmis: Vec<(String, Ifade)>,
     },
-    /// Model komutu: argümanlar ham metin olarak tutulur, çalışırken
-    /// değişkenler yerine konur.
+    /// Model komutu. `argumanlar`: ifade olarak ayrıştırılmış argümanlar;
+    /// ifadeye uymayan eski biçimlerde (`veri_yukle(veri/x.csv)`) `None`
+    /// olur ve `ham` metin kullanılır.
     Dsl {
         ad: String,
         ham: String,
+        argumanlar: Option<Box<DslArgumanlari>>,
     },
     Indeks(Box<Ifade>, Box<Ifade>),
 }
+
+/// Konumsal ve `ad=değer` argümanları.
+type DslArgumanlari = (Vec<Ifade>, Vec<(String, Ifade)>);
 
 #[derive(Debug, Clone)]
 enum Deyim {
@@ -592,8 +598,14 @@ impl Yorumlayici<'_, '_> {
                 satir,
                 kaynak,
             } => {
-                if let Ifade::Dsl { ad, ham } = ifade {
-                    let deger = self.dsl_calistir(ad, ham, *satir, Some(kaynak))?;
+                if let Ifade::Dsl {
+                    ad,
+                    ham,
+                    argumanlar,
+                } = ifade
+                {
+                    let deger =
+                        self.dsl_calistir(ad, ham, argumanlar.as_deref(), *satir, Some(kaynak))?;
                     (self.gozlemci)(BetikOlay::KomutSonucu {
                         satir: *satir,
                         deger: &deger,
@@ -901,8 +913,12 @@ impl Yorumlayici<'_, '_> {
                 }
                 ogeler[gercek as usize].clone()
             }
-            Ifade::Dsl { ad, ham } => {
-                let deger = self.dsl_calistir(ad, ham, satir, None)?;
+            Ifade::Dsl {
+                ad,
+                ham,
+                argumanlar,
+            } => {
+                let deger = self.dsl_calistir(ad, ham, argumanlar.as_deref(), satir, None)?;
                 Deger::from(&deger)
             }
             Ifade::Cagri {
@@ -969,22 +985,78 @@ impl Yorumlayici<'_, '_> {
         })
     }
 
-    /// Model komutunu, argümanlarındaki betik değişkenlerini yerine koyarak çalıştırır.
+    /// Model komutunu çalıştırır: argümanlar betik değerleri olarak hesaplanır
+    /// ve metne çevrilmeden [`TurkDil::argumanli_komut`]'a iletilir.
     fn dsl_calistir(
         &mut self,
         ad: &str,
         ham: &str,
+        ayrik: Option<&DslArgumanlari>,
         satir: usize,
         kaynak: Option<&str>,
     ) -> Result<Value> {
-        let argumanlar = self.argumanlari_yerlestir(ham, satir)?;
-        let komut = format!("{ad}({argumanlar})");
-        (self.gozlemci)(BetikOlay::KomutBasliyor {
-            satir,
-            kaynak: kaynak.unwrap_or(&komut),
-        });
+        let argumanlar = match ayrik {
+            Some((konumsal, adlandirilmis)) => {
+                let mut a = Argumanlar::default();
+                for i in konumsal {
+                    a.konumsal.push(self.arg_degerlendir(i, satir)?);
+                }
+                for (k, i) in adlandirilmis {
+                    a.adlandirilmis
+                        .push((k.to_lowercase(), self.arg_degerlendir(i, satir)?));
+                }
+                a
+            }
+            // İfadeye uymayan eski biçim: değişkenler metnin içine yerleştirilir
+            None => Argumanlar::metinden(&self.argumanlari_yerlestir(ham, satir)?),
+        };
+        let komut;
+        let kaynak = match kaynak {
+            Some(k) => k,
+            None => {
+                komut = format!("{ad}({})", argumanlar.kaynak());
+                &komut
+            }
+        };
+        (self.gozlemci)(BetikOlay::KomutBasliyor { satir, kaynak });
         self.ozet.komut_sayisi += 1;
-        self.dil.komut_calistir(&komut, satir, self.kontrol)
+        self.dil
+            .argumanli_komut(ad, &argumanlar, satir, self.kontrol)
+    }
+
+    /// Model komutu argümanı: tanımsız adlar (`relu`, `mse`) ve tanınmayan
+    /// çağrılar (`yogun(2, n, "relu")`, `adam(oran)`) olduğu gibi kalır;
+    /// geri kalanı betik değeri olarak hesaplanır.
+    fn arg_degerlendir(&mut self, ifade: &Ifade, satir: usize) -> Result<Arg> {
+        match ifade {
+            Ifade::Degisken(ad) if self.oku(ad).is_none() => Ok(Arg::Ad(ad.clone())),
+            Ifade::Cagri {
+                ad,
+                argumanlar,
+                adlandirilmis,
+            } if !self.islevler.contains_key(&katla(ad))
+                && !YERLESIK_ISLEVLER.contains(&katla(ad).as_str()) =>
+            {
+                let mut a = Argumanlar::default();
+                for i in argumanlar {
+                    a.konumsal.push(self.arg_degerlendir(i, satir)?);
+                }
+                for (k, i) in adlandirilmis {
+                    a.adlandirilmis
+                        .push((k.to_lowercase(), self.arg_degerlendir(i, satir)?));
+                }
+                Ok(Arg::Cagri(ad.to_lowercase(), a))
+            }
+            Ifade::Liste(l) => Ok(Arg::Liste(
+                l.iter()
+                    .map(|o| self.arg_degerlendir(o, satir))
+                    .collect::<Result<_>>()?,
+            )),
+            diger => {
+                let d = self.degerlendir(diger, satir)?;
+                deger_arg(&d).map_err(|m| tip_hatasi(satir, m))
+            }
+        }
     }
 
     /// Her üst düzey argüman için: bir betik ifadesi olarak hesaplanabiliyorsa
@@ -1086,6 +1158,22 @@ impl Yorumlayici<'_, '_> {
         }
         sonuc
     }
+}
+
+/// Betik değeri → model komutu argümanı.
+fn deger_arg(d: &Deger) -> std::result::Result<Arg, String> {
+    Ok(match d {
+        Deger::Sayi(n) => Arg::Sayi(*n),
+        Deger::Metin(m) => Arg::Metin(m.clone()),
+        Deger::Mantiksal(b) => Arg::Mantiksal(*b),
+        Deger::Liste(l) | Deger::Demet(l) => Arg::Liste(
+            l.iter()
+                .map(deger_arg)
+                .collect::<std::result::Result<_, _>>()?,
+        ),
+        Deger::Yok => Arg::Yok,
+        Deger::Sozluk(_) => return Err("Model komutuna sözlük verilemez".into()),
+    })
 }
 
 fn ifade_satiri(govde: &[Deyim]) -> Option<usize> {
@@ -2061,6 +2149,80 @@ yazdir(d > 0.9, k < 0.1)
             calistir_yakala("dene = 3\nyazdir(dene)").unwrap(),
             vec!["3"]
         );
+    }
+
+    #[test]
+    fn model_komutlari_yapilandirilmis_arguman_alir() {
+        // Değerler metne çevrilmeden iletilir: liste değişkeni, adlandırılmış
+        // argümanda değişken, `:` ile anahtar, iç çağrıda değişken aktivasyon.
+        let kaynak = r#"
+tohum(3)
+akt = "tanh"
+model_olustur()
+katman_ekle(yogun(2, 4, akt))
+katman_ekle(yogun(4, 1, aktivasyon_yok))
+"#;
+        let e = calistir_yakala(kaynak).unwrap_err().to_string();
+        assert!(e.contains("aktivasyon_yok"), "{e}");
+
+        let kaynak = r#"
+tohum(3)
+akt = "tanh"
+oran = 0.1
+model_olustur()
+katman_ekle(yogun(2, 4, akt))
+katman_ekle(yogun(4, 1, "sigmoid"))
+derle(optimizer: adam(oran), kayip=ikili_capraz_entropi())
+veri_yukle("xor")
+egit(epoch: 2, batch_boyutu=4)
+girdiler = [[0, 1], [1, 1]]
+yazdir(uzunluk(tahmin(girdiler)) > 0)
+"#;
+        assert_eq!(calistir_yakala(kaynak).unwrap(), vec!["doğru"]);
+
+        let e = calistir_yakala("model_olustur()\nayar = {\"a\": 1}\negit(ayar, 4)")
+            .unwrap_err()
+            .to_string();
+        assert!(e.contains("sözlük verilemez"), "{e}");
+        let e = calistir_yakala("model_bilgisi(1)").unwrap_err().to_string();
+        assert!(e.contains("argüman almaz"), "{e}");
+    }
+
+    #[test]
+    fn eski_metin_bicimi_ayni_argumanlari_uretir() {
+        // Metin yolu (`TurkDil::calistir`) ile betik yolu aynı argümanları kurar
+        let (ad, metinden) =
+            crate::dsl_parser::komut_ayristir("derle(adam(lr=0.01), kayip=mse, cihaz=\"cpu\")", 1)
+                .unwrap()
+                .ad_ve_argumanlar();
+        assert_eq!(ad, "derle");
+        let ifadeler =
+            ayristirici::dsl_argumanlari("adam(lr=0.01), kayip=mse, cihaz=\"cpu\"").unwrap();
+        let mut dil = TurkDil::new();
+        let mut gozlemci = |_: BetikOlay| {};
+        let mut y = Yorumlayici {
+            dil: &mut dil,
+            kontrol: true,
+            kapsamlar: vec![HashMap::new()],
+            islevler: HashMap::new(),
+            gozlemci: &mut gozlemci,
+            ozet: BetikOzeti::default(),
+            derinlik: 0,
+            dongu_derinligi: 0,
+        };
+        let betikten = Argumanlar {
+            konumsal: ifadeler
+                .0
+                .iter()
+                .map(|i| y.arg_degerlendir(i, 1).unwrap())
+                .collect(),
+            adlandirilmis: ifadeler
+                .1
+                .iter()
+                .map(|(k, i)| (k.clone(), y.arg_degerlendir(i, 1).unwrap()))
+                .collect(),
+        };
+        assert_eq!(metinden, betikten);
     }
 
     #[test]

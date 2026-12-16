@@ -29,7 +29,7 @@ Başlamadan önce issue'ya "üstleniyorum" yazın; takıldığınızda sorun.
 ## Kolay — biraz Rust
 
 ### 5. Betik diline metin işlevleri
-- **Dosyalar:** `src/betik.rs` (`YERLESIK_ISLEVLER`), `src/metin.rs`, `docs/dil_referansi.md`
+- **Dosyalar:** `src/betik/mod.rs` (`YERLESIK_ISLEVLER`), `src/metin.rs`, `docs/dil_referansi.md`
 - **Yapılacak:** `kucuk_harf(metin)` (Türkçe kurallı, `metin::turkce_kucuk_harf`) ve
   `sozcukler(metin)` (`metin::sozcuklere_ayir`, liste döndürür) yerleşik işlevleri.
 - **Kabul:** `kucuk_harf("IŞIK")` → `"ışık"`; testler ve referans tablosu güncel.
@@ -58,6 +58,6 @@ Başlamadan önce issue'ya "üstleniyorum" yazın; takıldığınızda sorun.
 
 ## Zor
 
-- **`kullan "katmanlar.turk"`** ile dosya içe aktarma (`src/betik.rs`, döngüsel içe aktarma koruması).
+- **`kullan "katmanlar.turk"`** ile dosya içe aktarma (`src/betik/mod.rs`, döngüsel içe aktarma koruması).
 - **Gerçek `.onnx` (protobuf) dışa aktarma** — şu an ONNX uyumlu JSON yazılıyor (`src/onnx.rs`).
 - **Çok başlıklı dikkat** (`dikkat(..., baslik=4)`) ve öğrenilen konum gömmeleri.

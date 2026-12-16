@@ -1,0 +1,614 @@
+//! TÜRK betik dilinin ayrıştırıcısı (parser).
+//!
+//! Sözcüklerden ([`super::sozcuk`]) sözdizimi ağacı kurar. Deyimler için
+//! özyinelemeli iniş, ifadeler için öncelik sırasıyla iniş kullanılır.
+//! İlk hatada durmaz: hatalı deyimi satır sonuna kadar atlar ve sonraki
+//! hataları da toplar (en çok [`AZAMI_HATA`]).
+
+use std::rc::Rc;
+
+use super::sozcuk::{konumlu_hata, sozcuklere_bol, tek_satir, Sozcuk, Tur};
+use super::{katla, oneri, Deger, Deyim, Ifade, Islec, Islev, DSL_KOMUTLARI, YERLESIK_ISLEVLER};
+use crate::error::{Result, TurkError};
+
+/// Bir ayrıştırmada bildirilen en çok hata.
+const AZAMI_HATA: usize = 10;
+
+struct Ayristirici<'a> {
+    kaynak: &'a str,
+    s: Vec<Sozcuk>,
+    i: usize,
+}
+
+/// Hata ile birlikte hatalı deyimin başlangıcı (kurtarma için).
+type Sonuc<T> = std::result::Result<T, TurkError>;
+
+impl<'a> Ayristirici<'a> {
+    fn yeni(kaynak: &'a str) -> Result<Self> {
+        Ok(Self {
+            kaynak,
+            s: sozcuklere_bol(kaynak)?,
+            i: 0,
+        })
+    }
+
+    fn bak(&self) -> &Tur {
+        &self.s[self.i].tur
+    }
+
+    fn bak_n(&self, n: usize) -> &Tur {
+        &self.s[(self.i + n).min(self.s.len() - 1)].tur
+    }
+
+    fn su_an(&self) -> &Sozcuk {
+        &self.s[self.i]
+    }
+
+    fn ilerle(&mut self) -> &Sozcuk {
+        let s = &self.s[self.i];
+        if self.i + 1 < self.s.len() {
+            self.i += 1;
+        }
+        s
+    }
+
+    fn hata_burada(&self, mesaj: impl std::fmt::Display) -> TurkError {
+        let s = self.su_an();
+        let yakin = match &s.tur {
+            Tur::YeniSatir | Tur::Son => " (satır sonunda)".to_string(),
+            _ => {
+                let parca: String = self.kaynak[s.bas..]
+                    .lines()
+                    .next()
+                    .unwrap_or("")
+                    .chars()
+                    .take(20)
+                    .collect();
+                format!(" — '{parca}' yakınında")
+            }
+        };
+        konumlu_hata(s.satir, s.sutun, format!("{mesaj}{yakin}"))
+    }
+
+    fn hata_at(&self, s: &Sozcuk, mesaj: impl std::fmt::Display) -> TurkError {
+        konumlu_hata(s.satir, s.sutun, mesaj)
+    }
+
+    fn sembol_mu(&mut self, sembol: &str) -> bool {
+        if matches!(self.bak(), Tur::Sembol(s) if *s == sembol) {
+            self.ilerle();
+            true
+        } else {
+            false
+        }
+    }
+
+    fn bekle(&mut self, sembol: &str) -> Sonuc<()> {
+        if self.sembol_mu(sembol) {
+            Ok(())
+        } else {
+            Err(self.hata_burada(format!("'{sembol}' bekleniyordu")))
+        }
+    }
+
+    /// Önündeki ad, katlanmış hâliyle `kelime` mi?
+    fn kelime(&self, kelime: &str) -> bool {
+        matches!(self.bak(), Tur::Ad(a) if katla(a) == kelime)
+    }
+
+    fn kelime_mi(&mut self, kelime: &str) -> bool {
+        if self.kelime(kelime) {
+            self.ilerle();
+            true
+        } else {
+            false
+        }
+    }
+
+    fn deyim_sonu_mu(&self) -> bool {
+        matches!(self.bak(), Tur::YeniSatir | Tur::Son | Tur::Sembol("}"))
+    }
+
+    fn satir_sonlarini_atla(&mut self) {
+        while matches!(self.bak(), Tur::YeniSatir) {
+            self.ilerle();
+        }
+    }
+
+    /// Bir deyimden sonra satır sonu, `}` ya da dosya sonu gelmeli.
+    fn deyim_bitir(&mut self) -> Sonuc<()> {
+        if self.deyim_sonu_mu() {
+            Ok(())
+        } else {
+            Err(self.hata_burada("Beklenmeyen ifade devamı"))
+        }
+    }
+
+    /// Hatadan sonra: satır sonuna kadar atla (`}` ve `{` dengesini koruyarak).
+    fn kurtar(&mut self) {
+        let mut derinlik = 0usize;
+        loop {
+            match self.bak() {
+                Tur::Son => return,
+                Tur::YeniSatir if derinlik == 0 => return,
+                Tur::Sembol("}") if derinlik == 0 => return,
+                Tur::Sembol("{") => derinlik += 1,
+                Tur::Sembol("}") => derinlik -= 1,
+                _ => {}
+            }
+            self.ilerle();
+        }
+    }
+
+    /// Kaynak parçası, sözcük `a`nın başından `b`nin sonuna.
+    fn parca(&self, a: usize, b: usize) -> String {
+        tek_satir(&self.kaynak[self.s[a].bas..self.s[b].son])
+    }
+
+    // ── Deyimler ──────────────────────────────────────────────────────────
+
+    /// Program ya da `{ … }` gövdesi. `ust`: dosyanın en üst düzeyi.
+    fn blok(&mut self, ust: bool, hatalar: &mut Vec<TurkError>) -> Vec<Deyim> {
+        let mut deyimler = Vec::new();
+        loop {
+            self.satir_sonlarini_atla();
+            match self.bak() {
+                Tur::Son => return deyimler,
+                Tur::Sembol("}") if !ust => return deyimler,
+                Tur::Sembol("}") => {
+                    hatalar.push(self.hata_at(self.su_an(), "Eşleşmeyen '}'"));
+                    self.ilerle();
+                    continue;
+                }
+                _ => {}
+            }
+            match self.deyim(hatalar).and_then(|d| {
+                self.deyim_bitir()?;
+                Ok(d)
+            }) {
+                Ok(d) => deyimler.push(d),
+                Err(e) => {
+                    hatalar.push(e);
+                    if hatalar.len() >= AZAMI_HATA {
+                        // Kalanı atla
+                        while !matches!(self.bak(), Tur::Son) {
+                            self.ilerle();
+                        }
+                        return deyimler;
+                    }
+                    self.kurtar();
+                }
+            }
+        }
+    }
+
+    /// `{` gövde `}`. Başlık sözcüğü `bas`: blok kapanmazsa hata oraya.
+    fn govde(
+        &mut self,
+        bas: &Sozcuk,
+        anahtar: &str,
+        hatalar: &mut Vec<TurkError>,
+    ) -> Sonuc<Vec<Deyim>> {
+        if !self.sembol_mu("{") {
+            return Err(self.hata_burada(format!("'{anahtar}' başlığı '{{' ile bitmeli")));
+        }
+        let govde = self.blok(false, hatalar);
+        if !self.sembol_mu("}") {
+            return Err(self.hata_at(bas, "Blok kapanmadı: '}' eksik"));
+        }
+        Ok(govde)
+    }
+
+    fn deyim(&mut self, hatalar: &mut Vec<TurkError>) -> Sonuc<Deyim> {
+        let bas_i = self.i;
+        let bas = self.su_an().clone();
+        let satir = bas.satir;
+        let anahtar = match &bas.tur {
+            Tur::Ad(a) => katla(a),
+            _ => String::new(),
+        };
+        match anahtar.as_str() {
+            "eger" => {
+                self.ilerle();
+                let mut dallar = Vec::new();
+                let mut degilse = None;
+                let mut baslik = bas.clone();
+                loop {
+                    let kosul = self.ifade()?;
+                    let govde = self.govde(&baslik, "eğer", hatalar)?;
+                    dallar.push((kosul, govde));
+                    // `}` ile aynı satırda ya da sonraki satırda `değilse`
+                    let mut j = self.i;
+                    while matches!(self.s[j].tur, Tur::YeniSatir) {
+                        j += 1;
+                    }
+                    if !matches!(&self.s[j].tur, Tur::Ad(a) if katla(a) == "degilse") {
+                        if !self.deyim_sonu_mu() {
+                            return Err(
+                                self.hata_burada("'}' sonrasında yalnızca 'değilse' gelebilir")
+                            );
+                        }
+                        break;
+                    }
+                    self.i = j;
+                    baslik = self.ilerle().clone();
+                    if self.kelime_mi("eger") {
+                        continue;
+                    }
+                    degilse = Some(self.govde(&baslik, "değilse", hatalar)?);
+                    break;
+                }
+                Ok(Deyim::Eger { dallar, degilse })
+            }
+            "her" => {
+                self.ilerle();
+                let kullanim = "Kullanım: her <değişken> için <liste> {";
+                let degisken = match self.bak() {
+                    Tur::Ad(a) => a.clone(),
+                    _ => return Err(self.hata_burada(kullanim)),
+                };
+                self.ilerle();
+                if !self.kelime_mi("icin") {
+                    return Err(self.hata_burada(kullanim));
+                }
+                let kaynak = self.ifade()?;
+                let govde = self.govde(&bas, "her", hatalar)?;
+                Ok(Deyim::Her {
+                    degisken,
+                    kaynak,
+                    govde,
+                    satir,
+                })
+            }
+            "tekrarla" => {
+                self.ilerle();
+                let sayi = self.ifade()?;
+                let govde = self.govde(&bas, "tekrarla", hatalar)?;
+                Ok(Deyim::Tekrarla { sayi, govde, satir })
+            }
+            "islev" => {
+                self.ilerle();
+                let kullanim = "Kullanım: işlev ad(a, b) {";
+                let (ad, ad_s) = match self.bak() {
+                    Tur::Ad(a) => (a.clone(), self.su_an().clone()),
+                    _ => return Err(self.hata_burada(kullanim)),
+                };
+                self.ilerle();
+                if !self.sembol_mu("(") {
+                    return Err(self.hata_burada(kullanim));
+                }
+                let mut parametreler = Vec::new();
+                if !self.sembol_mu(")") {
+                    loop {
+                        match self.bak() {
+                            Tur::Ad(p) => {
+                                parametreler.push(p.clone());
+                                self.ilerle();
+                            }
+                            _ => return Err(self.hata_burada("Geçersiz parametre adı")),
+                        }
+                        if self.sembol_mu(",") {
+                            continue;
+                        }
+                        self.bekle(")")?;
+                        break;
+                    }
+                }
+                let katli = katla(&ad);
+                if DSL_KOMUTLARI.contains(&katli.as_str())
+                    || YERLESIK_ISLEVLER.contains(&katli.as_str())
+                {
+                    return Err(
+                        self.hata_at(&ad_s, format!("'{ad}' yerleşik bir ad; başka bir ad seçin"))
+                    );
+                }
+                let govde = self.govde(&bas, "işlev", hatalar)?;
+                Ok(Deyim::Islev(Rc::new(Islev {
+                    ad,
+                    parametreler,
+                    govde,
+                })))
+            }
+            "dondur" => {
+                self.ilerle();
+                let ifade = if self.deyim_sonu_mu() {
+                    None
+                } else {
+                    Some(self.ifade()?)
+                };
+                Ok(Deyim::Dondur { ifade, satir })
+            }
+            "kir" if matches!(self.bak_n(1), Tur::YeniSatir | Tur::Son | Tur::Sembol("}")) => {
+                self.ilerle();
+                Ok(Deyim::Kir { satir })
+            }
+            "devam" if matches!(self.bak_n(1), Tur::YeniSatir | Tur::Son | Tur::Sembol("}")) => {
+                self.ilerle();
+                Ok(Deyim::Devam { satir })
+            }
+            "degilse" => Err(self.hata_at(&bas, "'değilse' öncesinde bir 'eğer' bloğu olmalı")),
+            _ => {
+                // Atama: `ad = ifade`
+                if let (Tur::Ad(ad), Tur::Sembol("=")) = (&bas.tur, self.bak_n(1)) {
+                    let ad = ad.clone();
+                    if DSL_KOMUTLARI.contains(&anahtar.as_str()) {
+                        return Err(
+                            self.hata_at(&bas, format!("'{ad}' bir komut adı; değişken olamaz"))
+                        );
+                    }
+                    self.ilerle();
+                    self.ilerle();
+                    let ifade = self.ifade()?;
+                    return Ok(Deyim::Atama { ad, ifade, satir });
+                }
+                // Eski biçim: `VERI_YUKLE: (...)` — satır olduğu gibi iletilir
+                if DSL_KOMUTLARI.contains(&anahtar.as_str())
+                    && matches!(self.bak_n(1), Tur::Sembol(":"))
+                {
+                    while !matches!(self.bak(), Tur::YeniSatir | Tur::Son) {
+                        self.ilerle();
+                    }
+                    return Ok(Deyim::HamDsl {
+                        satir,
+                        kaynak: self.parca(bas_i, self.i - 1),
+                    });
+                }
+                let ifade = match self.ifade() {
+                    Ok(i) => i,
+                    Err(e) => return Err(self.bilinmeyen_komut(bas_i, e)),
+                };
+                if !self.deyim_sonu_mu() {
+                    let e = self.hata_burada("Beklenmeyen ifade devamı");
+                    return Err(self.bilinmeyen_komut(bas_i, e));
+                }
+                Ok(Deyim::Ifade {
+                    ifade,
+                    satir,
+                    kaynak: self.parca(bas_i, self.i - 1),
+                })
+            }
+        }
+    }
+
+    /// `egitt 10` gibi tanınmayan bir satır için anlaşılır mesaj.
+    fn bilinmeyen_komut(&self, bas_i: usize, ozgun: TurkError) -> TurkError {
+        if let Tur::Ad(ad) = &self.s[bas_i].tur {
+            if !matches!(
+                self.s[bas_i + 1].tur,
+                Tur::Sembol("(") | Tur::YeniSatir | Tur::Son
+            ) {
+                let mut son = bas_i;
+                while !matches!(self.s[son + 1].tur, Tur::YeniSatir | Tur::Son) {
+                    son += 1;
+                }
+                let mut mesaj = format!("Desteklenmeyen komut: {}", self.parca(bas_i, son));
+                if let Some(o) = oneri(ad, DSL_KOMUTLARI.iter().copied()) {
+                    mesaj.push_str(&format!(" — '{o}' mi demek istediniz?"));
+                }
+                return self.hata_at(&self.s[bas_i], mesaj);
+            }
+        }
+        ozgun
+    }
+
+    // ── İfadeler ──────────────────────────────────────────────────────────
+
+    fn ifade(&mut self) -> Sonuc<Ifade> {
+        self.veya()
+    }
+
+    fn veya(&mut self) -> Sonuc<Ifade> {
+        let mut sol = self.ve()?;
+        while self.kelime_mi("veya") || self.sembol_mu("||") {
+            let sag = self.ve()?;
+            sol = Ifade::Ikili(Islec::Veya, Box::new(sol), Box::new(sag));
+        }
+        Ok(sol)
+    }
+
+    fn ve(&mut self) -> Sonuc<Ifade> {
+        let mut sol = self.degil()?;
+        while self.kelime_mi("ve") || self.sembol_mu("&&") {
+            let sag = self.degil()?;
+            sol = Ifade::Ikili(Islec::Ve, Box::new(sol), Box::new(sag));
+        }
+        Ok(sol)
+    }
+
+    fn degil(&mut self) -> Sonuc<Ifade> {
+        if self.kelime_mi("degil") || self.sembol_mu("!") {
+            return Ok(Ifade::Degil(Box::new(self.degil()?)));
+        }
+        self.karsilastirma()
+    }
+
+    fn karsilastirma(&mut self) -> Sonuc<Ifade> {
+        let sol = self.toplama()?;
+        let islec = match self.bak() {
+            Tur::Sembol("==") => Islec::Esit,
+            Tur::Sembol("!=") => Islec::EsitDegil,
+            Tur::Sembol("<=") => Islec::KucukEsit,
+            Tur::Sembol(">=") => Islec::BuyukEsit,
+            Tur::Sembol("<") => Islec::Kucuk,
+            Tur::Sembol(">") => Islec::Buyuk,
+            _ => return Ok(sol),
+        };
+        self.ilerle();
+        let sag = self.toplama()?;
+        Ok(Ifade::Ikili(islec, Box::new(sol), Box::new(sag)))
+    }
+
+    fn toplama(&mut self) -> Sonuc<Ifade> {
+        let mut sol = self.carpma()?;
+        loop {
+            let islec = match self.bak() {
+                Tur::Sembol("+") => Islec::Topla,
+                Tur::Sembol("-") => Islec::Cikar,
+                _ => return Ok(sol),
+            };
+            self.ilerle();
+            let sag = self.carpma()?;
+            sol = Ifade::Ikili(islec, Box::new(sol), Box::new(sag));
+        }
+    }
+
+    fn carpma(&mut self) -> Sonuc<Ifade> {
+        let mut sol = self.tekli()?;
+        loop {
+            let islec = match self.bak() {
+                Tur::Sembol("*") => Islec::Carp,
+                Tur::Sembol("/") => Islec::Bol,
+                Tur::Sembol("%") => Islec::Mod,
+                _ => return Ok(sol),
+            };
+            self.ilerle();
+            let sag = self.tekli()?;
+            sol = Ifade::Ikili(islec, Box::new(sol), Box::new(sag));
+        }
+    }
+
+    fn tekli(&mut self) -> Sonuc<Ifade> {
+        if self.sembol_mu("-") {
+            return Ok(Ifade::Eksi(Box::new(self.tekli()?)));
+        }
+        let mut ifade = self.birincil()?;
+        while self.sembol_mu("[") {
+            let indeks = self.ifade()?;
+            self.bekle("]")?;
+            ifade = Ifade::Indeks(Box::new(ifade), Box::new(indeks));
+        }
+        Ok(ifade)
+    }
+
+    /// Virgülle ayrılmış ifadeler, `kapanis`a kadar.
+    fn liste(&mut self, kapanis: &str) -> Sonuc<Vec<Ifade>> {
+        let mut ogeler = Vec::new();
+        if self.sembol_mu(kapanis) {
+            return Ok(ogeler);
+        }
+        loop {
+            ogeler.push(self.ifade()?);
+            if self.sembol_mu(",") {
+                continue;
+            }
+            self.bekle(kapanis)?;
+            return Ok(ogeler);
+        }
+    }
+
+    fn birincil(&mut self) -> Sonuc<Ifade> {
+        let s = self.su_an().clone();
+        match &s.tur {
+            Tur::Sembol("(") => {
+                self.ilerle();
+                let ic = self.ifade()?;
+                self.bekle(")")?;
+                Ok(ic)
+            }
+            Tur::Sembol("[") => {
+                self.ilerle();
+                Ok(Ifade::Liste(self.liste("]")?))
+            }
+            Tur::Metin(m) => {
+                self.ilerle();
+                Ok(Ifade::Sabit(Deger::Metin(m.clone())))
+            }
+            Tur::Sayi(n) => {
+                self.ilerle();
+                Ok(Ifade::Sabit(Deger::Sayi(*n)))
+            }
+            Tur::Ad(ad) => {
+                self.ilerle();
+                let katli = katla(ad);
+                match katli.as_str() {
+                    "dogru" => return Ok(Ifade::Sabit(Deger::Mantiksal(true))),
+                    "yanlis" => return Ok(Ifade::Sabit(Deger::Mantiksal(false))),
+                    "yok" => return Ok(Ifade::Sabit(Deger::Yok)),
+                    _ => {}
+                }
+                if !matches!(self.bak(), Tur::Sembol("(")) {
+                    return Ok(Ifade::Degisken(ad.clone()));
+                }
+                if DSL_KOMUTLARI.contains(&katli.as_str()) {
+                    let ham = self.ham_argumanlar()?;
+                    return Ok(Ifade::Dsl { ad: katli, ham });
+                }
+                self.ilerle();
+                Ok(Ifade::Cagri {
+                    ad: ad.clone(),
+                    argumanlar: self.liste(")")?,
+                })
+            }
+            Tur::YeniSatir | Tur::Son => Err(self.hata_burada("İfade bekleniyordu")),
+            Tur::Sembol(c) => Err(self.hata_burada(format!("Beklenmeyen karakter '{c}'"))),
+            Tur::Bilinmeyen(c) => Err(self.hata_burada(format!("Beklenmeyen karakter '{c}'"))),
+        }
+    }
+
+    /// Model komutunun `(` … `)` arasındaki kaynağını olduğu gibi alır.
+    fn ham_argumanlar(&mut self) -> Sonuc<String> {
+        let acilis = self.i;
+        self.bekle("(")?;
+        let mut derinlik = 1usize;
+        loop {
+            match self.bak() {
+                Tur::Sembol("(") | Tur::Sembol("[") => derinlik += 1,
+                Tur::Sembol(")") | Tur::Sembol("]") => {
+                    derinlik -= 1;
+                    if derinlik == 0 {
+                        let bas = self.s[acilis].son;
+                        let son = self.su_an().bas;
+                        self.ilerle();
+                        return Ok(tek_satir(&self.kaynak[bas..son]));
+                    }
+                }
+                Tur::Son | Tur::YeniSatir => {
+                    return Err(self.hata_at(&self.s[acilis], "Kapanmayan parantez"));
+                }
+                _ => {}
+            }
+            self.ilerle();
+        }
+    }
+}
+
+/// Kaynağı ayrıştırır: bütün sözdizimi hataları çalıştırmadan önce bulunur.
+pub(super) fn ayristir(kaynak: &str) -> Result<Vec<Deyim>> {
+    let mut a = Ayristirici::yeni(kaynak)?;
+    let mut hatalar = Vec::new();
+    let deyimler = a.blok(true, &mut hatalar);
+    match hatalar.len() {
+        0 => Ok(deyimler),
+        1 => Err(hatalar.pop().expect("bir hata")),
+        n => {
+            let metinler: Vec<String> = hatalar
+                .iter()
+                .map(|e| match e {
+                    TurkError::SyntaxError(m) => m.clone(),
+                    diger => diger.to_string(),
+                })
+                .collect();
+            let ek = if n >= AZAMI_HATA {
+                " (ilk 10'u gösteriliyor)"
+            } else {
+                ""
+            };
+            Err(TurkError::SyntaxError(format!(
+                "{n} hata bulundu{ek}\n  {}",
+                metinler.join("\n  ")
+            )))
+        }
+    }
+}
+
+/// Tek bir ifadeyi ayrıştırır (model komutu argümanları için).
+pub(super) fn ifade_ayristir(metin: &str) -> Result<Ifade> {
+    let mut a = Ayristirici::yeni(metin)?;
+    a.satir_sonlarini_atla();
+    let ifade = a.ifade()?;
+    a.satir_sonlarini_atla();
+    if !matches!(a.bak(), Tur::Son) {
+        return Err(a.hata_burada("Beklenmeyen ifade devamı"));
+    }
+    Ok(ifade)
+}

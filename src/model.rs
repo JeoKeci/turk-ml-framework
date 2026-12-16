@@ -1,13 +1,13 @@
 use crate::aktivasyon::Activation;
 use crate::cihaz::Cihaz;
-use crate::dtype::{self, Float};
+use crate::dtype::Float;
 use crate::error::{Result, TurkError};
 use crate::initializers::{GlorotUniform, Zeros};
 use crate::katman_kayit::{KatmanKayit, KatmanYukleVerisi};
-use crate::layer::{BatchNormalization, Dense, Dropout, Layer};
+use crate::layer::{Dense, Layer};
 use crate::loss::{Loss, MSE};
 use crate::metrics::Metric;
-use crate::optimizer::{Adam, AdamW, Optimizer, OptimizerKaydi, RMSProp, SGD};
+use crate::optimizer::{Adam, Optimizer, OptimizerKaydi};
 use crate::rastgele::uretec;
 use crate::utils::stack_selected_rows;
 use crate::utils::tensor_ops;
@@ -767,7 +767,7 @@ impl Sequential {
 
     /// Modeli `Box<dyn Optimizer>` ile derler
     ///
-    /// Modeli kutulanmış bir optimizer ile derler. Bu metot, from_ast veya harici
+    /// Modeli kutulanmış bir optimizer ile derler. Bu metot, harici
     /// bir optimizer oluşturma işlemi sırasında kullanılır.
     ///
     /// # Parametreler
@@ -1952,238 +1952,6 @@ impl Sequential {
         self.set_training_mode(true);
         sonuc
     }
-
-    /// AST içerisinden bir katmanı işler ve Sequential modeline ekler
-    ///
-    /// AST (Abstract Syntax Tree) içinde tanımlanan bir katmanı, Sequential
-    /// modeline eklenecek şekilde dönüştürür. Katman tipine göre uygun Dense
-    /// veya Dropout nesnesi oluşturur.
-    ///
-    /// # Parametreler
-    /// - `katman`: AST içinde tanımlanmış katman
-    ///
-    /// # Dönüş Değeri
-    /// - `Result<()>`: Başarılı ise Ok(()), hata durumunda ilgili hata
-    fn create_layer_from_katman(&mut self, katman: &crate::ast::Katman) -> Result<()> {
-        match katman {
-            crate::ast::Katman::Dense {
-                birimler,
-                aktivasyon,
-                ..
-            } => {
-                let activation = match aktivasyon {
-                    crate::ast::Aktivasyon::ReLU => Activation::Relu,
-                    crate::ast::Aktivasyon::Sigmoid => Activation::Sigmoid,
-                    crate::ast::Aktivasyon::Tanh => Activation::Tanh,
-                    crate::ast::Aktivasyon::LeakyReLU(alpha) => {
-                        Activation::LeakyRelu(dtype::from_f64(*alpha))
-                    }
-                    crate::ast::Aktivasyon::Softmax => Activation::Softmax,
-                    crate::ast::Aktivasyon::Swish => Activation::Swish,
-                    crate::ast::Aktivasyon::Yok => Activation::Linear,
-                };
-
-                // Katmanı oluştur
-                let input_size = if self.layers.is_empty() {
-                    // İlk katman için varsayılan giriş boyutu, gerçek uygulamada düzeltilmesi gerekir
-                    10
-                } else {
-                    self.layers.last().unwrap().output_size()
-                };
-
-                let kernel_init = Box::new(GlorotUniform::new());
-                let bias_init = Box::new(Zeros::new());
-
-                let layer = Dense::new(
-                    input_size,
-                    *birimler,
-                    activation,
-                    kernel_init,
-                    bias_init,
-                    true,
-                )?;
-
-                self.add(layer);
-            }
-            crate::ast::Katman::Dropout { orani } => {
-                self.add(Dropout::new(dtype::from_f64(*orani)));
-            }
-            crate::ast::Katman::BatchNormalization { momentum, epsilon } => {
-                let num_features = if self.layers.is_empty() {
-                    10
-                } else {
-                    self.layers.last().unwrap().output_size()
-                };
-                self.add(BatchNormalization::with_params(
-                    num_features,
-                    dtype::from_f64(*epsilon),
-                    dtype::from_f64(*momentum),
-                ));
-            }
-            _ => {
-                warn!("Desteklenmeyen katman tipi: {:?}", katman);
-            }
-        }
-
-        Ok(())
-    }
-
-    /// Optimizer türüne göre optimizer oluşturur ve modeli derler
-    ///
-    /// AST'de belirtilen optimizer tipine göre uygun optimizer nesnesini
-    /// oluşturur ve modeli derler.
-    ///
-    /// # Parametreler
-    /// - `optimizer_tipi`: AST içinde tanımlanmış optimizer tipi ve parametreleri
-    fn configure_optimizer_from_type(&mut self, optimizer_tipi: &crate::ast::OptimizerTipi) {
-        match optimizer_tipi {
-            crate::ast::OptimizerTipi::SGD {
-                lr,
-                momentum,
-                nesterov,
-            } => {
-                let sgd = SGD::new(
-                    dtype::from_f64(*lr),
-                    momentum.map(dtype::from_f64),
-                    nesterov.unwrap_or(false),
-                );
-                self.compile_boxed(Box::new(sgd));
-            }
-            crate::ast::OptimizerTipi::Adam {
-                lr,
-                beta1,
-                beta2,
-                epsilon,
-            } => {
-                let adam = Adam::new(
-                    dtype::from_f64(*lr),
-                    dtype::from_f64(beta1.unwrap_or(0.9)),
-                    dtype::from_f64(beta2.unwrap_or(0.999)),
-                    dtype::from_f64(epsilon.unwrap_or(1e-8)),
-                );
-                self.compile_boxed(Box::new(adam));
-            }
-            crate::ast::OptimizerTipi::AdamW {
-                lr,
-                weight_decay,
-                beta1,
-                beta2,
-                epsilon,
-            } => {
-                let adamw = AdamW::new(
-                    dtype::from_f64(*lr),
-                    dtype::from_f64(beta1.unwrap_or(0.9)),
-                    dtype::from_f64(beta2.unwrap_or(0.999)),
-                    dtype::from_f64(epsilon.unwrap_or(1e-8)),
-                    dtype::from_f64(weight_decay.unwrap_or(0.01)),
-                );
-                self.compile_boxed(Box::new(adamw));
-            }
-            crate::ast::OptimizerTipi::RMSProp { lr, rho, epsilon } => {
-                let rmsprop = RMSProp::new(
-                    dtype::from_f64(*lr),
-                    dtype::from_f64(rho.unwrap_or(0.9)),
-                    dtype::from_f64(epsilon.unwrap_or(1e-8)),
-                );
-                self.compile_boxed(Box::new(rmsprop));
-            }
-        }
-    }
-
-    /// Model tanımını işler
-    ///
-    /// AST içindeki model özelliklerini işleyerek Sequential modeli yapılandırır.
-    /// Katmanlar ve optimizer'ı ayarlar.
-    ///
-    /// # Parametreler
-    /// - `ozellikler`: AST içinde tanımlanmış model özellikleri
-    ///
-    /// # Dönüş Değeri
-    /// - `Result<()>`: Başarılı ise Ok(()), hata durumunda ilgili hata
-    fn process_model_definition(
-        &mut self,
-        ozellikler: &crate::ast::ModelOzellikleri,
-    ) -> Result<()> {
-        // Katmanları işle
-        for katman in &ozellikler.katmanlar {
-            self.create_layer_from_katman(katman)?;
-        }
-
-        // Optimizer'ı yapılandır
-        self.configure_optimizer_from_type(&ozellikler.optimizer);
-
-        Ok(())
-    }
-
-    /// AST'den model oluşturur
-    ///
-    /// TURK dili AST'si (Abstract Syntax Tree) içinden bir Sequential model
-    /// oluşturur. AST içindeki model tanımını, katmanları ve optimizer'ı
-    /// çözümleyerek uygun bir model yapılandırır.
-    ///
-    /// # Parametreler
-    /// - `ast`: TURK dili program AST'si
-    ///
-    /// # Dönüş Değeri
-    /// - `Result<Self>`: Başarılı ise oluşturulan model, hata durumunda ilgili hata
-    ///
-    /// # Örnek
-    ///
-    /// ```no_run
-    /// use turk::model::Sequential;
-    /// use turk::ast::{Program, Deyim, ModelOzellikleri, Katman, Aktivasyon, OptimizerTipi, KayipFonksiyonu};
-    ///
-    /// let program = Program {
-    ///     deyimler: vec![Deyim::ModelTanimi {
-    ///         isim: "net".into(),
-    ///         ozellikler: ModelOzellikleri {
-    ///             katmanlar: vec![Katman::Dense {
-    ///                 birimler: 10,
-    ///                 aktivasyon: Aktivasyon::ReLU,
-    ///                 kernel_initializer: None,
-    ///                 bias_initializer: None,
-    ///             }],
-    ///             optimizer: OptimizerTipi::SGD { lr: 0.01, momentum: None, nesterov: None },
-    ///             kayip_fonksiyonu: KayipFonksiyonu::MSE,
-    ///             batch_boyutu: 32,
-    ///             epoch_sayisi: 10,
-    ///             metrikler: None,
-    ///             erken_durdurma: None,
-    ///         },
-    ///     }],
-    /// };
-    /// let model = Sequential::from_ast(&program).unwrap();
-    /// ```
-    pub fn from_ast(ast: &crate::ast::Program) -> Result<Self> {
-        let mut model = Sequential::new();
-        let mut found_model = false;
-
-        // Deyimleri işle
-        for deyim in &ast.deyimler {
-            use crate::ast::Deyim;
-
-            if let Deyim::ModelTanimi {
-                isim: _,
-                ozellikler,
-            } = deyim
-            {
-                found_model = true;
-                model.process_model_definition(ozellikler)?;
-                break;
-            }
-        }
-
-        if !found_model {
-            warn!("AST içinde ModelTanimi bulunamadı, boş model döndürülüyor.");
-        }
-
-        if model.optimizer.is_none() {
-            warn!("AST'den model oluşturuldu ancak optimizer belirtilmedi, varsayılan SGD (lr=0.01) kullanılıyor.");
-            model.compile_boxed(Box::new(SGD::new(0.01, None, false)));
-        }
-
-        Ok(model)
-    }
 }
 
 impl Model for Sequential {
@@ -2509,8 +2277,9 @@ mod tests {
     use super::*;
     use crate::aktivasyon::Activation;
     use crate::initializers::{GlorotUniform, Zeros};
-    use crate::layer::BatchNormalization;
+    use crate::layer::{BatchNormalization, Dropout};
     use crate::metrics::Accuracy;
+    use crate::optimizer::SGD;
     use ndarray::{arr2, Array2};
 
     fn dense(i: usize, o: usize, act: Activation) -> Dense {
@@ -2649,38 +2418,6 @@ mod tests {
         let model = create_test_model();
         let summary = model.summary();
         assert!(summary.contains("Dense"));
-    }
-
-    #[test]
-    fn test_model_compilation_from_ast() {
-        use crate::ast::{
-            Aktivasyon, Deyim, Katman, KayipFonksiyonu, ModelOzellikleri, OptimizerTipi, Program,
-        };
-        let program = Program {
-            deyimler: vec![Deyim::ModelTanimi {
-                isim: "test_model".to_string(),
-                ozellikler: ModelOzellikleri {
-                    katmanlar: vec![Katman::Dense {
-                        birimler: 10,
-                        aktivasyon: Aktivasyon::ReLU,
-                        kernel_initializer: None,
-                        bias_initializer: None,
-                    }],
-                    optimizer: OptimizerTipi::SGD {
-                        lr: 0.01,
-                        momentum: None,
-                        nesterov: None,
-                    },
-                    kayip_fonksiyonu: KayipFonksiyonu::MSE,
-                    batch_boyutu: 32,
-                    epoch_sayisi: 10,
-                    metrikler: None,
-                    erken_durdurma: None,
-                },
-            }],
-        };
-        let model = Sequential::from_ast(&program);
-        assert!(model.is_ok());
     }
 
     #[test]

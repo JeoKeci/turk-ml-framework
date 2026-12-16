@@ -277,6 +277,15 @@ pub(super) fn tek_satir(parca: &str) -> String {
 mod tests {
     use super::*;
 
+    #[test]
+    fn tek_satir_tirnak_icindeki_yorum_isaretini_korur() {
+        let parca = "(\n  'a // b # c', # yorum\n  \"d # e\", 'it\\'s // x'\n)";
+        assert_eq!(
+            tek_satir(parca),
+            "( 'a // b # c', \"d # e\", 'it\\'s // x' )"
+        );
+    }
+
     fn turler(k: &str) -> Vec<Tur> {
         sozcuklere_bol(k)
             .unwrap()

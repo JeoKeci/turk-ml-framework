@@ -337,18 +337,21 @@ fn bastaki_ad(s: &str) -> Option<(&str, &str)> {
 /// Tırnak dışındaki `#` ya da `//` yorumunu siler.
 fn yorumu_sil(satir: &str) -> &str {
     let bayt = satir.as_bytes();
-    let mut tirnak = false;
+    // Açık tırnağın türü: lexer gibi hem `"` hem `'` metin açar.
+    let mut tirnak: Option<u8> = None;
     let mut kacis = false;
     for (i, &b) in bayt.iter().enumerate() {
         if kacis {
             kacis = false;
             continue;
         }
-        match b {
-            b'\\' if tirnak => kacis = true,
-            b'"' => tirnak = !tirnak,
-            b'#' if !tirnak => return &satir[..i],
-            b'/' if !tirnak && bayt.get(i + 1) == Some(&b'/') => return &satir[..i],
+        match (tirnak, b) {
+            (Some(_), b'\\') => kacis = true,
+            (Some(t), _) if b == t => tirnak = None,
+            (Some(_), _) => {}
+            (None, b'"' | b'\'') => tirnak = Some(b),
+            (None, b'#') => return &satir[..i],
+            (None, b'/') if bayt.get(i + 1) == Some(&b'/') => return &satir[..i],
             _ => {}
         }
     }

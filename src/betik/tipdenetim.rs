@@ -150,6 +150,11 @@ struct Kapsam {
     adlar: HashSet<String>,
     /// Tipi yazılarak tanımlananlar
     bildirilen: HashMap<String, Tip>,
+    /// Tip yazılmadan atananlar (ilk tipli tanımdan önce)
+    tipsiz: HashSet<String>,
+    /// Tipli tanımından önce tipsiz atanan adlar: çalışırken tanımdan önceki atamalar
+    /// serbesttir; sırası kesin bilinemediği için bu adlar denetlenmez.
+    iptal: HashSet<String>,
     /// Yazılan ya da çıkarılan tipler
     tipler: HashMap<String, Tip>,
     /// İşlev kapsamında: işlevin adı ve yazılan dönüş tipi
@@ -161,6 +166,21 @@ pub(super) struct TipDenetci {
     moduller: HashMap<String, &'static str>,
     global: Kapsam,
     pub(super) bulgular: Vec<String>,
+}
+
+impl Kapsam {
+    fn tipsiz_ata(&mut self, ad: &str) {
+        self.adlar.insert(ad.to_string());
+        if !self.bildirilen.contains_key(ad) {
+            self.tipsiz.insert(ad.to_string());
+        }
+    }
+
+    fn iptalleri_kaldir(&mut self) {
+        for ad in &self.iptal {
+            self.bildirilen.remove(ad);
+        }
+    }
 }
 
 impl TipDenetci {
@@ -177,6 +197,7 @@ impl TipDenetci {
             d.islevleri_topla(deyimler);
             kapsam_topla(deyimler, &mut d.global, &mut kaynaklar, &mut d.moduller);
         }
+        d.global.iptalleri_kaldir();
         d.global.tipler = d.global.bildirilen.clone();
         // Çıkarım: bir adın tipi başka adlara bağlı olabilir; birkaç tur yeterli
         for _ in 0..3 {
@@ -457,13 +478,16 @@ impl TipDenetci {
                 Some(t) => {
                     yerel.bildirilen.insert(p.clone(), t.clone());
                 }
-                None => kaynaklar
-                    .entry(p.clone())
-                    .or_default()
-                    .push(Kaynak::Sabit(Tip::Herhangi)),
+                None => {
+                    yerel.tipsiz_ata(p);
+                    kaynaklar
+                        .entry(p.clone())
+                        .or_default()
+                        .push(Kaynak::Sabit(Tip::Herhangi))
+                }
             }
         }
-        let satir = super::ifade_satiri(&islev.govde).unwrap_or(0);
+        let satir = islev.satir;
         for t in islev.parametre_tipleri.iter().flatten().chain(&islev.donus) {
             if let Some(m) = t.bilinmeyen() {
                 self.bildir(satir, format!("'{}' işlevi: {m}", islev.ad));
@@ -471,6 +495,18 @@ impl TipDenetci {
         }
         let mut moduller = HashMap::new();
         kapsam_topla(&islev.govde, &mut yerel, &mut kaynaklar, &mut moduller);
+        yerel.iptalleri_kaldir();
+        if let Some(t) = &islev.donus {
+            if !t.kabul_eder(&Tip::Yok) && donus_durumu(&islev.govde) == Donus::Duser {
+                self.bildir(
+                    satir,
+                    format!(
+                        "'{}' işlevi {t} döndürmeli, ama 'dondur' olmadan bitebiliyor (yok döndürür)",
+                        islev.ad
+                    ),
+                );
+            }
+        }
         yerel.donus = islev.donus.clone().map(|t| (islev.ad.clone(), t));
         yerel.tipler = yerel.bildirilen.clone();
         for _ in 0..3 {
@@ -675,12 +711,18 @@ fn kapsam_topla<'a>(
     for d in deyimler {
         match d {
             Deyim::Atama { ad, tip, ifade, .. } => {
-                kapsam.adlar.insert(ad.clone());
-                if let Some(t) = tip {
-                    kapsam
-                        .bildirilen
-                        .entry(ad.clone())
-                        .or_insert_with(|| t.clone());
+                match tip {
+                    Some(t) => {
+                        kapsam.adlar.insert(ad.clone());
+                        if kapsam.tipsiz.contains(ad) {
+                            kapsam.iptal.insert(ad.clone());
+                        }
+                        kapsam
+                            .bildirilen
+                            .entry(ad.clone())
+                            .or_insert_with(|| t.clone());
+                    }
+                    None => kapsam.tipsiz_ata(ad),
                 }
                 kaynaklar
                     .entry(ad.clone())
@@ -693,7 +735,7 @@ fn kapsam_topla<'a>(
                 govde,
                 ..
             } => {
-                kapsam.adlar.insert(degisken.clone());
+                kapsam.tipsiz_ata(degisken);
                 kaynaklar
                     .entry(degisken.clone())
                     .or_default()
@@ -704,7 +746,7 @@ fn kapsam_topla<'a>(
                 hedef: Kullanim::Modul(ad),
                 ..
             } => {
-                kapsam.adlar.insert(ad.clone());
+                kapsam.tipsiz_ata(ad);
                 kaynaklar
                     .entry(ad.clone())
                     .or_default()
@@ -730,7 +772,7 @@ fn kapsam_topla<'a>(
             } => {
                 kapsam_topla(govde, kapsam, kaynaklar, moduller);
                 if let Some(a) = degisken {
-                    kapsam.adlar.insert(a.clone());
+                    kapsam.tipsiz_ata(a);
                     kaynaklar
                         .entry(a.clone())
                         .or_default()
@@ -740,6 +782,61 @@ fn kapsam_topla<'a>(
             }
             _ => {}
         }
+    }
+}
+
+/// Bir bloğun sonuna 'dondur' olmadan varılabilir mi?
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Donus {
+    /// Her yol 'dondur' ile biter
+    Doner,
+    /// Bazı yollar döngü ya da hata yakalama içinden döner; kesin değil
+    Belirsiz,
+    /// 'dondur' olmadan biten bir yol kesin var
+    Duser,
+}
+
+fn donus_durumu(blok: &[Deyim]) -> Donus {
+    let mut belirsiz = false;
+    for d in blok {
+        let durum = match d {
+            Deyim::Dondur { .. } => Donus::Doner,
+            Deyim::Eger { dallar, degilse } => {
+                let mut durumlar: Vec<Donus> =
+                    dallar.iter().map(|(_, g)| donus_durumu(g)).collect();
+                durumlar.push(degilse.as_deref().map_or(Donus::Duser, donus_durumu));
+                if durumlar.iter().all(|d| *d == Donus::Doner) {
+                    Donus::Doner
+                } else if durumlar.contains(&Donus::Doner) || durumlar.contains(&Donus::Belirsiz) {
+                    // Koşulun her zaman doğru olup olmadığı bilinemez
+                    Donus::Belirsiz
+                } else {
+                    Donus::Duser
+                }
+            }
+            Deyim::Her { govde, .. } | Deyim::Tekrarla { govde, .. } => match donus_durumu(govde) {
+                Donus::Duser => Donus::Duser,
+                _ => Donus::Belirsiz,
+            },
+            Deyim::Dene { govde, yakala, .. } => {
+                match (donus_durumu(govde), donus_durumu(yakala)) {
+                    (Donus::Doner, Donus::Doner) => Donus::Doner,
+                    (Donus::Duser, Donus::Duser) => Donus::Duser,
+                    _ => Donus::Belirsiz,
+                }
+            }
+            _ => Donus::Duser,
+        };
+        match durum {
+            Donus::Doner => return Donus::Doner,
+            Donus::Belirsiz => belirsiz = true,
+            Donus::Duser => {}
+        }
+    }
+    if belirsiz {
+        Donus::Belirsiz
+    } else {
+        Donus::Duser
     }
 }
 
@@ -827,10 +924,42 @@ mod tests {
     }
 
     #[test]
+    fn donus_tipli_islev_dondur_olmadan_bitemez() {
+        assert_eq!(
+            tek("islev f() -> Sayı { }"),
+            "Satır 1: 'f' işlevi Sayı döndürmeli, ama 'dondur' olmadan bitebiliyor (yok döndürür)"
+        );
+        assert!(tek("\nislev f(a) -> Metin {\n    yazdir(a)\n}").starts_with("Satır 2: 'f'"));
+        // Döngü gövdesinde hiç dondur yok: kesin düşer
+        assert!(
+            tek("islev f(l) -> Sayı {\n    her x icin l { yazdir(x) }\n}").contains("bitebiliyor")
+        );
+        // Çalışırken de aynı hata
+        let mut dil = crate::dil::TurkDil::new();
+        let e = super::super::calistir(&mut dil, "islev f() -> Sayı { }\nf()", false, &mut |_| {})
+            .unwrap_err()
+            .to_string();
+        assert!(
+            e.contains("'f' işlevi Sayı döndürmeli, Yok döndürdü"),
+            "{e}"
+        );
+    }
+
+    #[test]
     fn tipsiz_kod_ve_belirsiz_tipler_hata_vermez() {
         let temiz = [
             // Farklı tipte atamalar: Herhangi
             "x = 1\nx = \"a\"\nyazdir(x - 1)",
+            // Tipli tanımdan önceki tipsiz atama çalışırken serbest
+            "x = \"a\"\nx: Sayı = 1",
+            "her i icin [\"a\"] { }\ni: Sayı = 1",
+            "islev f(a) {\n    a: Metin = \"b\"\n    dondur a\n}\nf(1)",
+            // Dönüşü döngü ya da dene içinden: kesin değil
+            "islev f(l) -> Sayı {\n    her x icin l { dondur x }\n}",
+            "islev f() -> Sayı {\n    dene { dondur 1 } yakala { }\n}",
+            "islev f(a) -> Sayı {\n    eger a { dondur 1 }\n}",
+            "islev f(a) -> Sayı {\n    eger a { dondur 1 } degilse { dondur 2 }\n}",
+            "islev f() -> Yok { }\nislev g() { }\nislev h() -> Herhangi { }",
             // Metin + her şey birleştirme
             "yazdir(\"sonuç: \" + 1, 1 + \"a\", doğru + 1)",
             "yazdir([1] + [\"a\"], \"a\" < \"b\", doğru < 2)",

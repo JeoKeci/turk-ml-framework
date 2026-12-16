@@ -254,9 +254,11 @@ Kurallar:
 
 - `x: Sayı = 1` değişkene tipini verir; sonraki her atama (`x = ...`, `her x için`,
   `kullan` ile gelen ad) o tipe uymalıdır. Aynı ad başka bir tiple yeniden
-  bildirilemez. İşlevin yerel değişkenleri dışarıdaki tipten bağımsızdır.
+  bildirilemez. Tip, tanımın yapıldığı yerden itibaren geçerlidir. İşlevin yerel
+  değişkenleri dışarıdaki tipten bağımsızdır.
 - Tip yazılmış parametreye uymayan argüman, `-> Tip` ile bildirilen dönüşe uymayan
-  `döndür` hata verir. Listeler ve sözlükler öğe öğe denetlenir
+  `döndür` hata verir; `-> Sayı` gibi bir dönüş tipi olan işlev `döndür` olmadan
+  bitemez (`turk denetle` her yolu `döndür` ile bitmeyen işlevi bildirir). Listeler ve sözlükler öğe öğe denetlenir
   (`ort([1, "a"])` → `'ort' işlevinin 'l' parametresi Liste[Sayı]
   bekliyor, Liste verildi ([1, "a"])`).
 - Çalışırken oluşan tip hatası `Tip hatası` türündedir ve `dene` / `yakala` ile

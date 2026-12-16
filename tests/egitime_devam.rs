@@ -342,3 +342,56 @@ fn bozuk_agirlik_dosyasi_hata_verir() {
     let hata = y.load_from_json_str(&json.to_string()).unwrap_err();
     assert!(hata.to_string().contains("bozuk"), "{hata}");
 }
+
+/// Checkpoint yazılamazsa (burada yol bir klasör), eğitim sonunda diskte o
+/// yolda duran şey yüklenmemeli; eğitilen model korunur ve hata verilmez.
+#[test]
+fn yazilamayan_checkpoint_egitilen_modeli_degistirmez() {
+    let dizin = tempfile::tempdir().unwrap();
+    let yol = dizin.path().join("klasor");
+    std::fs::create_dir(&yol).unwrap();
+    let yol = yol.to_str().unwrap();
+
+    let mut m = model(Box::new(AdamW::new(0.01, 0.9, 0.999, 1e-8, 0.0)));
+    let x = rastgele(16, 3, 1);
+    let y = rastgele(16, 2, 2);
+    let (xv, yv) = (rastgele(8, 3, 3), rastgele(8, 2, 4));
+    let sonuc = m.fit_with_checkpoint(
+        &x.view(),
+        &y.view(),
+        3,
+        4,
+        Some((&xv.view(), &yv.view())),
+        None,
+        Some(yol),
+        None,
+    );
+    assert!(
+        sonuc.is_ok(),
+        "checkpoint hatası eğitimi bozmamalı: {sonuc:?}"
+    );
+    assert!(std::path::Path::new(yol).is_dir());
+}
+
+/// Kayıt var olan dosyanın yerine geçer ve geride geçici dosya bırakmaz.
+#[test]
+fn model_kaydi_atomik_ve_gecici_dosya_birakmaz() {
+    let dizin = tempfile::tempdir().unwrap();
+    let yol = dizin.path().join("model.json");
+    std::fs::write(&yol, "eski").unwrap();
+    let yol_s = yol.to_str().unwrap();
+
+    let m = model(Box::new(AdamW::new(0.01, 0.9, 0.999, 1e-8, 0.0)));
+    m.save(yol_s).unwrap();
+    m.modeli_ikili_kaydet(dizin.path().join("model.bin").to_str().unwrap())
+        .unwrap();
+
+    assert_ne!(std::fs::read_to_string(&yol).unwrap(), "eski");
+    let mut yuklenen = turk::Sequential::new();
+    yuklenen.load(yol_s).unwrap();
+    let adlar: Vec<String> = std::fs::read_dir(dizin.path())
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    assert_eq!(adlar.len(), 2, "geçici dosya kalmamalı: {adlar:?}");
+}

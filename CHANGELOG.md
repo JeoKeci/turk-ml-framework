@@ -171,6 +171,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Kullanılmayan eski genel API (`open_file`, `read_file`, `create_file`, `write_file`,
+  `TurkLang`, `Turk`, `SourcePosition`) kullanımdan kaldırıldı (`#[deprecated]`); 1.0.0'da
+  silinecek. Davranış değişmedi
+- `SECURITY.md`: desteklenen sürümler v0.5.x / v0.4.x; `.turk` betikleri ve Kokpit araçları
+  için güven modeli bölümü
 - **Model komutları yapılandırılmış argümanlarla çalışır** — `.turk` betiklerinde
   `egit(...)`, `katman_ekle(yogun(...))`, `derle(...)` gibi komutların argümanları artık
   metne çevrilip yeniden ayrıştırılmıyor: betik değerleri (sayı, metin, liste, iç çağrı)
@@ -211,6 +216,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **En iyi checkpoint geri yüklemesi** — checkpoint dosyası yazılamadığında eğitim sonunda
+  diskteki eski bir dosya eğitilen modelin üstüne yüklenebiliyordu. Artık yalnızca bu eğitimde
+  başarıyla yazılmış checkpoint geri yüklenir
+- **Model kaydı atomik** — `model.kaydet`, ikili kayıt ve eğitim geçmişi önce geçici dosyaya
+  yazılıp `rename` ile yerine konur; yarıda kalan yazma eski dosyayı bozmaz
+- Bağımlılıklarda bilinen güvenlik açıkları yamalı sürümlere çekildi (serde_json, url, rand,
+  tokio, quinn-proto …); CI artık `cargo audit` çalıştırır ve her adımda `--locked` kullanır
 - `turk cihaz` bilinmeyen bir alt komutu (ör. eski sürümde `cikarim`) sessizce yok sayıp yalnızca
   cihaz listesini yazıyordu; artık hata verir ve geçerli alt komutları sayar
 - `cihaz=gpu` günlüğü wgpu kullanılırken de "(cuBLAS)" yazıyordu; artık kartın adı ve
@@ -345,6 +357,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Removed
 
+- Boş ya da eskimiş belgeler: `EXAMPLES.md`, `README_PERF.md`, `docs/ARCHITECTURE.md`
+  (kökteki `ARCHITECTURE.md` geçerli), `dependencies_analysis.md`,
+  `examples/taslak/MODEL_ZOO_ESKI.md`. `TODO.md` yalnızca yol haritasıdır; iş maddeleri GitHub
+  Issues'ta
 - `turk::ast`, `turk::lexer`, `turk::token` modülleri ve `Sequential::from_ast` — hiçbir
   çalışma yolu tarafından kullanılmayan eski komut ağacı. `.turk` dosyaları `turk::betik`
   ile çalışır

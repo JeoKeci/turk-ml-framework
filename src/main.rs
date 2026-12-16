@@ -632,7 +632,14 @@ mod tests {
 
     #[test]
     fn test_check_gecerli_script() {
-        let dosya = "test_check_script.turk";
+        let gecici = tempfile::tempdir().unwrap();
+        let dosya = gecici
+            .path()
+            .join("test_check_script.turk")
+            .display()
+            .to_string()
+            .replace('\\', "/");
+        let dosya = dosya.as_str();
         std::fs::write(
             dosya,
             "model_olustur()\n\
@@ -642,12 +649,18 @@ mod tests {
         )
         .unwrap();
         assert!(dosyayi_kontrol_et(dosya).is_ok());
-        std::fs::remove_file(dosya).ok();
     }
 
     #[test]
     fn test_check_boyut_uyumsuzlugu() {
-        let dosya = "test_check_bad.turk";
+        let gecici = tempfile::tempdir().unwrap();
+        let dosya = gecici
+            .path()
+            .join("test_check_bad.turk")
+            .display()
+            .to_string()
+            .replace('\\', "/");
+        let dosya = dosya.as_str();
         std::fs::write(
             dosya,
             "model_olustur()\n\
@@ -656,6 +669,5 @@ mod tests {
         )
         .unwrap();
         assert!(dosyayi_kontrol_et(dosya).is_err());
-        std::fs::remove_file(dosya).ok();
     }
 }

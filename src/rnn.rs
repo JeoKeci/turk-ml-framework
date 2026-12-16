@@ -502,6 +502,7 @@ mod tests {
     use super::*;
     use rand::{Rng, SeedableRng};
 
+    #[cfg(not(feature = "f32"))]
     fn rastgele(satir: usize, sutun: usize, tohum: u64) -> Array2<Float> {
         let mut rng = rand::rngs::StdRng::seed_from_u64(tohum);
         Array2::from_shape_fn((satir, sutun), |_| rng.gen_range(-1.0..1.0))

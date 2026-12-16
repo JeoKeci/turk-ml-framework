@@ -21,6 +21,28 @@ jobs:
           components: rustfmt
       - run: cargo fmt --all -- --check
 
+  # Bağımlılık güvenlik taraması (RustSec). Yamalı sürümü olmayan ya da ana sürüm
+  # değişikliği isteyen kayıtlar aşağıda gerekçesiyle yok sayılır; her biri bir
+  # issue ile izlenir. Bakımı bırakılmış crate uyarıları işi kırmaz.
+  audit:
+    name: Bağımlılık güvenliği (cargo audit)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-audit
+      # RUSTSEC-2026-0194/0195: quick-xml, yalnızca wayland-scanner (derleme
+      #   zamanı proc-macro) üzerinden; çalışma anında girdi işlemez.
+      # RUSTSEC-2026-0257: webbrowser 0.8, eframe 0.27 üzerinden (GUI); düzeltmesi
+      #   eframe ana sürüm yükseltmesi ister.
+      - run: >
+          cargo audit
+          --ignore RUSTSEC-2026-0194
+          --ignore RUSTSEC-2026-0195
+          --ignore RUSTSEC-2026-0257
+
   clippy:
     name: Clippy
     runs-on: ubuntu-latest
@@ -31,7 +53,7 @@ jobs:
         with:
           components: clippy
       - uses: Swatinem/rust-cache@v2
-      - run: cargo clippy --all-targets -- -D warnings
+      - run: cargo clippy --locked --all-targets -- -D warnings
 
   test:
     name: Test (${{ matrix.os }})
@@ -47,16 +69,16 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - name: Build
-        run: cargo build --verbose
+        run: cargo build --locked --verbose
       - name: Test
-        run: cargo test --verbose
+        run: cargo test --locked --verbose
       # Kök paket dışındaki komut satırı crate'inin testleri (default-members yalnızca kök)
       - name: Test (turk-cli)
-        run: cargo test -p turk-cli
+        run: cargo test --locked -p turk-cli
       # Tek duyarlıklı (f32) derleme de test edilir; yalnızca Linux'ta yeterli
       - name: Test (f32)
         if: runner.os == 'Linux'
-        run: cargo test --features f32 --lib
+        run: cargo test --locked --features f32 --lib
       # Repodaki her .turk dosyası denetlenir; examples/taslak/ planlanan sözdizimidir
       - name: Check .turk examples
         shell: bash
@@ -65,7 +87,7 @@ jobs:
           hata=0
           while IFS= read -r f; do
             echo "::group::turk check $f"
-            if ! cargo run --quiet -- check "$f"; then
+            if ! cargo run --locked --quiet -- check "$f"; then
               echo "::error file=$f::turk check başarısız"
               hata=1
             fi
@@ -77,7 +99,7 @@ jobs:
   # sisteminde CUDA kurulmadan derlenir. CI makinelerinde NVIDIA GPU yoktur:
   # burada GPU'suz davranış (cihaz=gpu açık hata verir, CPU'ya düşmez) test
   # edilir. GPU üzerindeki eşdeğerlik ve hız testleri `#[ignore]` ile işaretli;
-  # GPU'lu makinede: cargo test --features cuda --test cihaz_esdegerligi -- --ignored
+  # GPU'lu makinede: cargo test --locked --features cuda --test cihaz_esdegerligi -- --ignored
   cuda:
     name: CUDA (${{ matrix.os }}, GPU'suz)
     runs-on: ${{ matrix.os }}
@@ -92,11 +114,11 @@ jobs:
         with:
           components: clippy
       - uses: Swatinem/rust-cache@v2
-      - run: cargo clippy --all-targets --features cuda -- -D warnings
-      - run: cargo test --features cuda --lib
+      - run: cargo clippy --locked --all-targets --features cuda -- -D warnings
+      - run: cargo test --locked --features cuda --lib
       # gpu:: testleri bir GPU ister; burada GPU yok, yalnızca GPU'suz davranış koşar
-      - run: "cargo test --features cuda --test cihaz_esdegerligi -- --skip gpu::"
-      - run: cargo run -p turk-cli --features cuda -- cihaz olc 256
+      - run: "cargo test --locked --features cuda --test cihaz_esdegerligi -- --skip gpu::"
+      - run: cargo run --locked -p turk-cli --features cuda -- cihaz olc 256
 
   # Taşınabilir GPU arka ucu (wgpu). CI'da gerçek GPU yok; Mesa'nın yazılımsal
   # Vulkan sürücüsü (lavapipe) ile wgpu yolunun tamamı (WGSL çekirdeği dahil)
@@ -117,23 +139,23 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: Mesa Vulkan (lavapipe)
         run: sudo apt-get update && sudo apt-get install -y mesa-vulkan-drivers
-      - run: cargo clippy --all-targets --features gpu -- -D warnings
-      - run: cargo clippy --all-targets --features "gpu f32" -- -D warnings
-      - run: cargo test --features gpu --lib
-      - run: cargo test --features gpu --test cihaz_esdegerligi
-      - run: cargo test --features "gpu f32" --test cihaz_esdegerligi
-      - run: cargo test --features gpu --test gpu_cikarim
-      - run: cargo test --features "gpu f32" --test gpu_cikarim
-      - run: cargo test --features gpu --test gpu_egitim
-      - run: cargo test --features "gpu f32" --test gpu_egitim
+      - run: cargo clippy --locked --all-targets --features gpu -- -D warnings
+      - run: cargo clippy --locked --all-targets --features "gpu f32" -- -D warnings
+      - run: cargo test --locked --features gpu --lib
+      - run: cargo test --locked --features gpu --test cihaz_esdegerligi
+      - run: cargo test --locked --features "gpu f32" --test cihaz_esdegerligi
+      - run: cargo test --locked --features gpu --test gpu_cikarim
+      - run: cargo test --locked --features "gpu f32" --test gpu_cikarim
+      - run: cargo test --locked --features gpu --test gpu_egitim
+      - run: cargo test --locked --features "gpu f32" --test gpu_egitim
       # lavapipe zaman damgası destekler: GPU saati dökümü görünmeli
       - run: |
-          cargo run -p turk-cli --features gpu -- cihaz olc 256 | tee olc.txt
+          cargo run --locked -p turk-cli --features gpu -- cihaz olc 256 | tee olc.txt
           grep -q "GPU saati: yükleme kopyası" olc.txt
       # Yazılımsal sürücü TURK_YAZILIM_GPU olmadan reddedilmeli
       - name: Yazılımsal sürücü gerçek GPU sayılmaz
         run: |
-          TURK_YAZILIM_GPU= cargo run -q -p turk-cli --features gpu -- cihaz | tee cihaz.txt
+          TURK_YAZILIM_GPU= cargo run --locked -q -p turk-cli --features gpu -- cihaz | tee cihaz.txt
           grep -q "yazılımsal" cihaz.txt
 
   gpu-windows:
@@ -177,6 +199,7 @@ jobs:
       - name: Check wasm target
         run: >
           cargo check
+          --locked
           --target wasm32-unknown-unknown
           --no-default-features
           --features wasm
@@ -209,5 +232,5 @@ jobs:
         with:
           components: clippy
       - uses: Swatinem/rust-cache@v2
-      - run: cargo clippy -p turk-sistem --all-targets -- -D warnings
-      - run: cargo test -p turk-sistem
+      - run: cargo clippy --locked -p turk-sistem --all-targets -- -D warnings
+      - run: cargo test --locked -p turk-sistem

@@ -4,13 +4,13 @@
 
 | Version / Sürüm | Supported / Destek |
 |-----------------|--------------------|
-| `v0.4.x`        | ✅ Yes / Evet      |
-| `v0.3.x`        | ✅ Yes / Evet      |
-| `< v0.3`        | ❌ No / Hayır      |
+| `v0.5.x`        | ✅ Yes / Evet      |
+| `v0.4.x`        | ⚠️ Best effort / Mümkün olduğunda |
+| `< v0.4`        | ❌ No / Hayır      |
 
-We actively accept security fixes for the current **v0.4.x** line and maintain backports for **v0.3.x** when feasible.
+We accept security fixes for the current **v0.5.x** line and backport to **v0.4.x** when feasible.
 
-**v0.4.x** hattına güvenlik düzeltmeleri öncelikli olarak alınır; **v0.3.x** için mümkün olduğunda yama sağlanır.
+**v0.5.x** hattına güvenlik düzeltmeleri öncelikli olarak alınır; **v0.4.x** için mümkün olduğunda yama sağlanır.
 
 ---
 
@@ -44,6 +44,19 @@ We aim to acknowledge reports within **72 hours** and to share a remediation pla
 Bildirimlere **72 saat** içinde dönüş yapmayı; **7 gün** içinde düzeltme planı veya durum güncellemesi paylaşmayı hedefleriz. Düzeltme yayınlanana veya açıklama konusunda anlaşılana kadar konuyu gizli tutun.
 
 ---
+
+## Trust model / Güven modeli
+
+- `.turk` scripts are programs: `dosya.oku` / `dosya.yaz`, `kullan "..."` and model
+  save/load access any path the user can. Do not run untrusted scripts.
+  `.turk` betikleri birer programdır: kullanıcının erişebildiği her dosyayı okuyup
+  yazabilir. Güvenmediğiniz betiği çalıştırmayın.
+- Model files (`.json`, `.bin`) are parsed without size limits; load only models you trust.
+  Model dosyaları boyut sınırı olmadan çözülür; yalnızca güvendiğiniz modelleri yükleyin.
+- The Göktürk Kokpit desktop app (`crates/turk-sistem`) includes automation tools that run
+  shell commands, write files and end processes on the user's machine.
+  Göktürk Kokpit masaüstü uygulamasındaki otomasyon araçları kabuk komutu çalıştırır,
+  dosya yazar ve süreç sonlandırır.
 
 ## Scope / Kapsam
 

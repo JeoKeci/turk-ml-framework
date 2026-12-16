@@ -1,7 +1,14 @@
+// Tür kullanımdan kaldırıldı; kendi uygulaması uyarı vermesin.
+#![allow(deprecated)]
+
 use serde::{Deserialize, Serialize};
 use std::fmt;
 
 /// Kaynak kodunun konumunu belirtir
+#[deprecated(
+    since = "0.5.1",
+    note = "TÜRK içinde kullanılmıyor; 1.0.0'da kaldırılacak. Dil hataları konumu kendisi taşır (src/betik)."
+)]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SourcePosition {
     /// Satır numarası (1'den başlar)

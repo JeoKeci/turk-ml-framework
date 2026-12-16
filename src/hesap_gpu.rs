@@ -328,16 +328,6 @@ fn bos(bg: &Baglam) -> &'static Bos {
     })
 }
 
-/// Tek tip ayar bağlaması: tampondaki ilk `bayt` (dinamik kaydırma ayrıca
-/// verilir).
-fn ayar_baglamasi(t: &wgpu::Buffer, bayt: u64) -> wgpu::BindingResource<'_> {
-    wgpu::BindingResource::Buffer(wgpu::BufferBinding {
-        buffer: t,
-        offset: 0,
-        size: std::num::NonZeroU64::new(bayt),
-    })
-}
-
 fn hatlar(bg: &Baglam) -> &'static Hatlar {
     HATLAR.get_or_init(|| {
         let modul = modul(

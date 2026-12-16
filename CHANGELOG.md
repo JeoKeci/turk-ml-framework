@@ -134,6 +134,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Model komutları yapılandırılmış argümanlarla çalışır** — `.turk` betiklerinde
+  `egit(...)`, `katman_ekle(yogun(...))`, `derle(...)` gibi komutların argümanları artık
+  metne çevrilip yeniden ayrıştırılmıyor: betik değerleri (sayı, metin, liste, iç çağrı)
+  doğrudan `turk::arguman::Argumanlar` olarak iletiliyor. Metin olarak verilen eski
+  komutlar (`TurkDil::calistir("egit(10, 4)")`, `VERI_YUKLE: (...)`) tek bir yerde
+  (`Argumanlar::metinden`) çevriliyor. Bütün örnek dosyalar aynı tohumla main ile birebir
+  aynı çıktıyı veriyor. Yan etkiler: `egit(..., devam_et=doğru)` artık doğru okunuyor;
+  `derle("adam")` gibi tırnaklı optimizer adı kabul ediliyor; çağrılarda `ad: değer` de
+  `ad=değer` gibi çalışıyor; `model_bilgisi(1)` gibi argümansız komutlara verilen
+  argüman açık hata veriyor
+- **API:** `KatmanKayit` katman üreteçleri artık `fn(&Argumanlar)` alıyor (önceden ham
+  `&str`). Yeni `KatmanKayit::olustur(tip, &Argumanlar)`; `dsl_olustur(tip, "2, 8, relu")`
+  eski metin biçimi için duruyor. `DslKomut::ad_ve_argumanlar()` ve
+  `TurkDil::argumanli_komut(ad, &Argumanlar, satir, kontrol)` eklendi
 - **`cihaz=paralel` artık gerçekten paralel** — önceden yalnızca Rayon havuzu kuruluyor,
   matris çarpımı tek iş parçacığında kalıyordu (ölçüm: paralel 300 ms, cpu 282 ms). Artık
   çarpımın satır blokları çekirdeklere dağıtılır; sonuç `cpu` ile bit bit aynıdır.

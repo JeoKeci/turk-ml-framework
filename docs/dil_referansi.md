@@ -122,6 +122,10 @@ derle(adam(oran), ikili_capraz_entropi())
 kayip = egit(epoch * 2, 4)       # egit son kaybı döndürür
 ```
 
+Argümanlar betik değeri olarak hesaplanıp komuta doğrudan verilir (liste, sayı, metin,
+mantıksal). Tanımlı olmayan adlar (`relu`, `mse`) ve katman / optimizer çağrıları
+(`yogun(...)`, `adam(oran)`) olduğu gibi kalır. Sözlük bir komuta argüman olarak verilemez.
+
 Değer döndüren komutlar: `egit` (son kayıp), `degerlendir()` (MSE kaybı),
 `dogruluk()` (0–1 arası oran), `tahmin(...)` (metin), `model_bilgisi()` (metin).
 

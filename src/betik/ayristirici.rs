@@ -8,7 +8,10 @@
 use std::rc::Rc;
 
 use super::sozcuk::{konumlu_hata, sozcuklere_bol, tek_satir, Sozcuk, Tur};
-use super::{katla, oneri, Deger, Deyim, Ifade, Islec, Islev, DSL_KOMUTLARI, YERLESIK_ISLEVLER};
+use super::{
+    katla, oneri, Deger, Deyim, DslArgumanlari, Ifade, Islec, Islev, DSL_KOMUTLARI,
+    YERLESIK_ISLEVLER,
+};
 use crate::error::{Result, TurkError};
 
 /// Bir ayrıştırmada bildirilen en çok hata.
@@ -540,7 +543,7 @@ impl<'a> Ayristirici<'a> {
             return Ok((konumsal, adlandirilmis));
         }
         loop {
-            if let (Tur::Ad(ad), Tur::Sembol("=")) = (self.bak(), self.bak_n(1)) {
+            if let (Tur::Ad(ad), Tur::Sembol("=" | ":")) = (self.bak(), self.bak_n(1)) {
                 let ad = ad.clone();
                 let ad_s = self.su_an().clone();
                 if adlandirilmis.iter().any(|(a, _)| katla(a) == katla(&ad)) {
@@ -656,7 +659,12 @@ impl<'a> Ayristirici<'a> {
                 }
                 if DSL_KOMUTLARI.contains(&katli.as_str()) {
                     let ham = self.ham_argumanlar()?;
-                    return Ok(Ifade::Dsl { ad: katli, ham });
+                    let argumanlar = dsl_argumanlari(&ham).map(Box::new);
+                    return Ok(Ifade::Dsl {
+                        ad: katli,
+                        ham,
+                        argumanlar,
+                    });
                 }
                 self.ilerle();
                 let (argumanlar, adlandirilmis) = self.argumanlar()?;
@@ -726,6 +734,17 @@ pub(super) fn ayristir(kaynak: &str) -> Result<Vec<Deyim>> {
             )))
         }
     }
+}
+
+/// Model komutunun argümanlarını ifade olarak ayrıştırır. Eski, ifadeye
+/// uymayan biçimlerde (`veri_yukle(veri/x.csv)`) `None` döner.
+pub(super) fn dsl_argumanlari(ham: &str) -> Option<DslArgumanlari> {
+    let kaynak = format!("({ham})");
+    let mut a = Ayristirici::yeni(&kaynak).ok()?;
+    a.bekle("(").ok()?;
+    let sonuc = a.argumanlar().ok()?;
+    a.satir_sonlarini_atla();
+    matches!(a.bak(), Tur::Son).then_some(sonuc)
 }
 
 /// Tek bir ifadeyi ayrıştırır (model komutu argümanları için).

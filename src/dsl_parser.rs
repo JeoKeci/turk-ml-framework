@@ -3,6 +3,7 @@
 //! Yorumlayıcı sözdizimini (`model_olustur()`, `katman_ekle(...)`, …) doğrular
 //! ve hataları satır/sütun konumuyla bildirir.
 
+use crate::arguman::{Arg, Argumanlar};
 use crate::error::{Result, TurkError};
 
 /// Ayrıştırılmış DSL komutu
@@ -80,6 +81,59 @@ pub enum DslKomut {
     OnnxIceAktar {
         icerik: String,
     },
+}
+
+impl DslKomut {
+    /// Komutun kanonik adı ve yapılandırılmış argümanları.
+    pub fn ad_ve_argumanlar(self) -> (&'static str, Argumanlar) {
+        use DslKomut as K;
+        let m = |icerik: &str| Argumanlar::metinden(icerik);
+        let metin = |m: String| Arg::Metin(m);
+        match self {
+            K::ModelOlustur => ("model_olustur", Argumanlar::default()),
+            K::ModelBilgisi => ("model_bilgisi", Argumanlar::default()),
+            K::CihazBilgisi => ("cihaz_bilgisi", Argumanlar::default()),
+            K::ModelZoo => ("model_zoo", Argumanlar::default()),
+            K::Degerlendir => ("degerlendir", Argumanlar::default()),
+            K::Dogruluk => ("dogruluk", Argumanlar::default()),
+            K::KatmanEkle { icerik } => ("katman_ekle", m(&icerik)),
+            K::Derle { icerik } => ("derle", m(&icerik)),
+            K::Egit { icerik } => ("egit", m(&icerik)),
+            K::VeriYukle { icerik } => ("veri_yukle", m(&icerik)),
+            K::Kaydet { icerik } => ("kaydet", m(&icerik)),
+            K::Yukle { icerik } => ("yukle", m(&icerik)),
+            K::ModeliIkiliKaydet { icerik } => ("modeli_ikili_kaydet", m(&icerik)),
+            K::ModeliIkiliYukle { icerik } => ("modeli_ikili_yukle", m(&icerik)),
+            K::Tahmin { icerik } => ("tahmin", m(&icerik)),
+            K::MetinVeriYukle { icerik } => ("metin_veri_yukle", m(&icerik)),
+            K::TahminMetin { icerik } => ("tahmin_metin", m(&icerik)),
+            K::SozlukKaydet { icerik } => ("sozluk_kaydet", m(&icerik)),
+            K::SozlukYukle { icerik } => ("sozluk_yukle", m(&icerik)),
+            K::Tohum { icerik } => ("tohum", m(&icerik)),
+            K::OnnxIceAktar { icerik } => ("onnx_ice_aktar", m(&icerik)),
+            K::OnnxDisaAktar { dosya } => (
+                "onnx_disa_aktar",
+                Argumanlar {
+                    konumsal: vec![metin(dosya)],
+                    adlandirilmis: Vec::new(),
+                },
+            ),
+            K::ModelIndir { id, hedef } => (
+                "model_indir",
+                Argumanlar {
+                    konumsal: std::iter::once(metin(id)).chain(hedef.map(metin)).collect(),
+                    adlandirilmis: Vec::new(),
+                },
+            ),
+            K::ModelCalistir { id } => (
+                "model_calistir",
+                Argumanlar {
+                    konumsal: vec![metin(id)],
+                    adlandirilmis: Vec::new(),
+                },
+            ),
+        }
+    }
 }
 
 /// Tek satırlık komutu ayrıştırır.

@@ -7,13 +7,14 @@
 //!
 //! 1. `Layer` trait'ini implement eden bir struct yaz.
 //! 2. `KatmanKayit::global()` içinde `.kaydet(...)` ile iki fonksiyon sağla:
-//!    - **DSL üreteci**: `fn(params: &str) -> Result<Box<dyn Layer>>`
+//!    - **DSL üreteci**: `fn(argumanlar: &Argumanlar) -> Result<Box<dyn Layer>>`
 //!    - **JSON yükleyici**: `fn(ld: &KatmanYukleVerisi) -> Result<Box<dyn Layer>>`
 //! 3. Artık `.turk` dosyalarında o isimleri kullanabilirsin.
 use std::collections::HashMap;
 use std::sync::OnceLock;
 
 use crate::aktivasyon::Activation;
+use crate::arguman::{Arg, Argumanlar};
 use crate::cnn::{Conv1D, Conv2D, Flatten, MaxPool2D};
 use crate::dikkat::OzDikkat;
 use crate::error::{Result, TurkError};
@@ -108,9 +109,8 @@ impl KatmanYukleVerisi {
 
 // ─── Fabrika Fonksiyon Tipleri ─────────────────────────────────────────────
 
-/// DSL parametrelerinden katman üretir.
-///   Girdi: ham parametre string'i ("2, 8, relu" gibi)
-pub type DslUreteciFn = fn(params: &str) -> Result<Box<dyn Layer>>;
+/// Argümanlardan katman üretir (`yogun(2, 8, relu)` → `[2, 8, relu]`).
+pub type DslUreteciFn = fn(argumanlar: &Argumanlar) -> Result<Box<dyn Layer>>;
 
 /// JSON verisinden katman geri yükler.
 pub type JsonYukleyiciFn = fn(veri: &KatmanYukleVerisi) -> Result<Box<dyn Layer>>;
@@ -152,13 +152,17 @@ impl KatmanKayit {
         self
     }
 
-    /// DSL parametrelerinden katman üretir.
-    /// `tip`: DSL anahtar kelimesi (ör. "yogun")
-    /// `params`: parantez içindeki ham parametre dizesi
+    /// Eski metin biçimli parametrelerden katman üretir: `dsl_olustur("yogun", "2, 8, relu")`.
     pub fn dsl_olustur(&self, tip: &str, params: &str) -> Result<Box<dyn Layer>> {
+        self.olustur(tip, &Argumanlar::metinden(params))
+    }
+
+    /// Katman türü adı ve argümanlardan katman üretir.
+    /// `tip`: DSL anahtar kelimesi (ör. "yogun")
+    pub fn olustur(&self, tip: &str, argumanlar: &Argumanlar) -> Result<Box<dyn Layer>> {
         let anahtar = tip.trim().to_lowercase();
         match self.dsl.get(&anahtar) {
-            Some(f) => f(params),
+            Some(f) => f(argumanlar),
             None => Err(TurkError::SyntaxError(format!(
                 "Bilinmeyen katman tipi: '{tip}'. \
                  Kayıtlı tipler: {}",
@@ -253,81 +257,39 @@ impl KatmanKayit {
     }
 }
 
-/// `kelime=1000, boyut=32` veya konumsal `1000, 32` parametrelerini çözer.
-/// Parametre listesini doğrular: yalnızca `izinli` adlı parametrelere ve en
-/// fazla `azami_konumsal` konumsal değere izin verir. Yazım hatalı ya da
-/// desteklenmeyen parametreler sessizce yok sayılmak yerine açık hata verir.
-fn parametre_kontrol(ad: &str, params: &str, izinli: &[&str], azami_konumsal: usize) -> Result<()> {
-    let mut konumsal = 0usize;
-    for part in params.split(',').map(str::trim).filter(|p| !p.is_empty()) {
-        match part.split_once('=') {
-            Some((k, _)) => {
-                let anahtar = k.trim().trim_matches('"').to_lowercase();
-                if !izinli.contains(&anahtar.as_str()) {
-                    let gecerli = if izinli.is_empty() {
-                        "bu katman yalnızca konumsal parametre alır".to_string()
-                    } else {
-                        format!("geçerli adlar: {}", izinli.join(", "))
-                    };
-                    return Err(TurkError::SyntaxError(format!(
-                        "{ad}: bilinmeyen parametre '{anahtar}' ({gecerli})"
-                    )));
-                }
-            }
-            None => konumsal += 1,
-        }
+/// Konumsal argümanların metin biçimleri. Hiç argüman yoksa tek bir boş
+/// metin döner (hata mesajları eski biçimle aynı kalsın diye).
+fn parcalar(a: &Argumanlar) -> Vec<String> {
+    if a.konumsal.is_empty() {
+        vec![String::new()]
+    } else {
+        a.konumsal.iter().map(Arg::metin).collect()
     }
-    if konumsal > azami_konumsal {
-        return Err(TurkError::SyntaxError(format!(
-            "{ad}: en fazla {azami_konumsal} konumsal parametre alır, {konumsal} verildi"
-        )));
-    }
-    Ok(())
 }
 
-fn named_or_pos_usize(params: &str) -> Result<(HashMap<String, usize>, Vec<usize>)> {
-    let mut named = HashMap::new();
-    let mut positional = Vec::new();
-    for part in params.split(',') {
-        let part = part.trim();
-        if part.is_empty() {
-            continue;
-        }
-        if let Some((k, v)) = part.split_once('=') {
-            let key = k.trim().trim_matches('"').to_lowercase();
-            // yalnızca tamsayı değerleri named usize haritasına
-            if let Ok(val) = v.trim().trim_matches('"').parse::<usize>() {
-                named.insert(key, val);
-            }
-            continue;
-        }
-        if let Ok(val) = part.parse::<usize>() {
-            positional.push(val);
-        }
-        // aktivasyon string'leri yok sayılır
-    }
+/// Adlandırılmış ve konumsal tam sayı argümanları (aktivasyon gibi metinler atlanır).
+fn named_or_pos_usize(a: &Argumanlar) -> Result<(HashMap<String, usize>, Vec<usize>)> {
+    let named = a
+        .adlandirilmis
+        .iter()
+        .filter_map(|(k, d)| d.tamsayi().map(|v| (k.clone(), v)))
+        .collect();
+    let positional = a.konumsal.iter().filter_map(Arg::tamsayi).collect();
     Ok((named, positional))
 }
 
-fn named_str_map(params: &str) -> HashMap<String, String> {
-    let mut m = HashMap::new();
-    for part in params.split(',') {
-        let part = part.trim();
-        if let Some((k, v)) = part.split_once('=') {
-            m.insert(
-                k.trim().trim_matches('"').to_lowercase(),
-                v.trim().trim_matches('"').to_string(),
-            );
-        }
-    }
-    m
+fn named_str_map(a: &Argumanlar) -> HashMap<String, String> {
+    a.adlandirilmis
+        .iter()
+        .map(|(k, d)| (k.clone(), d.metin()))
+        .collect()
 }
 
 // ─── Dense üreteci / yükleyicisi ───────────────────────────────────────────
 
-fn uret_yogun(params: &str) -> Result<Box<dyn Layer>> {
-    parametre_kontrol("yogun", params, &[], 3)?;
-    let parts: Vec<&str> = params.split(',').map(str::trim).collect();
+fn uret_yogun(a: &Argumanlar) -> Result<Box<dyn Layer>> {
+    a.denetle("yogun", &[], 3)?;
+    let parts = parcalar(a);
     if parts.len() < 2 {
         return Err(TurkError::SyntaxError(
             "yogun katman en az 2 parametre gerektirir: (girdi, cikti [, aktivasyon])".into(),
@@ -394,12 +356,13 @@ fn yukle_dense(veri: &KatmanYukleVerisi) -> Result<Box<dyn Layer>> {
 
 // ─── Dropout üreteci / yükleyicisi ─────────────────────────────────────────
 
-fn uret_dropout(params: &str) -> Result<Box<dyn Layer>> {
-    parametre_kontrol("dropout", params, &[], 1)?;
-    let oran = params
+fn uret_dropout(a: &Argumanlar) -> Result<Box<dyn Layer>> {
+    a.denetle("dropout", &[], 1)?;
+    let metin = parcalar(a).swap_remove(0);
+    let oran = metin
         .trim()
         .parse::<Float>()
-        .map_err(|_| TurkError::SyntaxError(format!("Dropout oranı sayı olmalıdır: '{params}'")))?;
+        .map_err(|_| TurkError::SyntaxError(format!("Dropout oranı sayı olmalıdır: '{metin}'")))?;
     if !(0.0..1.0).contains(&oran) {
         return Err(TurkError::ValueError(
             "Dropout oranı [0, 1) aralığında olmalıdır".into(),
@@ -429,9 +392,9 @@ fn sekil_hatasi(sekil: (usize, usize), gelen: usize) -> TurkError {
 // ─── PReLU üreteci / yükleyicisi ────────────────────────────────────────────
 
 /// `prelu(özellik)` veya `prelu(özellik, alfa)`.
-fn uret_prelu(params: &str) -> Result<Box<dyn Layer>> {
-    parametre_kontrol("prelu", params, &[], 2)?;
-    let parts: Vec<&str> = params.split(',').map(str::trim).collect();
+fn uret_prelu(a: &Argumanlar) -> Result<Box<dyn Layer>> {
+    a.denetle("prelu", &[], 2)?;
+    let parts = parcalar(a);
     let n = parts[0].parse::<usize>().map_err(|_| {
         TurkError::SyntaxError(format!(
             "prelu: özellik sayısı tamsayı olmalıdır: '{}'",
@@ -462,9 +425,9 @@ fn yukle_prelu(veri: &KatmanYukleVerisi) -> Result<Box<dyn Layer>> {
 
 // ─── BatchNormalization üreteci / yükleyicisi ───────────────────────────────
 
-fn uret_batch_norm(params: &str) -> Result<Box<dyn Layer>> {
-    parametre_kontrol("batch_norm", params, &[], 3)?;
-    let parts: Vec<&str> = params.split(',').map(str::trim).collect();
+fn uret_batch_norm(a: &Argumanlar) -> Result<Box<dyn Layer>> {
+    a.denetle("batch_norm", &[], 3)?;
+    let parts = parcalar(a);
     let nf = parts[0].parse::<usize>().map_err(|_| {
         TurkError::SyntaxError(format!(
             "batch_norm: özellik sayısı tamsayı olmalıdır: '{}'",
@@ -533,9 +496,9 @@ fn yukle_batch_norm(veri: &KatmanYukleVerisi) -> Result<Box<dyn Layer>> {
 // ─── Conv2D üreteci / yükleyicisi ───────────────────────────────────────────
 
 /// `conv2d(in_h, in_w, in_c, filtre, kernel [, aktivasyon])`
-fn uret_conv2d(params: &str) -> Result<Box<dyn Layer>> {
-    parametre_kontrol("conv2d", params, &[], 6)?;
-    let parts: Vec<&str> = params.split(',').map(str::trim).collect();
+fn uret_conv2d(a: &Argumanlar) -> Result<Box<dyn Layer>> {
+    a.denetle("conv2d", &[], 6)?;
+    let parts = parcalar(a);
     if parts.len() < 5 {
         return Err(TurkError::SyntaxError(
             "conv2d: conv2d(yukseklik, genislik, kanal, filtre, cekirdek [, aktivasyon])".into(),
@@ -599,9 +562,9 @@ fn yukle_conv2d(veri: &KatmanYukleVerisi) -> Result<Box<dyn Layer>> {
 // ─── MaxPool2D üreteci / yükleyicisi ────────────────────────────────────────
 
 /// `maxpool(in_h, in_w, kanal, havuz_boyutu)`
-fn uret_maxpool(params: &str) -> Result<Box<dyn Layer>> {
-    parametre_kontrol("maxpool", params, &[], 4)?;
-    let parts: Vec<&str> = params.split(',').map(str::trim).collect();
+fn uret_maxpool(a: &Argumanlar) -> Result<Box<dyn Layer>> {
+    a.denetle("maxpool", &[], 4)?;
+    let parts = parcalar(a);
     if parts.len() < 4 {
         return Err(TurkError::SyntaxError(
             "maxpool: maxpool(yukseklik, genislik, kanal, havuz)".into(),
@@ -632,11 +595,13 @@ fn yukle_maxpool(veri: &KatmanYukleVerisi) -> Result<Box<dyn Layer>> {
 
 // ─── Flatten üreteci / yükleyicisi ──────────────────────────────────────────
 
-fn uret_flatten(params: &str) -> Result<Box<dyn Layer>> {
-    parametre_kontrol("flatten", params, &[], 1)?;
-    let size = params.trim().parse::<usize>().map_err(|_| {
-        TurkError::SyntaxError(format!("flatten: boyut tamsayı olmalı: '{params}'"))
-    })?;
+fn uret_flatten(a: &Argumanlar) -> Result<Box<dyn Layer>> {
+    a.denetle("flatten", &[], 1)?;
+    let metin = parcalar(a).swap_remove(0);
+    let size = metin
+        .trim()
+        .parse::<usize>()
+        .map_err(|_| TurkError::SyntaxError(format!("flatten: boyut tamsayı olmalı: '{metin}'")))?;
     if size == 0 {
         return Err(TurkError::LayerError("flatten: boyut sıfır olamaz".into()));
     }
@@ -655,10 +620,9 @@ fn yukle_flatten(veri: &KatmanYukleVerisi) -> Result<Box<dyn Layer>> {
 // ─── Embedding / gommeli ────────────────────────────────────────────────────
 
 /// `gommeli(kelime=1000, boyut=32 [, sekans=1])` veya `gommeli(1000, 32 [, 1])`
-fn uret_gommeli(params: &str) -> Result<Box<dyn Layer>> {
-    parametre_kontrol(
+fn uret_gommeli(a: &Argumanlar) -> Result<Box<dyn Layer>> {
+    a.denetle(
         "gommeli",
-        params,
         &[
             "kelime",
             "vocab",
@@ -670,7 +634,7 @@ fn uret_gommeli(params: &str) -> Result<Box<dyn Layer>> {
         ],
         3,
     )?;
-    let (named, pos) = named_or_pos_usize(params)?;
+    let (named, pos) = named_or_pos_usize(a)?;
     let kelime = named
         .get("kelime")
         .or(named.get("vocab"))
@@ -728,10 +692,9 @@ fn yukle_gommeli(veri: &KatmanYukleVerisi) -> Result<Box<dyn Layer>> {
 
 /// `lstm(giris=8, gizli=16, sekans=10 [, dizi_dondur=evet])`
 /// veya konumsal `lstm(8, 16, 10)`.
-fn uret_tekrarlayan(hucre: HucreTuru, ad: &str, params: &str) -> Result<Box<dyn Layer>> {
-    parametre_kontrol(
+fn uret_tekrarlayan(hucre: HucreTuru, ad: &str, a: &Argumanlar) -> Result<Box<dyn Layer>> {
+    a.denetle(
         ad,
-        params,
         &[
             "giris",
             "girdi",
@@ -748,8 +711,8 @@ fn uret_tekrarlayan(hucre: HucreTuru, ad: &str, params: &str) -> Result<Box<dyn 
         ],
         3,
     )?;
-    let (named, pos) = named_or_pos_usize(params)?;
-    let strs = named_str_map(params);
+    let (named, pos) = named_or_pos_usize(a)?;
+    let strs = named_str_map(a);
     let al = |anahtarlar: &[&str], sira: usize| -> Result<usize> {
         anahtarlar
             .iter()
@@ -779,14 +742,14 @@ fn uret_tekrarlayan(hucre: HucreTuru, ad: &str, params: &str) -> Result<Box<dyn 
     )?))
 }
 
-fn uret_rnn(params: &str) -> Result<Box<dyn Layer>> {
-    uret_tekrarlayan(HucreTuru::Basit, "rnn", params)
+fn uret_rnn(a: &Argumanlar) -> Result<Box<dyn Layer>> {
+    uret_tekrarlayan(HucreTuru::Basit, "rnn", a)
 }
-fn uret_lstm(params: &str) -> Result<Box<dyn Layer>> {
-    uret_tekrarlayan(HucreTuru::Lstm, "lstm", params)
+fn uret_lstm(a: &Argumanlar) -> Result<Box<dyn Layer>> {
+    uret_tekrarlayan(HucreTuru::Lstm, "lstm", a)
 }
-fn uret_gru(params: &str) -> Result<Box<dyn Layer>> {
-    uret_tekrarlayan(HucreTuru::Gru, "gru", params)
+fn uret_gru(a: &Argumanlar) -> Result<Box<dyn Layer>> {
+    uret_tekrarlayan(HucreTuru::Gru, "gru", a)
 }
 
 fn yukle_tekrarlayan(veri: &KatmanYukleVerisi) -> Result<Box<dyn Layer>> {
@@ -840,10 +803,9 @@ fn evet_hayir(ad: &str, anahtar: &str, deger: Option<&String>) -> Result<bool> {
 }
 
 /// `dikkat(giris=16, sekans=20 [, boyut=16, dizi_dondur=evet, konum=hayir])`
-fn uret_dikkat(params: &str) -> Result<Box<dyn Layer>> {
-    parametre_kontrol(
+fn uret_dikkat(a: &Argumanlar) -> Result<Box<dyn Layer>> {
+    a.denetle(
         "dikkat",
-        params,
         &[
             "giris",
             "girdi",
@@ -856,8 +818,8 @@ fn uret_dikkat(params: &str) -> Result<Box<dyn Layer>> {
         ],
         3,
     )?;
-    let (named, pos) = named_or_pos_usize(params)?;
-    let strs = named_str_map(params);
+    let (named, pos) = named_or_pos_usize(a)?;
+    let strs = named_str_map(a);
     let giris = named
         .get("giris")
         .or(named.get("girdi"))
@@ -917,10 +879,9 @@ fn yukle_dikkat(veri: &KatmanYukleVerisi) -> Result<Box<dyn Layer>> {
 // ─── Conv1D / evrisim1d ─────────────────────────────────────────────────────
 
 /// `evrisim1d(giris=1, cikis=8, cekirdek=3 [, adim=1, uzunluk=16, aktivasyon=relu])`
-fn uret_evrisim1d(params: &str) -> Result<Box<dyn Layer>> {
-    parametre_kontrol(
+fn uret_evrisim1d(a: &Argumanlar) -> Result<Box<dyn Layer>> {
+    a.denetle(
         "conv1d",
-        params,
         &[
             "giris",
             "giris_kanal",
@@ -940,8 +901,8 @@ fn uret_evrisim1d(params: &str) -> Result<Box<dyn Layer>> {
         ],
         6,
     )?;
-    let (named, pos) = named_or_pos_usize(params)?;
-    let strs = named_str_map(params);
+    let (named, pos) = named_or_pos_usize(a)?;
+    let strs = named_str_map(a);
     let giris = named
         .get("giris")
         .or(named.get("giris_kanal"))
@@ -981,12 +942,10 @@ fn uret_evrisim1d(params: &str) -> Result<Box<dyn Layer>> {
         .cloned()
         .or_else(|| {
             // son konumsal string aktivasyon olabilir
-            params
-                .split(',')
-                .map(str::trim)
-                .filter(|p| p.parse::<usize>().is_err() && !p.contains('='))
-                .map(|s| s.trim_matches('"').to_string())
-                .next()
+            a.konumsal
+                .iter()
+                .find(|d| d.tamsayi().is_none())
+                .map(Arg::metin)
         })
         .unwrap_or_else(|| "relu".into());
     let akt = Activation::from_str(&akt_str)?;
@@ -1213,7 +1172,7 @@ mod tests {
         ozel_kayit.kaydet(
             "ozel_katman",
             |p| {
-                let boyut = p.trim().parse::<usize>().unwrap_or(4);
+                let boyut = p.konum(0).and_then(Arg::tamsayi).unwrap_or(4);
                 Ok(Box::new(OzelKatman { boyut }))
             },
             "OzelKatman",

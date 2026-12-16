@@ -30,9 +30,10 @@ use std::collections::HashMap;
 use std::fmt;
 use std::rc::Rc;
 
+use nesne::Nesne;
+
 mod ayristirici;
-#[cfg(test)]
-mod eski;
+mod nesne;
 mod sozcuk;
 
 /// En fazla iç içe işlev çağrısı (sonsuz özyinelemeye karşı).
@@ -89,6 +90,14 @@ pub enum Deger {
     Sozluk(Vec<(String, Deger)>),
     /// Değişmez demet: `(28, 28)`
     Demet(Vec<Deger>),
+    /// `Model(...)`
+    Model(Nesne<nesne::ModelNesnesi>),
+    /// `Katman.Yogun(64, aktivasyon="relu")`
+    Katman(Nesne<nesne::KatmanTarifi>),
+    /// `veri_yukle(...)` sonucu
+    Veri(Nesne<nesne::VeriNesnesi>),
+    /// `Adam(0.001)`
+    Optimizer(Nesne<nesne::OptimizerTarifi>),
     Yok,
 }
 
@@ -101,6 +110,10 @@ impl Deger {
             Deger::Liste(_) => "liste",
             Deger::Sozluk(_) => "sözlük",
             Deger::Demet(_) => "demet",
+            Deger::Model(_) => "model",
+            Deger::Katman(_) => "katman",
+            Deger::Veri(_) => "veri",
+            Deger::Optimizer(_) => "optimizer",
             Deger::Yok => "yok",
         }
     }
@@ -113,6 +126,7 @@ impl Deger {
             Deger::Mantiksal(b) => *b,
             Deger::Liste(l) | Deger::Demet(l) => !l.is_empty(),
             Deger::Sozluk(s) => !s.is_empty(),
+            Deger::Model(_) | Deger::Katman(_) | Deger::Veri(_) | Deger::Optimizer(_) => true,
             Deger::Yok => false,
         }
     }
@@ -141,7 +155,11 @@ impl Deger {
                     .collect::<Vec<_>>()
                     .join(", ")
             ),
-            Deger::Sozluk(_) => format!("\"{}\"", self.to_string().replace('"', "\\\"")),
+            Deger::Sozluk(_) | Deger::Model(_) | Deger::Veri(_) => {
+                format!("\"{}\"", self.to_string().replace('"', "\\\""))
+            }
+            Deger::Katman(k) => format!("{}({})", katla(&k.ad), k.argumanlar.kaynak()),
+            Deger::Optimizer(o) => format!("{}({})", katla(&o.ad), o.argumanlar.kaynak()),
             Deger::Yok => "yok".to_string(),
         }
     }
@@ -172,11 +190,15 @@ impl fmt::Display for Deger {
                     if i > 0 {
                         write!(f, ", ")?;
                     }
-                    write!(f, "\"{k}\": ")?;
+                    write!(f, "{}: ", tirnakla(k))?;
                     oge_yaz(f, d)?;
                 }
                 write!(f, "}}")
             }
+            Deger::Model(m) => write!(f, "{}", nesne::model_metni(m)),
+            Deger::Katman(k) => write!(f, "{}", nesne::katman_metni(k)),
+            Deger::Veri(v) => write!(f, "{}", nesne::veri_metni(v)),
+            Deger::Optimizer(o) => write!(f, "{}", nesne::optimizer_metni(o)),
             Deger::Yok => write!(f, "yok"),
         }
     }
@@ -185,9 +207,27 @@ impl fmt::Display for Deger {
 /// Bir topluluğun içindeki öğe: metinler tırnaklı yazılır.
 fn oge_yaz(f: &mut fmt::Formatter<'_>, d: &Deger) -> fmt::Result {
     match d {
-        Deger::Metin(m) => write!(f, "\"{m}\""),
+        Deger::Metin(m) => write!(f, "{}", tirnakla(m)),
         diger => write!(f, "{diger}"),
     }
+}
+
+/// Metni, betikte yeniden yazılabilecek biçimde tırnak içine alır:
+/// `"` ve `\` kaçışlanır, satır sonu ve sekme `\n`/`\t` olur.
+fn tirnakla(m: &str) -> String {
+    let mut s = String::with_capacity(m.len() + 2);
+    s.push('"');
+    for c in m.chars() {
+        match c {
+            '"' => s.push_str("\\\""),
+            '\\' => s.push_str("\\\\"),
+            '\n' => s.push_str("\\n"),
+            '\t' => s.push_str("\\t"),
+            c => s.push(c),
+        }
+    }
+    s.push('"');
+    s
 }
 
 fn ogeleri_yaz(f: &mut fmt::Formatter<'_>, l: &[Deger]) -> fmt::Result {
@@ -850,9 +890,18 @@ impl Yorumlayici<'_, '_> {
                     .map(|o| self.degerlendir(o, satir))
                     .collect::<Result<_>>()?,
             ),
-            Ifade::Uye(nesne, ad) => {
-                let nesne = self.degerlendir(nesne, satir)?;
-                uye(nesne, ad, satir)?
+            Ifade::Uye(n, ad) => {
+                if self.katman_ad_alani_mi(n) {
+                    return Err(tip_hatasi(
+                        satir,
+                        format!("Katman.{ad} bir katman kurucusu; Katman.{ad}(...) yazın"),
+                    ));
+                }
+                let n = self.degerlendir(n, satir)?;
+                match nesne::uye(&n, ad, satir) {
+                    Some(sonuc) => sonuc?,
+                    None => uye(n, ad, satir)?,
+                }
             }
             Ifade::Yontem {
                 nesne,
@@ -860,11 +909,28 @@ impl Yorumlayici<'_, '_> {
                 argumanlar,
                 adlandirilmis,
             } => {
+                if self.katman_ad_alani_mi(nesne) {
+                    let a = self.argumanlari_hesapla(argumanlar, adlandirilmis, satir)?;
+                    return Ok(nesne::katman_kur(ad, a));
+                }
                 let nesne = self.degerlendir(nesne, satir)?;
                 let degerler = argumanlar
                     .iter()
                     .map(|a| self.degerlendir(a, satir))
                     .collect::<Result<Vec<_>>>()?;
+                if let Deger::Model(m) = &nesne {
+                    let adli = adlandirilmis
+                        .iter()
+                        .map(|(k, i)| Ok((k.clone(), self.degerlendir(i, satir)?)))
+                        .collect::<Result<Vec<_>>>()?;
+                    let kontrol = self.kontrol;
+                    (self.gozlemci)(BetikOlay::KomutBasliyor {
+                        satir,
+                        kaynak: &format!("model.{ad}(...)"),
+                    });
+                    self.ozet.komut_sayisi += 1;
+                    return nesne::model_yontemi(self.dil, m, ad, &degerler, &adli, satir, kontrol);
+                }
                 if let Some((a, _)) = adlandirilmis.first() {
                     return Err(tip_hatasi(
                         satir,
@@ -919,6 +985,10 @@ impl Yorumlayici<'_, '_> {
                 argumanlar,
             } => {
                 let deger = self.dsl_calistir(ad, ham, argumanlar.as_deref(), satir, None)?;
+                if ad == "veri_yukle" {
+                    // `veri = veri_yukle(...)`: yüklenen veri bir değer olur
+                    return Ok(nesne::veri_degeri(self.dil, Some(&Arg::Metin(ham.clone()))));
+                }
                 Deger::from(&deger)
             }
             Ifade::Cagri {
@@ -926,6 +996,26 @@ impl Yorumlayici<'_, '_> {
                 argumanlar,
                 adlandirilmis,
             } => {
+                let katli = katla(ad);
+                if !self.islevler.contains_key(&katli) {
+                    if katli == "model" {
+                        if let Some((a, _)) = adlandirilmis.first() {
+                            return Err(tip_hatasi(
+                                satir,
+                                format!("Model(...) adlandırılmış argüman almaz ('{a}')"),
+                            ));
+                        }
+                        let katmanlar = argumanlar
+                            .iter()
+                            .map(|a| self.degerlendir(a, satir))
+                            .collect::<Result<Vec<_>>>()?;
+                        return nesne::model_kur(&katmanlar, satir);
+                    }
+                    if nesne::OPTIMIZERLER.contains(&katli.as_str()) {
+                        let a = self.argumanlari_hesapla(argumanlar, adlandirilmis, satir)?;
+                        return Ok(nesne::optimizer_kur(ad, a).expect("optimizer adı"));
+                    }
+                }
                 let degerler = argumanlar
                     .iter()
                     .map(|a| self.degerlendir(a, satir))
@@ -939,6 +1029,29 @@ impl Yorumlayici<'_, '_> {
                 self.cagir(ad, degerler, satir)?
             }
         })
+    }
+
+    /// `Katman` tanımsız bir ad olarak mı kullanılıyor (`Katman.Yogun(...)`)?
+    fn katman_ad_alani_mi(&self, ifade: &Ifade) -> bool {
+        matches!(ifade, Ifade::Degisken(ad) if katla(ad) == "katman" && self.oku(ad).is_none())
+    }
+
+    /// Kurucu argümanları (`Katman.Yogun(64, aktivasyon="relu")`, `Adam(0.001)`).
+    fn argumanlari_hesapla(
+        &mut self,
+        konumsal: &[Ifade],
+        adlandirilmis: &[(String, Ifade)],
+        satir: usize,
+    ) -> Result<Argumanlar> {
+        let mut a = Argumanlar::default();
+        for i in konumsal {
+            a.konumsal.push(self.arg_degerlendir(i, satir)?);
+        }
+        for (k, i) in adlandirilmis {
+            a.adlandirilmis
+                .push((katla(k), self.arg_degerlendir(i, satir)?));
+        }
+        Ok(a)
     }
 
     fn cagir(&mut self, ad: &str, argumanlar: Vec<Deger>, satir: usize) -> Result<Deger> {
@@ -995,6 +1108,14 @@ impl Yorumlayici<'_, '_> {
         satir: usize,
         kaynak: Option<&str>,
     ) -> Result<Value> {
+        // Değer olarak hesaplanamayan bir argüman varsa (`kaydet(model.json)` gibi
+        // tırnaksız yol) eski metin yolu kullanılır.
+        let ayrik = ayrik.filter(|(konumsal, adlandirilmis)| {
+            konumsal
+                .iter()
+                .chain(adlandirilmis.iter().map(|(_, i)| i))
+                .all(|i| self.arg_uygun(i))
+        });
         let argumanlar = match ayrik {
             Some((konumsal, adlandirilmis)) => {
                 let mut a = Argumanlar::default();
@@ -1022,6 +1143,63 @@ impl Yorumlayici<'_, '_> {
         self.ozet.komut_sayisi += 1;
         self.dil
             .argumanli_komut(ad, &argumanlar, satir, self.kontrol)
+    }
+
+    /// [`Self::arg_degerlendir`] bu ifadeyi hata vermeden çevirebilir mi?
+    fn arg_uygun(&self, ifade: &Ifade) -> bool {
+        match ifade {
+            Ifade::Degisken(_) => true,
+            Ifade::Cagri {
+                ad,
+                argumanlar,
+                adlandirilmis,
+            } if !self.islevler.contains_key(&katla(ad))
+                && !YERLESIK_ISLEVLER.contains(&katla(ad).as_str()) =>
+            {
+                argumanlar
+                    .iter()
+                    .chain(adlandirilmis.iter().map(|(_, i)| i))
+                    .all(|i| self.arg_uygun(i))
+            }
+            Ifade::Liste(l) => l.iter().all(|i| self.arg_uygun(i)),
+            diger => self.tanimli(diger),
+        }
+    }
+
+    /// İfadedeki bütün değişkenler tanımlı mı? (Çağrılar ve yöntemler dahil.)
+    fn tanimli(&self, ifade: &Ifade) -> bool {
+        match ifade {
+            Ifade::Sabit(_) => true,
+            Ifade::Degisken(ad) => self.oku(ad).is_some(),
+            Ifade::Liste(l) | Ifade::Demet(l) => l.iter().all(|o| self.tanimli(o)),
+            Ifade::Sozluk(c) => c.iter().all(|(a, d)| self.tanimli(a) && self.tanimli(d)),
+            Ifade::Degil(i) | Ifade::Eksi(i) => self.tanimli(i),
+            Ifade::Ikili(_, a, b) | Ifade::Indeks(a, b) => self.tanimli(a) && self.tanimli(b),
+            Ifade::Uye(n, _) => self.katman_ad_alani_mi(n) || self.tanimli(n),
+            Ifade::Cagri {
+                argumanlar,
+                adlandirilmis,
+                ..
+            }
+            | Ifade::Yontem {
+                argumanlar,
+                adlandirilmis,
+                ..
+            } => {
+                let nesne_tamam = match ifade {
+                    Ifade::Yontem { nesne, .. } => {
+                        self.katman_ad_alani_mi(nesne) || self.tanimli(nesne)
+                    }
+                    _ => true,
+                };
+                nesne_tamam
+                    && argumanlar
+                        .iter()
+                        .chain(adlandirilmis.iter().map(|(_, i)| i))
+                        .all(|i| self.tanimli(i))
+            }
+            Ifade::Dsl { .. } => true,
+        }
     }
 
     /// Model komutu argümanı: tanımsız adlar (`relu`, `mse`) ve tanınmayan
@@ -1172,7 +1350,15 @@ fn deger_arg(d: &Deger) -> std::result::Result<Arg, String> {
                 .collect::<std::result::Result<_, _>>()?,
         ),
         Deger::Yok => Arg::Yok,
+        Deger::Katman(k) => Arg::Cagri(katla(&k.ad), k.argumanlar.clone()),
+        Deger::Optimizer(o) => Arg::Cagri(katla(&o.ad), o.argumanlar.clone()),
         Deger::Sozluk(_) => return Err("Model komutuna sözlük verilemez".into()),
+        Deger::Model(_) | Deger::Veri(_) => {
+            return Err(format!(
+                "Bu komuta {} değeri verilemez; yöntemini kullanın (ör. model.egit(veri))",
+                d.tur_adi()
+            ))
+        }
     })
 }
 
@@ -2010,6 +2196,13 @@ yazdir(d > 0.9, k < 0.1)
     }
 
     #[test]
+    fn topluluk_icindeki_metinler_kacislanir() {
+        let c = calistir_yakala("d = {\"a\\\"b\": \"c\\\\d\", \"x\\ny\": [\"t\\tu\"]}\nyazdir(d)")
+            .unwrap();
+        assert_eq!(c, vec![r#"{"a\"b": "c\\d", "x\ny": ["t\tu"]}"#]);
+    }
+
+    #[test]
     fn cok_satirli_sozluk() {
         let c = calistir_yakala(
             "ayar = {\n    \"a\": 1,   # yorum\n    \"b\": [1,\n 2],\n}\nyazdir(ayar.b[1] + ayar.a)",
@@ -2223,6 +2416,93 @@ yazdir(uzunluk(tahmin(girdiler)) > 0)
                 .collect(),
         };
         assert_eq!(metinden, betikten);
+    }
+
+    #[test]
+    fn model_ve_katman_degerleri() {
+        let c = calistir_yakala(
+            "k = Katman.Yogun(8, aktivasyon=\"relu\")\n\
+             yazdir(k)\n\
+             m = Model(Katman.Giris(4), k, Katman.Dropout(0.5), Katman.Yogun(2))\n\
+             yazdir(m, m.katman_sayisi, m.parametre_sayisi)\n\
+             yazdir(Adam(0.01), Adam(ogrenme_orani=0.1))\n\
+             yazdir(m == m, Model(Katman.Giris(1), Katman.Yogun(1)) == m)",
+        )
+        .unwrap();
+        assert_eq!(
+            c,
+            vec![
+                "Katman.Yogun(8, aktivasyon=\"relu\")",
+                "<Model: 3 katman, 58 parametre> 3 58",
+                "Adam(0.01) Adam(ogrenme_orani=0.1)",
+                "doğru yanlış",
+            ]
+        );
+    }
+
+    #[test]
+    fn model_degeri_hatalari() {
+        let hata = |k: &str| calistir_yakala(k).unwrap_err().to_string();
+        let e = hata("m = Model(Katman.Yogun(4))");
+        assert!(e.contains("Katman.Giris(n)"), "{e}");
+        let e = hata("m = Model(Katman.Giris(4), 3)");
+        assert!(
+            e.contains("yalnızca katman alır") && e.contains("sayı"),
+            "{e}"
+        );
+        let e = hata("m = Model(Katman.Giris(4), Katman.Yogn(2))");
+        assert!(
+            e.contains("Bilinmeyen katman 'Katman.Yogn'") && e.contains("'yogun'"),
+            "{e}"
+        );
+        let e = hata("m = Model(Katman.Giris(4), Katman.Yogun(2, renk=1))");
+        assert!(e.contains("bilinmeyen parametre 'renk'"), "{e}");
+        let e = hata("m = Model(Katman.Giris(4), Katman.Yogun(2))\nm.egit(3)");
+        assert!(e.contains("veri bekleniyordu"), "{e}");
+        let e = hata("m = Model(Katman.Giris(4), Katman.Yogun(2))\nm.egt()");
+        assert!(
+            e.contains("'egt' yöntemi yok") && e.contains("'egit'"),
+            "{e}"
+        );
+        let e = hata("yazdir(Katman.Yogun)");
+        assert!(e.contains("Katman.Yogun(...)"), "{e}");
+        let e = hata("m = Model(Katman.Giris(4), Katman.Yogun(2))\negit(m, 4)");
+        assert!(e.contains("model.egit(veri)"), "{e}");
+        let e = hata("m = Model(Katman.Giris(2), Katman.Yogun(1))\nveri = veri_yukle(\"xor\")\nyazdir(veri.dogrulama)");
+        assert!(e.contains("doğrulama kümesi yok"), "{e}");
+    }
+
+    #[test]
+    fn eski_katman_ekle_katman_degeri_alir() {
+        // Bütün boyutları verilmiş bir Katman değeri eski komutla da eklenebilir
+        let c = calistir_yakala(
+            "model_olustur()\nk = Katman.Yogun(2, 3, \"relu\")\nkatman_ekle(k)\nyazdir(\"tamam\")",
+        )
+        .unwrap();
+        assert_eq!(c, vec!["tamam"]);
+    }
+
+    #[test]
+    fn tirnaksiz_dosya_yolu_eski_yoldan_gecer() {
+        // `kaydet(model.json)` bir ifade gibi ayrıştırılır ama `model` tanımsız:
+        // argüman eski biçimdeki gibi metin olarak iletilir (statik analizde
+        // dosya yazılmaz).
+        let mut dil = TurkDil::new();
+        let mut komutlar = Vec::new();
+        calistir(
+            &mut dil,
+            "model_olustur()\nkatman_ekle(yogun(2, 1))\nkaydet(model.json)\n\
+             yukle(veri/m.json)\nn = 2\negit(n * 2, uzunluk([1, 2]))",
+            true,
+            &mut |olay| {
+                if let BetikOlay::KomutBasliyor { kaynak, .. } = olay {
+                    komutlar.push(kaynak.to_string());
+                }
+            },
+        )
+        .unwrap_err();
+        // egit derlenmemiş model için hata verir; ondan önceki komutlar geçti
+        assert_eq!(komutlar.len(), 5, "{komutlar:?}");
     }
 
     #[test]

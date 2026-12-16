@@ -15,6 +15,7 @@ planlanan yapılar en sonda ayrı bir bölümde listelenir.
 - [Hata yakalama](#hata-yakalama)
 - [Yerleşik işlevler](#yerleşik-işlevler)
 - [Yöntemler](#yöntemler)
+- [Model, katman ve veri değerleri](#model-katman-ve-veri-değerleri)
 - [Komutlar](#komutlar)
 - [Katmanlar](#katmanlar)
 - [Türkçe metin ve dizi modelleri](#türkçe-metin-ve-dizi-modelleri)
@@ -255,6 +256,63 @@ Yöntemler `deger.yontem(...)` biçiminde çağrılır ve zincirlenebilir:
 | Sözlük | `ekle(anahtar, deger)` | Anahtarı eklenmiş ya da güncellenmiş yeni sözlük | `ayar = ayar.ekle("epoch", 30)` |
 | Hepsi | `uzunluk()` | Öğe ya da karakter sayısı | `"abc".uzunluk()` → `3` |
 
+## Model, katman ve veri değerleri
+
+Model, katman, veri ve optimizer birer değerdir: değişkene atanır, işleve verilir,
+aynı betikte birden çok model yan yana eğitilebilir.
+
+```turk
+veri = veri_yukle("examples/veri/yorumlar.csv", bolme=0.2)
+
+model = Model(
+    Katman.Giris(100),
+    Katman.Yogun(64, aktivasyon="relu"),
+    Katman.Yogun(2, aktivasyon="softmax")
+)
+model.derle(Adam(0.001), kayip="capraz_entropi")
+gecmis = model.egit(veri, epoch=50)
+yazdir(gecmis.son_kayip, model.dogruluk(veri.dogrulama))
+model.kaydet("yorum_modeli.json")
+```
+
+Tam örnek: [`examples/model_degeri.turk`](../examples/model_degeri.turk).
+
+**Katmanlar.** `Katman.Giris(n)` yalnızca giriş boyutunu verir ve modelin ilk öğesidir;
+sonraki katmanlar giriş boyutunu öncekinden alır.
+
+| Değer | Eski komut karşılığı |
+|-------|----------------------|
+| `Katman.Yogun(cikis, aktivasyon="relu")` | `yogun(giris, cikis, "relu")` |
+| `Katman.Dropout(oran)` | `dropout(oran)` |
+| `Katman.BatchNorm([epsilon, momentum])` | `batch_norm(giris, ...)` |
+| `Katman.Duzlestir()` | `flatten(giris)` |
+| `Katman.PReLU([alfa])` | `prelu(giris, ...)` |
+| `Katman.Conv2D(...)`, `Katman.LSTM(...)`, … | Diğer katmanlar eski komuttaki argümanların tamamıyla yazılır |
+
+**Optimizer'lar:** `Adam(oran)`, `AdamW`, `SGD`, `RMSProp`, `Nadam`, `AdaGrad`;
+`Adam(ogrenme_orani=0.001)` de olur.
+
+**Model yöntemleri ve özellikleri:**
+
+| Yöntem | Ne yapar |
+|--------|----------|
+| `model.derle(optimizer, kayip="...", cihaz="...")` | `derle(...)` gibi; optimizer verilmezse `Adam` |
+| `model.egit(veri, epoch=50, batch=32, ...)` | `egit(...)` gibi (`sabir`, `kirp`, `plan`, … aynı); `batch` verilmezse 32. Sözlük döndürür: `son_kayip` ve `epoch` (çalışan epoch sayısı; `sabir` ile erken durursa istenenden az olur) |
+| `model.dogruluk(veri)`, `model.degerlendir(veri)` | Doğruluk / kayıp; verinin doğrulama kümesi varsa o kullanılır |
+| `model.tahmin([[...]])` | `tahmin(...)` gibi |
+| `model.kaydet("model.json")` | JSON olarak kaydeder |
+| `model.ozet()` | Katman özeti (metin) |
+| `model.katman_sayisi`, `model.parametre_sayisi` | Sayı |
+
+**Veri:** `veri = veri_yukle(...)` yüklenen veri setini bir değer olarak verir.
+`veri.dogrulama` doğrulama kümesidir (yalnızca `dogruluk` / `degerlendir` ile);
+`veri.kaynak` dosya adı, `veri.ozellik_sayisi` özellik sayısıdır.
+
+Bir modelin yöntemleri yalnızca kendi modelini kullanır: `model_olustur()` ile kurulan
+etkin model ve `veri_yukle(...)` ile etkin olan veri değişmez. Eski komutlar 0.7.x
+boyunca çalışmaya devam eder; aynı modeli iki biçimde kurmak aynı tohumla aynı kaybı
+verir (`tests/dil_degerleri.rs`).
+
 ## Komutlar
 
 | Komut | Ne yapar | Örnek |
@@ -467,6 +525,5 @@ yapılarla yazılmıştır ve yol haritasının hedefidir.
 | Yapı | Örnek | Hedef |
 |------|-------|-------|
 | Blok model tanımı | `Model Ad { Katman(...) }` | Faz 2 sonrası |
-| Ayrı veri değişkenleri | `Veri x = Veri_Yukle(...)`, `egitim.x` | Faz 2 sonrası |
 | Dosya içe aktarma | `kullan "katmanlar.turk"` | Faz 2 sonrası |
 | Çok başlıklı dikkat, dolgu maskesi, öğrenilen konum gömmeleri | `dikkat(..., baslik=4)` | Sonraki sürüm |

@@ -297,7 +297,7 @@ sonraki katmanlar giriş boyutunu öncekinden alır.
 | Yöntem | Ne yapar |
 |--------|----------|
 | `model.derle(optimizer, kayip="...", cihaz="...")` | `derle(...)` gibi; optimizer verilmezse `Adam` |
-| `model.egit(veri, epoch=50, batch=32, ...)` | `egit(...)` gibi (`sabir`, `kirp`, `plan`, … aynı); `batch` verilmezse 32. Sözlük döndürür: `son_kayip`, `epoch` |
+| `model.egit(veri, epoch=50, batch=32, ...)` | `egit(...)` gibi (`sabir`, `kirp`, `plan`, … aynı); `batch` verilmezse 32. Sözlük döndürür: `son_kayip` ve `epoch` (çalışan epoch sayısı; `sabir` ile erken durursa istenenden az olur) |
 | `model.dogruluk(veri)`, `model.degerlendir(veri)` | Doğruluk / kayıp; verinin doğrulama kümesi varsa o kullanılır |
 | `model.tahmin([[...]])` | `tahmin(...)` gibi |
 | `model.kaydet("model.json")` | JSON olarak kaydeder |

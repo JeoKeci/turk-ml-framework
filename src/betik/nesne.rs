@@ -467,14 +467,14 @@ pub fn model_yontemi(
                 a.adlandirilmis
                     .push(("batch_boyutu".into(), Arg::Sayi(VARSAYILAN_BATCH as f64)));
             }
+            dil.son_egitim_epoch_al();
             let kayip = calistir(dil, "egit", &a, Some(&v))?;
             let son = match kayip {
                 Value::Number(n) => Deger::Sayi(n),
                 _ => Deger::Yok,
             };
-            let epoch = a
-                .al(&["epoch", "epochs"], usize::MAX)
-                .and_then(Arg::tamsayi);
+            // `sabir` ile erken duran eğitimde istenen değil, çalışan epoch sayısı
+            let epoch = dil.son_egitim_epoch_al();
             Ok(Deger::Sozluk(vec![
                 ("son_kayip".into(), son),
                 (

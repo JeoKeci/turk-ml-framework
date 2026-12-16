@@ -109,3 +109,18 @@ yazdir(a.katman_sayisi)
     ));
     assert_eq!(cikti, vec!["1 2 826", "doğru", "1"]);
 }
+
+#[test]
+fn erken_duran_egitim_calisan_epoch_sayisini_verir() {
+    // Öğrenme oranı neredeyse sıfır: doğrulama kaybı iyileşmez, `sabir=2`
+    // üçüncü epoch'ta eğitimi durdurur.
+    let cikti = calistir_yakala(&format!(
+        "tohum(1)\n\
+         veri = veri_yukle(\"{VERI}\", bolme=0.2)\n\
+         m = Model(Katman.Giris(100), Katman.Yogun(2, aktivasyon=\"softmax\"))\n\
+         m.derle(Sgd(0.0000000001), kayip=\"capraz_entropi\")\n\
+         yazdir(m.egit(veri, epoch=50, sabir=2).epoch)\n\
+         yazdir(m.egit(veri, epoch=4).epoch)"
+    ));
+    assert_eq!(cikti, vec!["3", "4"]);
+}

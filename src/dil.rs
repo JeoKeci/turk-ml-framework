@@ -134,6 +134,8 @@ pub struct TurkDil {
     harici_model_bekleniyor: bool,
     /// `metin_veri_yukle` ile eğitilen (ya da `sozluk_yukle` ile yüklenen) tokenizer
     metin_isleyici: Option<MetinIsleyici>,
+    /// Son `egit` çağrısında gerçekten çalışan epoch sayısı (erken durdurma dahil)
+    son_egitim_epoch: Option<usize>,
 }
 
 /// Metin sınıflandırma için tokenizer + dizi uzunluğu + sınıf adları.
@@ -157,6 +159,7 @@ impl TurkDil {
             harici_veri_bekleniyor: false,
             harici_model_bekleniyor: false,
             metin_isleyici: None,
+            son_egitim_epoch: None,
         }
     }
 
@@ -175,6 +178,11 @@ impl TurkDil {
 
     /// Etkin veri setinin adı ve kopyası (`veri = veri_yukle(...)` için).
     /// Statik analizde dosya diskte yoksa `None` döner.
+    /// Son eğitimde çalışan epoch sayısını verir ve sıfırlar.
+    pub(crate) fn son_egitim_epoch_al(&mut self) -> Option<usize> {
+        self.son_egitim_epoch.take()
+    }
+
     pub(crate) fn etkin_veri(&self) -> Option<(String, YukluVeri)> {
         let isim = self.aktif_veri.clone()?;
         let veri = self.veri_setleri.get(&isim)?.clone();
@@ -1346,6 +1354,7 @@ impl TurkDil {
             let _ = std::fs::remove_file(&checkpoint_yolu);
         }
         let history = history_sonuc?;
+        self.son_egitim_epoch = Some(history.epochs_run());
 
         let son_kayip = if veri.val_satir_sayisi() > 0 {
             if let Some((en_iyi_train, en_iyi_val, en_iyi_ep)) = history.en_iyi_val_kayitlari() {

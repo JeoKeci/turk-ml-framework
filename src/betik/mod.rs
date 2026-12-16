@@ -190,7 +190,7 @@ impl fmt::Display for Deger {
                     if i > 0 {
                         write!(f, ", ")?;
                     }
-                    write!(f, "\"{k}\": ")?;
+                    write!(f, "{}: ", tirnakla(k))?;
                     oge_yaz(f, d)?;
                 }
                 write!(f, "}}")
@@ -207,9 +207,27 @@ impl fmt::Display for Deger {
 /// Bir topluluğun içindeki öğe: metinler tırnaklı yazılır.
 fn oge_yaz(f: &mut fmt::Formatter<'_>, d: &Deger) -> fmt::Result {
     match d {
-        Deger::Metin(m) => write!(f, "\"{m}\""),
+        Deger::Metin(m) => write!(f, "{}", tirnakla(m)),
         diger => write!(f, "{diger}"),
     }
+}
+
+/// Metni, betikte yeniden yazılabilecek biçimde tırnak içine alır:
+/// `"` ve `\` kaçışlanır, satır sonu ve sekme `\n`/`\t` olur.
+fn tirnakla(m: &str) -> String {
+    let mut s = String::with_capacity(m.len() + 2);
+    s.push('"');
+    for c in m.chars() {
+        match c {
+            '"' => s.push_str("\\\""),
+            '\\' => s.push_str("\\\\"),
+            '\n' => s.push_str("\\n"),
+            '\t' => s.push_str("\\t"),
+            c => s.push(c),
+        }
+    }
+    s.push('"');
+    s
 }
 
 fn ogeleri_yaz(f: &mut fmt::Formatter<'_>, l: &[Deger]) -> fmt::Result {
@@ -2175,6 +2193,13 @@ yazdir(d > 0.9, k < 0.1)
                 "{} 0 doğru",
             ]
         );
+    }
+
+    #[test]
+    fn topluluk_icindeki_metinler_kacislanir() {
+        let c = calistir_yakala("d = {\"a\\\"b\": \"c\\\\d\", \"x\\ny\": [\"t\\tu\"]}\nyazdir(d)")
+            .unwrap();
+        assert_eq!(c, vec![r#"{"a\"b": "c\\d", "x\ny": ["t\tu"]}"#]);
     }
 
     #[test]

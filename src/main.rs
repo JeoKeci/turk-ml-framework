@@ -9,7 +9,6 @@
 use turk::betik::{self, BetikOlay};
 use turk::dil::Value;
 use turk::error::{Result, TurkError};
-use turk::hata_satirini_goster;
 use turk::model::Sequential;
 use turk::onnx::export_onnx;
 use turk::TurkDil;
@@ -367,26 +366,53 @@ fn dosyayi_calistir(dosya_yolu: &str) -> Result<()> {
     }
 }
 
-/// Hata mesajındaki "Satır N" / "sütun M" bilgisinden kaynak satırını işaretler.
+/// `Satır N, sütun M: mesaj` biçimli satırdan konumu ve mesajı ayıklar.
+fn konum_ayikla(satir: &str) -> Option<(usize, usize, &str)> {
+    let sonra = &satir[satir.find("Satır ")? + "Satır ".len()..];
+    let (no, sonra) = sonra.split_once(", sütun ")?;
+    let (sutun, mesaj) = sonra.split_once(": ")?;
+    Some((no.trim().parse().ok()?, sutun.trim().parse().ok()?, mesaj))
+}
+
+/// Hatayı kaynak satırıyla gösterir. Konumlu (`Satır N, sütun M`) her hata
+/// için satır ve altında `^` işareti; yalnızca satırı bilinen hatada satır.
 fn betik_hatasini_goster(kaynak: &str, e: &TurkError) {
     let mesaj = e.to_string();
-    let sayi_sonrasi = |etiket: &str| -> Option<usize> {
-        let parca = mesaj.split(etiket).nth(1)?;
-        let rakamlar: String = parca.chars().take_while(char::is_ascii_digit).collect();
-        rakamlar.parse().ok()
-    };
-    if let Some(satir_no) = sayi_sonrasi("Satır ") {
-        if let Some(satir) = kaynak.lines().nth(satir_no.saturating_sub(1)) {
-            match sayi_sonrasi("sütun ") {
-                Some(sutun) => eprintln!(
-                    "{}",
-                    hata_satirini_goster(satir.trim(), sutun, &mesaj.replace('\n', " "))
-                ),
-                None => eprintln!("  \x1b[90m{satir_no:>4} │\x1b[0m {}", satir.trim()),
+    let satirlar: Vec<&str> = kaynak.lines().collect();
+    let goster = |no: usize, sutun: Option<usize>| {
+        if let Some(s) = satirlar.get(no.saturating_sub(1)) {
+            eprintln!("  \x1b[90m{no:>4} │\x1b[0m {s}");
+            if let Some(sutun) = sutun {
+                eprintln!(
+                    "  \x1b[90m     │\x1b[0m {}\x1b[31m^\x1b[0m",
+                    " ".repeat(sutun.saturating_sub(1))
+                );
             }
         }
+    };
+    let konumlular: Vec<_> = mesaj.lines().filter_map(konum_ayikla).collect();
+    if konumlular.is_empty() {
+        eprintln!("  \x1b[31m✗\x1b[0m {e}");
+        let satir_no = mesaj.split("Satır ").nth(1).and_then(|p| {
+            p.chars()
+                .take_while(char::is_ascii_digit)
+                .collect::<String>()
+                .parse()
+                .ok()
+        });
+        if let Some(no) = satir_no {
+            goster(no, None);
+        }
+    } else {
+        if konumlular.len() > 1 {
+            eprintln!("  \x1b[31m✗\x1b[0m {}", mesaj.lines().next().unwrap_or(""));
+        }
+        for (no, sutun, m) in konumlular {
+            eprintln!("  \x1b[31m✗\x1b[0m Satır {no}, sütun {sutun}: {m}");
+            goster(no, Some(sutun));
+        }
     }
-    eprintln!("  \x1b[31m✗\x1b[0m {e}\n");
+    eprintln!();
     HATA_GOSTERILDI.store(true, std::sync::atomic::Ordering::Relaxed);
 }
 
@@ -421,7 +447,7 @@ fn dosyayi_kontrol_et(dosya_yolu: &str) -> Result<()> {
             Ok(())
         }
         Err(e) => {
-            eprint!("  \x1b[31m✗ STATİK HATA\x1b[0m ");
+            eprintln!("  \x1b[31m✗ STATİK HATA\x1b[0m");
             betik_hatasini_goster(&icerik, &e);
             Err(e)
         }

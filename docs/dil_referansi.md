@@ -24,14 +24,24 @@ planlanan yapılar en sonda ayrı bir bölümde listelenir.
 
 ## Dosya yapısı
 
-- Bir `.turk` dosyası satır satır çalıştırılır; **her satır bir komuttur**.
+- Bir `.turk` dosyası yukarıdan aşağı çalıştırılır; **bir deyim satır sonunda biter**.
+  `(` ya da `[` açıkken satır sonu deyimi bitirmez; uzun bir çağrı birden çok satıra
+  bölünebilir:
+
+  ```turk
+  katman_ekle(
+      yogun(2, 8, "relu")
+  )
+  ```
+
 - `#` ya da `//` ile başlayan satırlar yorumdur; boş satırlar atlanır.
 - Komutlar `ad(argümanlar)` biçimindedir. Argümanlar virgülle ayrılır:
   - **konumsal**: `egit(200, 4)`
   - **adlandırılmış**: `egit(200, 4, sabir=15)` — `=` ya da `:` kullanılabilir
 - Metinler çift tırnak içinde yazılır: `"relu"`, `"veri.csv"`. Aktivasyon adlarında
   tırnak isteğe bağlıdır (`yogun(2, 8, relu)` da geçerlidir).
-- Hata mesajları satır ve sütun numarası verir.
+- Sözdizimi hataları satır ve sütun numarası verir; `turk check` hatalı satırı gösterip
+  yerin altını `^` ile işaretler. Bir dosyadaki en çok 10 sözdizimi hatası birlikte bildirilir.
 
 ## Çalıştırma ve denetleme
 
@@ -94,7 +104,9 @@ Değer döndüren komutlar: `egit` (son kayıp), `degerlendir()` (MSE kaybı),
 
 ## Koşullar ve döngüler
 
-Bloklar `{` ile başlık satırının sonunda açılır, `}` kendi satırında kapanır.
+Bloklar `{` ile başlık satırının sonunda açılır ve `}` ile kapanır. Kısa bloklar tek
+satırda yazılabilir: `eğer x > 0 { yazdir(x) }`. `değilse` kapanan `}` ile aynı satırda
+ya da bir sonraki satırda gelebilir.
 Anahtar kelimeler Türkçe karakterli ya da karaktersiz yazılabilir.
 
 ```turk

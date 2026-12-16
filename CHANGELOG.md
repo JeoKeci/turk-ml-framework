@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **TÜRK dili: yeni lexer ve parser (0.7.0)** — `.turk` dosyaları artık konumlu sözcüklere
+  bölünüp özyinelemeli iniş parser'ıyla ağaca çevriliyor (`src/betik/sozcuk.rs`,
+  `src/betik/ayristirici.rs`). Parantez ya da köşeli parantez içindeki deyimler birden çok
+  satıra yayılabilir; tek satırlık bloklar (`eğer x { … }`) yazılabilir. Sözdizimi hataları
+  satır ve sütun verir, `turk check` satırı gösterip `^` ile işaretler, bir dosyadaki en çok
+  10 hata birlikte bildirilir. Bütün örnek dosyalarda eski ve yeni parser'ın aynı ağacı
+  ürettiği test ediliyor; bulanık (fuzz) test parser'ın panik etmediğini denetliyor
 - **GPU'da eğitim (wgpu)** — `cihaz=gpu` modelde `fit`, Dense ve Dropout katmanlarından oluşan
   modellerde bir epoch'u bütünüyle GPU'da çalıştırır: veri, ağırlıklar ve optimizer durumu
   epoch boyunca GPU'da kalır, batch'ler GPU'da toplanır, kayıp ve gradyan normu epoch sonunda
@@ -279,6 +286,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `--features f32` ile başarısız olan dikkat testi; CI f32 testlerini de çalıştırır
 - Model Zoo listesinde Türkçe karakterli metinlerde UTF-8 kısaltma paniği
 - Geri çekilmiş (yanked) bağımlılık sürümleri güncellendi
+
+### Removed
+
+- `turk::ast`, `turk::lexer`, `turk::token` modülleri ve `Sequential::from_ast` — hiçbir
+  çalışma yolu tarafından kullanılmayan eski komut ağacı. `.turk` dosyaları `turk::betik`
+  ile çalışır
 
 ## [0.5.0] — 2026-12-14
 

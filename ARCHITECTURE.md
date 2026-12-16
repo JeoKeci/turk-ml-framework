@@ -41,7 +41,8 @@ Bu belge, `turk` crate’inin güncel mimarisini özetler (`Float`, `Sequential`
 
 ## `TurkDil`
 
-1. Lexer / `dsl_parser` → komut AST’si  
+1. `src/betik/sozcuk.rs` (lexer: konumlu sözcükler) → `src/betik/ayristirici.rs` (özyinelemeli
+   iniş parser’ı) → konumlu deyim/ifade ağacı → `src/betik/mod.rs` yorumlayıcısı  
 2. `TurkDil::calistir` → model / veri / eğitim  
 3. Yerleşik veri: `veri_yukle("xor")`, CSV, Model Zoo (native)
 

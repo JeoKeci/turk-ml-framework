@@ -171,6 +171,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Yorumlayıcı hızlandı (ölçülerek)** — yeni `benches/betik_benchmarks.rs` ile: değişkendeki
+  liste/sözlükten `l[i]` ve `ayar.alan` okumak artık bütün değeri kopyalamıyor; `l = l.ekle(x)`
+  yerel ve tipsiz listede yerinde ekliyor; değişken tabloları hızlı karma kullanıyor. 4 çekirdekli
+  Linux'ta: liste/sözlük döngüsü 22,9 ms → 0,70 ms, yapı yöntemleri −29%, özyineleme (fib 18)
+  −22%, sıkı döngü −13%, metin −9%, sözdizimi −5%, anlamsal denetim −8%
+
 - **Göktürk Kokpit güvenlik katmanı** — özellikler korunarak: dosya yazan, kabuk ya da cargo
   çalıştıran, kod düzenleyen araçlar ve bu adımları içeren zincirler onay penceresinde
   «Onayla» denmeden çalışmaz. Yazma yalnızca çalışma kökü (`TURK_CALISMA_KOKU` ile

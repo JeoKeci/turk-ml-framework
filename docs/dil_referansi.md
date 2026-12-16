@@ -12,7 +12,9 @@ planlanan yapılar en sonda ayrı bir bölümde listelenir.
 - [Değişkenler ve ifadeler](#değişkenler-ve-ifadeler)
 - [Koşullar ve döngüler](#koşullar-ve-döngüler)
 - [İşlevler](#işlevler)
+- [Hata yakalama](#hata-yakalama)
 - [Yerleşik işlevler](#yerleşik-işlevler)
+- [Yöntemler](#yöntemler)
 - [Komutlar](#komutlar)
 - [Katmanlar](#katmanlar)
 - [Türkçe metin ve dizi modelleri](#türkçe-metin-ve-dizi-modelleri)
@@ -76,7 +78,28 @@ hazir = dogru               # dogru / yanlış (Türkçe karakterli ya da karakt
 | Metin | `"merhaba"`, `'merhaba'` |
 | Mantıksal | `dogru`, `yanlis` (`doğru`, `yanlış`) |
 | Liste | `[1, 2, 3]`, `[[0, 1], [1, 0]]` |
+| Sözlük | `{"oran": 0.01, "epoch": 20}` |
+| Demet | `(28, 28)`, tek öğeli `(1,)`, boş `()` |
 | Yok | `yok` |
+
+**Sözlük** anahtarları metindir ve yazıldıkları sırayı korur. Bir öğeye
+`ayar["oran"]` ya da kısaca `ayar.oran` ile ulaşılır; olmayan anahtar en yakın
+anahtarı öneren bir hata verir. Sözlük birden çok satıra yazılabilir:
+
+```turk
+ayar = {
+    "oran": 0.01,
+    "epoch": 20,
+}
+yazdir(ayar.epoch * 2)        # 40
+her anahtar için ayar { yazdir(anahtar, ayar[anahtar]) }
+```
+
+**Demet**, değiştirilmeyen sabit uzunluklu bir dizidir: `boyut = (28, 28)`,
+`boyut[0]`. Parantez içinde virgül yoksa (`(2 + 3)`) yalnızca gruplamadır.
+
+Değerler değişmez: `ekle` gibi yöntemler yeni bir değer döndürür, bu yüzden sonucu
+yeniden atayın: `liste = liste.ekle(4)`.
 
 İşleçler, öncelik sırasıyla:
 
@@ -136,7 +159,7 @@ tekrarla 3 {
 | Yapı | Anlamı |
 |------|--------|
 | `eğer k { } değilse eğer k { } değilse { }` | Koşul |
-| `her x için liste { }` | Listenin (ya da metnin karakterlerinin) her öğesi için |
+| `her x için liste { }` | Listenin, demetin, metnin karakterlerinin ya da sözlüğün anahtarlarının her biri için |
 | `tekrarla n { }` | Gövdeyi `n` kez çalıştırır |
 | `kır` / `devam` | Döngüden çık / sonraki tura geç |
 
@@ -164,12 +187,33 @@ yazdir(kare(4))   # 16
 - `döndür` değer döndürür; `döndür` olmayan işlev `yok` döndürür. Özyineleme
   desteklenir (en fazla 200 iç içe çağrı).
 
+## Hata yakalama
+
+`dene` bloğunda bir hata olursa blok orada durur ve `yakala` bloğu çalışır. `yakala`
+sonrasına bir ad yazılırsa hata o ada atanır: `hata.mesaj` açıklama, `hata.tur`
+hatanın türüdür (`Değer hatası`, `Çalıştırma hatası`, …).
+
+```turk
+dene {
+    veri_yukle("yok.csv")
+} yakala hata {
+    yazdir("Veri yüklenemedi:", hata.mesaj)
+}
+
+her oran için [0.1, 0, 0.01] {
+    dene { yazdir(1 / oran) } yakala { yazdir("atlandı") }
+}
+```
+
+`yakala`, `}` ile aynı satırda ya da bir sonraki satırda gelebilir. Sözdizimi hataları
+çalıştırmadan önce bildirildiği için yakalanmaz.
+
 ## Yerleşik işlevler
 
 | İşlev | Ne yapar | Örnek |
 |-------|----------|-------|
 | `yazdir(a, b, ...)` | Değerleri boşlukla ayırarak yazdırır | `yazdir("kayıp:", k)` |
-| `uzunluk(x)` | Liste ya da metin uzunluğu | `uzunluk([1, 2])` → `2` |
+| `uzunluk(x)` | Liste, metin, sözlük ya da demet uzunluğu | `uzunluk([1, 2])` → `2` |
 | `aralik(n)` / `aralik(a, b)` / `aralik(a, b, adim)` | Sayı listesi | `aralik(1, 4)` → `[1, 2, 3]` |
 | `yuvarla(x [, basamak])` | Yuvarlar | `yuvarla(0.12345, 2)` → `0.12` |
 | `mutlak(x)`, `karekok(x)`, `us(x, y)` | Matematik | `us(2, 10)` → `1024` |
@@ -179,6 +223,33 @@ yazdir(kare(4))   # 16
 
 Bilinmeyen bir ad yazıldığında yorumlayıcı en yakın adı önerir:
 `Bilinmeyen işlev 'yazdr' — 'yazdir' mi demek istediniz?`
+
+Kendi işlevleriniz ve yerleşik işlevler yalnızca konumsal argüman alır. `ad=değer`
+biçimi sözdiziminde vardır ve model değerleriyle birlikte kullanılacaktır.
+
+## Yöntemler
+
+Yöntemler `deger.yontem(...)` biçiminde çağrılır ve zincirlenebilir:
+`"  Merhaba ".kirp().buyuk()`. Türkçe karakterli ya da karaktersiz yazılabilir.
+
+| Tür | Yöntem | Ne yapar | Örnek |
+|-----|--------|----------|-------|
+| Metin | `buyuk()`, `kucuk()` | Türkçe kurallarıyla büyük / küçük harf (`i` ↔ `İ`, `ı` ↔ `I`) | `"istanbul".buyuk()` → `"İSTANBUL"` |
+| Metin | `kirp()` | Baştaki ve sondaki boşlukları siler | `" a ".kirp()` → `"a"` |
+| Metin | `bol([ayirici])` | Listeye böler; ayırıcı yoksa boşluklardan | `"a,b".bol(",")` → `["a", "b"]` |
+| Metin | `degistir(eski, yeni)` | Bütün geçişleri değiştirir | `"aba".degistir("a", "e")` → `"ebe"` |
+| Metin | `icerir(x)`, `baslar(x)`, `biter(x)` | Mantıksal sonuç | `"veri.csv".biter(".csv")` → `doğru` |
+| Metin | `bul(x)` | İlk geçişin karakter konumu, yoksa `-1` | `"çiçek".bul("ek")` → `3` |
+| Liste | `ekle(x)` | Sonuna `x` eklenmiş yeni liste | `[1].ekle(2)` → `[1, 2]` |
+| Liste | `sirala()`, `ters()` | Sıralanmış / ters çevrilmiş yeni liste | `[3, 1].sirala()` → `[1, 3]` |
+| Liste | `birlestir([ayirici])` | Öğeleri metin olarak birleştirir | `["a", "b"].birlestir("-")` → `"a-b"` |
+| Liste, demet | `icerir(x)`, `bul(x)` | İçeriyor mu / konumu (`-1`) | `(1, 2).icerir(2)` → `doğru` |
+| Demet | `liste()` | Listeye çevirir | `(1, 2).liste()` → `[1, 2]` |
+| Sözlük | `anahtarlar()`, `degerler()`, `ogeler()` | Liste döndürür (`ogeler`: `(anahtar, değer)` demetleri) | |
+| Sözlük | `icerir(anahtar)` | Anahtar var mı | `ayar.icerir("oran")` |
+| Sözlük | `al(anahtar [, varsayilan])` | Değer; anahtar yoksa varsayılan ya da `yok` | `ayar.al("sabir", 10)` |
+| Sözlük | `ekle(anahtar, deger)` | Anahtarı eklenmiş ya da güncellenmiş yeni sözlük | `ayar = ayar.ekle("epoch", 30)` |
+| Hepsi | `uzunluk()` | Öğe ya da karakter sayısı | `"abc".uzunluk()` → `3` |
 
 ## Komutlar
 

@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **TÜRK dili: sözlük, demet, yöntemler, `dene / yakala` (0.7.1)** — `{"oran": 0.01}`
+  sözlükleri (`ayar["oran"]`, `ayar.oran`), `(28, 28)` demetleri, metin / liste / demet /
+  sözlük yöntemleri (`"istanbul".buyuk()` Türkçe kurallarıyla `"İSTANBUL"`, `bol`,
+  `degistir`, `sirala`, `anahtarlar`, `al`, …), `dene { … } yakala hata { … }` ile hata
+  yakalama (`hata.mesaj`, `hata.tur`). Çağrılarda `ad=değer` argümanlarının sözdizimi
 - **TÜRK dili: yeni lexer ve parser (0.7.0)** — `.turk` dosyaları artık konumlu sözcüklere
   bölünüp özyinelemeli iniş parser'ıyla ağaca çevriliyor (`src/betik/sozcuk.rs`,
   `src/betik/ayristirici.rs`). Parantez ya da köşeli parantez içindeki deyimler birden çok

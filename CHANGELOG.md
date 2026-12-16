@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **TÜRK dili: model, katman ve veri birer değer (0.7.1)** — `model = Model(Katman.Giris(100),
+  Katman.Yogun(64, aktivasyon="relu"), ...)`, `model.derle(Adam(0.001), kayip=...)`,
+  `gecmis = model.egit(veri, epoch=50)`, `model.dogruluk(veri.dogrulama)`, `model.kaydet(...)`.
+  `veri = veri_yukle(...)` veriyi değer olarak verir. Aynı betikte birden çok model yan yana
+  eğitilebilir; eski komutlar değişmeden çalışır. Aynı model iki biçimde kurulunca aynı
+  tohumla aynı kaybı veriyor (`tests/dil_degerleri.rs`). Örnek:
+  `examples/model_degeri.turk` (`examples/veri/yorumlar.csv`: `duygu.csv`'deki 600 yorumun
+  en sık 100 kelimesi ve etiketi)
 - **TÜRK dili: sözlük, demet, yöntemler, `dene / yakala` (0.7.1)** — `{"oran": 0.01}`
   sözlükleri (`ayar["oran"]`, `ayar.oran`), `(28, 28)` demetleri, metin / liste / demet /
   sözlük yöntemleri (`"istanbul".buyuk()` Türkçe kurallarıyla `"İSTANBUL"`, `bol`,

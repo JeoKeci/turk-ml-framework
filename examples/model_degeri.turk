@@ -1,0 +1,25 @@
+# TÜRK — Model, katman ve veri birer değer (0.7.1)
+# Çalıştır: cargo run -- run examples/model_degeri.turk
+#
+# veri/yorumlar.csv: veri/duygu.csv'deki 600 yorumun en sık 100 kelimesinin
+# her yorumda geçip geçmediği (1/0) ve etiketi (1 = olumlu, 0 = olumsuz).
+
+tohum(42)
+veri = veri_yukle("examples/veri/yorumlar.csv", bolme=0.2)
+
+model = Model(
+    Katman.Giris(100),
+    Katman.Yogun(64, aktivasyon="relu"),
+    Katman.Yogun(2, aktivasyon="softmax")
+)
+model.derle(Adam(0.001), kayip="capraz_entropi")
+gecmis = model.egit(veri, epoch=50)
+yazdir("Son kayıp:", yuvarla(gecmis.son_kayip, 4))
+yazdir("Doğrulama doğruluğu:", yuvarla(model.dogruluk(veri.dogrulama), 3))
+model.kaydet("yorum_modeli.json")
+
+# Aynı anda ikinci bir model: ilkine dokunmaz
+kucuk = Model(Katman.Giris(100), Katman.Yogun(2, aktivasyon="softmax"))
+kucuk.derle(Adam(0.01), kayip="capraz_entropi")
+kucuk.egit(veri, epoch=20, batch=16)
+yazdir("Küçük model:", kucuk, "doğruluk", yuvarla(kucuk.dogruluk(veri.dogrulama), 3))

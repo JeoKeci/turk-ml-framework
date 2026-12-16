@@ -111,6 +111,19 @@ pub(super) fn bulgular(kaynak: &str, yol: Option<&Path>) -> Result<Vec<String>> 
         }
     }
     bulgular.extend(d.bulgular);
+
+    // Tip denetimi (0.7.3)
+    let mut t = super::tipdenetim::TipDenetci::yeni(dosyalar.iter().map(|d| d.deyimler.as_slice()));
+    for dosya in &dosyalar {
+        let once = t.bulgular.len();
+        t.denetle(&dosya.deyimler);
+        if let Some(g) = &dosya.gosterim {
+            for b in &mut t.bulgular[once..] {
+                *b = format!("[{g}] {b}");
+            }
+        }
+    }
+    bulgular.extend(t.bulgular);
     bulgular.truncate(AZAMI_BULGU);
     Ok(bulgular)
 }
@@ -959,7 +972,8 @@ mod tests {
                     !tablo_uygun && ad != "min" && ad != "maks" && ad != "ortalama",
                     "{kaynak}: {calisma:?}"
                 );
-                assert_eq!(bul(&kaynak).is_empty(), tablo_uygun, "{kaynak}");
+                let sayi_bulgusu = bul(&kaynak).iter().any(|b| b.contains("argüman bekliyor"));
+                assert_eq!(sayi_bulgusu, !tablo_uygun, "{kaynak}");
             }
         }
         for ad in YERLESIK_ISLEVLER {

@@ -33,12 +33,15 @@ use std::rc::Rc;
 
 pub use cozumle::anlamsal_denetle;
 use nesne::Nesne;
+use tip::Tip;
 
 mod ayristirici;
 mod cozumle;
 mod modul;
 mod nesne;
 mod sozcuk;
+mod tip;
+mod tipdenetim;
 
 /// En fazla iç içe işlev çağrısı (sonsuz özyinelemeye karşı).
 const AZAMI_DERINLIK: usize = 200;
@@ -351,6 +354,8 @@ type DslArgumanlari = (Vec<Ifade>, Vec<(String, Ifade)>);
 enum Deyim {
     Atama {
         ad: String,
+        /// `x: Sayı = 1`
+        tip: Option<Tip>,
         ifade: Ifade,
         satir: usize,
     },
@@ -416,6 +421,10 @@ enum Kullanim {
 struct Islev {
     ad: String,
     parametreler: Vec<String>,
+    /// Parametrelerin yazılan tipleri (`a: Sayı`); yazılmayanlar `None`
+    parametre_tipleri: Vec<Option<Tip>>,
+    /// `-> Sayı`
+    donus: Option<Tip>,
     govde: Vec<Deyim>,
 }
 
@@ -568,6 +577,9 @@ struct Yorumlayici<'d, 'g> {
     dil: &'d mut TurkDil,
     kontrol: bool,
     kapsamlar: Vec<HashMap<String, Deger>>,
+    /// Her kapsamda tipi yazılarak tanımlanan değişkenler (`x: Sayı = 1`);
+    /// `kapsamlar` ile aynı uzunlukta
+    tipler: Vec<HashMap<String, Tip>>,
     islevler: HashMap<String, Rc<Islev>>,
     gozlemci: &'g mut dyn FnMut(BetikOlay),
     ozet: BetikOzeti,
@@ -585,6 +597,7 @@ struct Yorumlayici<'d, 'g> {
 #[derive(Default)]
 pub struct Oturum {
     kapsamlar: Vec<HashMap<String, Deger>>,
+    tipler: HashMap<String, Tip>,
     islevler: HashMap<String, Rc<Islev>>,
     yuklenenler: HashSet<PathBuf>,
 }
@@ -658,6 +671,7 @@ fn calistir_ic(
         dil,
         kontrol,
         kapsamlar,
+        tipler: vec![std::mem::take(&mut oturum.tipler)],
         islevler: std::mem::take(&mut oturum.islevler),
         gozlemci,
         ozet: BetikOzeti::default(),
@@ -676,6 +690,7 @@ fn calistir_ic(
     // Hata olsa bile o ana kadarki değişkenler oturumda kalır
     y.kapsamlar.truncate(1);
     oturum.kapsamlar = std::mem::take(&mut y.kapsamlar);
+    oturum.tipler = y.tipler.swap_remove(0);
     oturum.islevler = std::mem::take(&mut y.islevler);
     oturum.yuklenenler = std::mem::take(&mut y.yuklenenler);
     match sonuc? {
@@ -715,9 +730,17 @@ impl Yorumlayici<'_, '_> {
 
     fn deyim(&mut self, d: &Deyim) -> Result<Akis> {
         match d {
-            Deyim::Atama { ad, ifade, satir } => {
+            Deyim::Atama {
+                ad,
+                tip,
+                ifade,
+                satir,
+            } => {
                 let deger = self.degerlendir(ifade, *satir)?;
-                self.ata(ad, deger);
+                if let Some(t) = tip {
+                    self.tip_tanimla(ad, t, *satir)?;
+                }
+                self.ata_denetle(ad, deger, *satir)?;
             }
             Deyim::Ifade {
                 ifade,
@@ -786,7 +809,7 @@ impl Yorumlayici<'_, '_> {
                 self.dongu_derinligi += 1;
                 let sonuc = (|| {
                     for oge in ogeler {
-                        self.ata(degisken, oge);
+                        self.ata_denetle(degisken, oge, *satir)?;
                         match self.blok(govde)? {
                             Akis::Kir => break,
                             Akis::Dondur(d) => return Ok(Akis::Dondur(d)),
@@ -828,7 +851,7 @@ impl Yorumlayici<'_, '_> {
                 govde,
                 degisken,
                 yakala,
-                satir: _,
+                satir,
             } => {
                 let derinlik = (self.derinlik, self.dongu_derinligi, self.kapsamlar.len());
                 match self.blok(govde) {
@@ -837,8 +860,9 @@ impl Yorumlayici<'_, '_> {
                         // Hata bir işlevin içinden gelmiş olabilir: yığını geri al
                         (self.derinlik, self.dongu_derinligi) = (derinlik.0, derinlik.1);
                         self.kapsamlar.truncate(derinlik.2);
+                        self.tipler.truncate(derinlik.2);
                         if let Some(ad) = degisken {
-                            self.ata(ad, hata_degeri(&e));
+                            self.ata_denetle(ad, hata_degeri(&e), *satir)?;
                         }
                         return self.blok(yakala);
                     }
@@ -899,7 +923,7 @@ impl Yorumlayici<'_, '_> {
                     }
                     return Err(calisma_hatasi(satir, mesaj));
                 };
-                self.ata(ad, Deger::Modul(modul));
+                self.ata_denetle(ad, Deger::Modul(modul), satir)?;
                 Ok(())
             }
             Kullanim::Dosya(yol) => self.dosya_kullan(yol, satir),
@@ -945,6 +969,43 @@ impl Yorumlayici<'_, '_> {
             Akis::Kir | Akis::Devam => unreachable!("döngü dışı kır/devam çalışırken yakalanır"),
         }
         self.yuklenenler.insert(tam);
+        Ok(())
+    }
+
+    /// `x: Tip = ...`: değişkenin bu kapsamdaki tipi. Aynı ad başka bir tiple
+    /// yeniden tanımlanamaz.
+    fn tip_tanimla(&mut self, ad: &str, tip: &Tip, satir: usize) -> Result<()> {
+        if let Some(m) = tip.bilinmeyen() {
+            return Err(tip_hatasi(satir, m));
+        }
+        let tipler = self.tipler.last_mut().expect("en az bir kapsam");
+        match tipler.get(ad) {
+            Some(eski) if eski != tip => Err(tip_hatasi(
+                satir,
+                format!("'{ad}' zaten {eski} olarak tanımlı; {tip} olarak yeniden tanımlanamaz"),
+            )),
+            _ => {
+                tipler.insert(ad.to_string(), tip.clone());
+                Ok(())
+            }
+        }
+    }
+
+    /// Değişkene atar; tipi yazılarak tanımlandıysa değer o tipe uymalı.
+    fn ata_denetle(&mut self, ad: &str, deger: Deger, satir: usize) -> Result<()> {
+        if let Some(t) = self.tipler.last().and_then(|k| k.get(ad)) {
+            if !t.uyar(&deger) {
+                return Err(tip_hatasi(
+                    satir,
+                    format!(
+                        "'{ad}' {t} tipinde; {} değeri atanamaz ({})",
+                        Tip::degerin(&deger),
+                        kisa(&deger)
+                    ),
+                ));
+            }
+        }
+        self.ata(ad, deger);
         Ok(())
     }
 
@@ -1238,19 +1299,62 @@ impl Yorumlayici<'_, '_> {
                     format!("Çok derin işlev çağrısı (>{AZAMI_DERINLIK}) — sonsuz özyineleme?"),
                 ));
             }
+            let mut yerel_tipler = HashMap::new();
+            for ((p, t), d) in islev
+                .parametreler
+                .iter()
+                .zip(&islev.parametre_tipleri)
+                .zip(&argumanlar)
+            {
+                let Some(t) = t else { continue };
+                if let Some(m) = t.bilinmeyen() {
+                    return Err(tip_hatasi(satir, m));
+                }
+                if !t.uyar(d) {
+                    return Err(tip_hatasi(
+                        satir,
+                        format!(
+                            "'{}' işlevinin '{p}' parametresi {t} bekliyor, {} verildi ({})",
+                            islev.ad,
+                            Tip::degerin(d),
+                            kisa(d)
+                        ),
+                    ));
+                }
+                yerel_tipler.insert(p.clone(), t.clone());
+            }
             let yerel: HashMap<String, Deger> =
                 islev.parametreler.iter().cloned().zip(argumanlar).collect();
             self.kapsamlar.push(yerel);
+            self.tipler.push(yerel_tipler);
             self.derinlik += 1;
             let dongu = std::mem::replace(&mut self.dongu_derinligi, 0);
             let sonuc = self.blok(&islev.govde);
             self.dongu_derinligi = dongu;
             self.derinlik -= 1;
             self.kapsamlar.pop();
-            return Ok(match sonuc? {
+            self.tipler.pop();
+            let deger = match sonuc? {
                 Akis::Dondur(d) => d,
                 _ => Deger::Yok,
-            });
+            };
+            if let Some(t) = &islev.donus {
+                if let Some(m) = t.bilinmeyen() {
+                    return Err(tip_hatasi(satir, m));
+                }
+                if !t.uyar(&deger) {
+                    return Err(tip_hatasi(
+                        satir,
+                        format!(
+                            "'{}' işlevi {t} döndürmeli, {} döndürdü ({})",
+                            islev.ad,
+                            Tip::degerin(&deger),
+                            kisa(&deger)
+                        ),
+                    ));
+                }
+            }
+            return Ok(deger);
         }
         yerlesik(&katli, argumanlar, satir, &mut *self.gozlemci).unwrap_or_else(|| {
             let adlar = self.bilinen_adlar();
@@ -1581,6 +1685,19 @@ fn deger_arg(d: &Deger) -> std::result::Result<Arg, String> {
             ))
         }
     })
+}
+
+/// Hata mesajları için değerin kısa gösterimi.
+fn kisa(d: &Deger) -> String {
+    let m = match d {
+        Deger::Metin(m) => tirnakla(m),
+        diger => diger.to_string(),
+    };
+    if m.chars().count() > 40 {
+        format!("{}…", m.chars().take(40).collect::<String>())
+    } else {
+        m
+    }
 }
 
 fn ifade_satiri(govde: &[Deyim]) -> Option<usize> {
@@ -2666,6 +2783,80 @@ yazdir(d > 0.9, k < 0.1)
     }
 
     #[test]
+    fn tipli_degiskenler_ve_islevler() {
+        let c = calistir_yakala(
+            "x: Sayı = 1\n\
+             x = x + 2\n\
+             islev ort(l: Liste[Sayı]) -> Sayı {\n    dondur toplam(l) / uzunluk(l)\n}\n\
+             d: Sözlük[Metin, Sayı] = {\"a\": 1}\n\
+             ad: metin = \"ascii yazım da olur\"\n\
+             islev hic() -> Yok { dondur }\n\
+             yazdir(x, ort([1, 2, 3]), d, hic())",
+        )
+        .unwrap();
+        assert_eq!(c, vec!["3 2 {\"a\": 1} yok"]);
+    }
+
+    #[test]
+    fn tip_hatalari_calisirken() {
+        let hata = |k: &str| calistir_yakala(k).unwrap_err().to_string();
+        let e = hata("x: Sayı = 1\nx = \"iki\"");
+        assert!(
+            e.contains("Satır 2: 'x' Sayı tipinde; Metin değeri atanamaz (\"iki\")"),
+            "{e}"
+        );
+        let e = hata("islev ort(l: Liste[Sayı]) { dondur 0 }\nort([1, \"a\"])");
+        assert!(
+            e.contains("'ort' işlevinin 'l' parametresi Liste[Sayı] bekliyor, Liste verildi"),
+            "{e}"
+        );
+        let e = hata("islev f() -> Sayı { dondur \"a\" }\nf()");
+        assert!(
+            e.contains("'f' işlevi Sayı döndürmeli, Metin döndürdü"),
+            "{e}"
+        );
+        let e = hata("y: Sayı = 1\ny: Metin = \"a\"");
+        assert!(e.contains("zaten Sayı olarak tanımlı"), "{e}");
+        let e = hata("z: Sayy = 1");
+        assert!(
+            e.contains("Bilinmeyen tip 'Sayy' — 'Sayı' mi demek istediniz?"),
+            "{e}"
+        );
+        let e = hata("x: Sayı = 1\nher x icin [\"a\"] { }");
+        assert!(e.contains("'x' Sayı tipinde"), "{e}");
+        // Tip hatası da yakalanabilir
+        let c = calistir_yakala(
+            "x: Sayı = 1\nislev f() { dondur \"a\" }\ndene { x = f() } yakala h { yazdir(h.tur) }\nyazdir(x)",
+        )
+            .unwrap();
+        assert_eq!(c, vec!["Tip hatası", "1"]);
+        // İşlevin yerel değişkeni dışarıdaki tipten bağımsız
+        let c = calistir_yakala(
+            "x: Sayı = 1\nislev f() {\n    x = \"yerel\"\n    dondur x\n}\nyazdir(f(), x)",
+        )
+        .unwrap();
+        assert_eq!(c, vec!["yerel 1"]);
+    }
+
+    #[test]
+    fn tip_sozdizimi_hatalari() {
+        for (kaynak, beklenen) in [
+            ("x: Sayı 1", "Kullanım: x: Sayı = değer"),
+            ("x: Liste[Sayı, Metin] = []", "Liste tek öğe tipi alır"),
+            (
+                "x: Sözlük[Sayı, Sayı] = {}",
+                "Sözlük anahtarları her zaman Metin",
+            ),
+            ("x: Sayı[Metin] = 1", "'Sayı' tipi parametre almaz"),
+            ("islev f(a:) { }", "Tip adı bekleniyordu"),
+            ("islev f() -> { }", "Tip adı bekleniyordu"),
+        ] {
+            let e = calistir_yakala(kaynak).unwrap_err().to_string();
+            assert!(e.contains(beklenen), "{kaynak}: {e}");
+        }
+    }
+
+    #[test]
     fn dene_yakala() {
         let c = calistir_yakala(
             "dene {\n    x = 1 / 0\n    yazdir(\"buraya gelmez\")\n} yakala hata {\n    yazdir(hata.tur, \"|\", hata.mesaj)\n}\n\
@@ -2761,6 +2952,7 @@ yazdir(uzunluk(tahmin(girdiler)) > 0)
             dil: &mut dil,
             kontrol: true,
             kapsamlar: vec![HashMap::new()],
+            tipler: vec![HashMap::new()],
             islevler: HashMap::new(),
             gozlemci: &mut gozlemci,
             ozet: BetikOzeti::default(),
@@ -2911,6 +3103,19 @@ yazdir(uzunluk(tahmin(girdiler)) > 0)
     }
 
     #[test]
+    fn oturum_tipleri_korur() {
+        let mut dil = TurkDil::new();
+        let mut oturum = Oturum::default();
+        oturumda_calistir(&mut dil, &mut oturum, "x: Sayı = 1", false, &mut |_| {}).unwrap();
+        let e = oturumda_calistir(&mut dil, &mut oturum, "x = \"a\"", false, &mut |_| {})
+            .unwrap_err()
+            .to_string();
+        assert!(e.contains("'x' Sayı tipinde"), "{e}");
+        oturumda_calistir(&mut dil, &mut oturum, "x = 2", false, &mut |_| {}).unwrap();
+        assert_eq!(oturum.degisken("x"), Some(&Deger::Sayi(2.0)));
+    }
+
+    #[test]
     fn blok_acik_mi_sayar() {
         assert!(blok_acik_mi("eger x {"));
         assert!(!blok_acik_mi("eger x {\n}"));
@@ -3033,6 +3238,10 @@ işlev topla_(l, ek) {
             "kullan",
             "kullan \"x\"",
             "kullan matematik",
+            "x: Sayı = ",
+            ": Liste[",
+            "-> Metin",
+            "->",
             ".",
             ".buyuk(",
             "a=",

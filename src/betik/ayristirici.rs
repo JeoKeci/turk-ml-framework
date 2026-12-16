@@ -8,6 +8,7 @@
 use std::rc::Rc;
 
 use super::sozcuk::{konumlu_hata, sozcuklere_bol, tek_satir, Sozcuk, Tur};
+use super::tip::Tip;
 use super::{
     katla, oneri, Deger, Deyim, DslArgumanlari, Ifade, Islec, Islev, Kullanim, DSL_KOMUTLARI,
     YERLESIK_ISLEVLER,
@@ -281,6 +282,7 @@ impl<'a> Ayristirici<'a> {
                     return Err(self.hata_burada(kullanim));
                 }
                 let mut parametreler = Vec::new();
+                let mut parametre_tipleri = Vec::new();
                 if !self.sembol_mu(")") {
                     loop {
                         match self.bak() {
@@ -290,6 +292,11 @@ impl<'a> Ayristirici<'a> {
                             }
                             _ => return Err(self.hata_burada("Geçersiz parametre adı")),
                         }
+                        parametre_tipleri.push(if self.sembol_mu(":") {
+                            Some(self.tip()?)
+                        } else {
+                            None
+                        });
                         if self.sembol_mu(",") {
                             continue;
                         }
@@ -305,10 +312,17 @@ impl<'a> Ayristirici<'a> {
                         self.hata_at(&ad_s, format!("'{ad}' yerleşik bir ad; başka bir ad seçin"))
                     );
                 }
+                let donus = if self.sembol_mu("->") {
+                    Some(self.tip()?)
+                } else {
+                    None
+                };
                 let govde = self.govde(&bas, "işlev", hatalar)?;
                 Ok(Deyim::Islev(Rc::new(Islev {
                     ad,
                     parametreler,
+                    parametre_tipleri,
+                    donus,
                     govde,
                 })))
             }
@@ -387,7 +401,33 @@ impl<'a> Ayristirici<'a> {
                     self.ilerle();
                     self.ilerle();
                     let ifade = self.ifade()?;
-                    return Ok(Deyim::Atama { ad, ifade, satir });
+                    return Ok(Deyim::Atama {
+                        ad,
+                        tip: None,
+                        ifade,
+                        satir,
+                    });
+                }
+                // Tipli atama: `x: Sayı = 1` (`VERI_YUKLE: (...)` eski biçimi hariç)
+                if let (Tur::Ad(ad), Tur::Sembol(":"), Tur::Ad(_)) =
+                    (&bas.tur, self.bak_n(1), self.bak_n(2))
+                {
+                    if !DSL_KOMUTLARI.contains(&anahtar.as_str()) {
+                        let ad = ad.clone();
+                        self.ilerle();
+                        self.ilerle();
+                        let tip = self.tip()?;
+                        if !self.sembol_mu("=") {
+                            return Err(self.hata_burada(format!("Kullanım: {ad}: {tip} = değer")));
+                        }
+                        let ifade = self.ifade()?;
+                        return Ok(Deyim::Atama {
+                            ad,
+                            tip: Some(tip),
+                            ifade,
+                            satir,
+                        });
+                    }
                 }
                 // Eski biçim: `VERI_YUKLE: (...)` — satır olduğu gibi iletilir
                 if DSL_KOMUTLARI.contains(&anahtar.as_str())
@@ -415,6 +455,41 @@ impl<'a> Ayristirici<'a> {
                     kaynak: self.parca(bas_i, self.i - 1),
                 })
             }
+        }
+    }
+
+    /// Tip: `Sayı`, `Liste[Sayı]`, `Sözlük[Metin, Sayı]`.
+    fn tip(&mut self) -> Sonuc<Tip> {
+        let ad = match self.bak() {
+            Tur::Ad(a) => a.clone(),
+            _ => {
+                return Err(self.hata_burada("Tip adı bekleniyordu (ör. Sayı, Metin, Liste[Sayı])"))
+            }
+        };
+        let bas = self.su_an().clone();
+        self.ilerle();
+        let tip = Tip::addan(&ad);
+        if !self.sembol_mu("[") {
+            return Ok(tip);
+        }
+        let mut ic = vec![self.tip()?];
+        while self.sembol_mu(",") {
+            ic.push(self.tip()?);
+        }
+        self.bekle("]")?;
+        match (tip, ic.len()) {
+            (Tip::Liste(_), 1) => Ok(Tip::Liste(Box::new(ic.remove(0)))),
+            (Tip::Sozluk(_), 1) => Ok(Tip::Sozluk(Box::new(ic.remove(0)))),
+            (Tip::Sozluk(_), 2) if ic[0] == Tip::Metin => Ok(Tip::Sozluk(Box::new(ic.remove(1)))),
+            (Tip::Sozluk(_), 2) => Err(self.hata_at(
+                &bas,
+                "Sözlük anahtarları her zaman Metin: Sözlük[Metin, Sayı]",
+            )),
+            (Tip::Liste(_), _) => Err(self.hata_at(&bas, "Liste tek öğe tipi alır: Liste[Sayı]")),
+            (Tip::Sozluk(_), _) => {
+                Err(self.hata_at(&bas, "Kullanım: Sözlük[Sayı] ya da Sözlük[Metin, Sayı]"))
+            }
+            (diger, _) => Err(self.hata_at(&bas, format!("'{diger}' tipi parametre almaz"))),
         }
     }
 

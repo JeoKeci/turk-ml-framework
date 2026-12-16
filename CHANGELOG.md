@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **TÜRK dili: isteğe bağlı tipler (0.7.3)** — `x: Sayı = 1`, `islev ort(l: Liste[Sayı]) -> Sayı`,
+  `Sözlük[Metin, Sayı]`, `Mantıksal`, `Model`, `Veri` … Tip yazmak isteğe bağlıdır; tipsiz kod
+  değişmeden çalışır. Tip yazılmış değişkene, parametreye ve dönüşe uymayan değer çalışırken
+  `Tip hatası` verir (listeler/sözlükler öğe öğe). `turk denetle` tipleri çalıştırmadan denetler:
+  tip yazılmamış değişkenlerin tipini çıkarır, yerleşik ve modül işlevlerinin imzalarına göre
+  argüman tiplerini ve işlemleri (`"a" - 1`) denetler; yalnızca kesin hataları bildirir.
+  İmzaların çalışma zamanıyla tutarlılığı test ediliyor (`src/betik/tip.rs`,
+  `src/betik/tipdenetim.rs`)
 - **`turk denetle`: çalıştırmadan anlamsal denetim (0.7.2)** — tanımsız değişken ve bilinmeyen
   işlev, yanlış argüman sayısı (kendi işlevleriniz, yerleşik işlevler, modül işlevleri, model
   yöntemleri ve komutları) ve bilinmeyen anahtar argüman (`egit`, `derle`, `veri_yukle`,

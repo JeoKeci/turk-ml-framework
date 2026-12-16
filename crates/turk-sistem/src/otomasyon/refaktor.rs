@@ -225,7 +225,7 @@ fn dosya_bagimli_mi(icerik: &str, mod_yollari: &[String], simgeler: &HashSet<Str
 
 /// Dosya içeriği + istek → enjeksiyon planı (yerel kural matrisi).
 fn akil_suzgeci(icerik: &str, yol: &str, istek: &str) -> Result<RefaktorPlani, String> {
-    let k = istek.to_lowercase();
+    let k = crate::otomasyon::guvenlik::kucuk_harf(istek);
     let hedef = enjeksiyon_hedefi_bul(icerik);
     let rust = yol.ends_with(".rs");
 

@@ -1,5 +1,6 @@
 //! TÜRK otonom kod düzenleme — proje dosyalarını okuma, yazma ve enjeksiyon.
 
+use super::guvenlik;
 use super::sistem::proje_kok_dizini;
 use std::path::{Path, PathBuf};
 
@@ -34,15 +35,22 @@ pub fn dosya_oku(yol: &str) -> Result<String, String> {
 }
 
 /// Dosyaya yazar (üst dizinleri oluşturur).
+///
+/// Hedef çalışma kökü dışındaysa yazmaz. Var olan dosyanın önce yedeği alınır
+/// (`guvenlik::yedek_al`), sonra içerik geçici dosya + `rename` ile yerine konur.
 pub fn dosya_yaz(yol: &str, icerik: &str) -> Result<(), String> {
-    let path = cozumle_yol(yol)?;
+    let path = guvenlik::yazma_yolu_dogrula(&cozumle_yol(yol)?)?;
+    guvenlik::yedek_al(&path)?;
     if let Some(ust) = path.parent() {
         if !ust.as_os_str().is_empty() {
             std::fs::create_dir_all(ust)
                 .map_err(|e| format!("Dizin oluşturulamadı ({}): {e}", ust.display()))?;
         }
     }
-    std::fs::write(&path, icerik).map_err(|e| format!("Yazma hatası ({}): {e}", path.display()))
+    guvenlik::atomik_yaz(&path, icerik.as_bytes())
+        .map_err(|e| format!("Yazma hatası ({}): {e}", path.display()))?;
+    guvenlik::denetim_kaydet("yazildi", "kod_ustasi", &path.display().to_string());
+    Ok(())
 }
 
 /// Hedef satır/fonksiyon bulunduktan sonra altına yeni kod enjekte eder.
@@ -133,7 +141,7 @@ pub fn rs_yol_ayikla(metin: &str) -> Option<String> {
 
 /// Merhaba dünya veya benzeri istekler için varsayılan içerik.
 pub fn varsayilan_rust_icerik(metin: &str) -> Option<String> {
-    let k = metin.to_lowercase();
+    let k = crate::otomasyon::guvenlik::kucuk_harf(metin);
     if (k.contains("merhaba") && (k.contains("dünya") || k.contains("dunya")))
         || k.contains("hello world")
     {
@@ -152,13 +160,38 @@ mod tests {
 
     #[test]
     fn test_kod_enjekte_et() {
-        let tmp = std::env::temp_dir().join("turk_kod_test.rs");
+        let tmp = guvenlik::test_ortami().join("turk_kod_test.rs");
         let _ = fs::write(&tmp, "fn main() {\n}\n");
         let yol = tmp.to_string_lossy();
         let sonuc = kod_enjekte_et(&yol, "fn main", "    println!(\"test\");");
-        assert!(sonuc.is_ok());
+        assert!(sonuc.is_ok(), "{sonuc:?}");
         let icerik = fs::read_to_string(&tmp).unwrap();
         assert!(icerik.contains("println!(\"test\")"));
         let _ = fs::remove_file(tmp);
+    }
+
+    #[test]
+    fn kod_yazma_once_yedek_alir() {
+        let kok = guvenlik::test_ortami();
+        let tmp = kok.join("yedekli_kod.rs");
+        fs::write(&tmp, "fn eski() {}\n").unwrap();
+        kod_yaz_uygula(&tmp.to_string_lossy(), "fn yeni() {}\n", None).unwrap();
+        assert_eq!(fs::read_to_string(&tmp).unwrap(), "fn yeni() {}\n");
+        let yedek_var = fs::read_dir(guvenlik::ayar().yedek_dizini)
+            .unwrap()
+            .flatten()
+            .any(|g| {
+                g.file_name().to_string_lossy().ends_with("_yedekli_kod.rs")
+                    && fs::read_to_string(g.path()).unwrap() == "fn eski() {}\n"
+            });
+        assert!(yedek_var);
+    }
+
+    #[test]
+    fn kod_yazma_kok_disina_yazmaz() {
+        guvenlik::test_ortami();
+        let disari = guvenlik::test_ortami().join("../turk_kok_disi_deneme.rs");
+        assert!(dosya_yaz(&disari.to_string_lossy(), "x").is_err());
+        assert!(!disari.exists());
     }
 }

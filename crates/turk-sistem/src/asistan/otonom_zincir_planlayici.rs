@@ -26,7 +26,7 @@ pub struct ZincirSonuc {
 
 /// Çok adımlı komut mu?
 pub fn cok_adimli_mi(metin: &str) -> bool {
-    let k = metin.to_lowercase();
+    let k = crate::otomasyon::guvenlik::kucuk_harf(metin);
     const BAGLACLAR: &[&str] = &[
         "ve ardından",
         "ve ardindan",
@@ -74,7 +74,7 @@ fn dosya_yolu_cikar(metin: &str) -> Option<String> {
 }
 
 fn refaktor_istegi(metin: &str) -> String {
-    let k = metin.to_lowercase();
+    let k = crate::otomasyon::guvenlik::kucuk_harf(metin);
     if k.contains("siber") {
         "siber temaya göre refaktör et".into()
     } else if k.contains("optimize") {
@@ -89,7 +89,7 @@ pub fn plan_olustur(metin: &str) -> Option<Vec<ZincirAdimi>> {
     if !cok_adimli_mi(metin) {
         return None;
     }
-    let k = metin.to_lowercase();
+    let k = crate::otomasyon::guvenlik::kucuk_harf(metin);
     let yol = dosya_yolu_cikar(metin).unwrap_or_else(|| "src/bin/turk_sistem.rs".into());
     let proje_yolu = ".".to_string();
 

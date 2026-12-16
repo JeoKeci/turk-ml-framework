@@ -54,9 +54,18 @@ Bildirimlere **72 saat** içinde dönüş yapmayı; **7 gün** içinde düzeltme
 - Model files (`.json`, `.bin`) are parsed without size limits; load only models you trust.
   Model dosyaları boyut sınırı olmadan çözülür; yalnızca güvendiğiniz modelleri yükleyin.
 - The Göktürk Kokpit desktop app (`crates/turk-sistem`) includes automation tools that run
-  shell commands, write files and end processes on the user's machine.
+  shell commands, write files and end processes on the user's machine. Each such action
+  needs explicit approval in an approval window; writes are limited to the working root
+  (or `TURK_CALISMA_KOKU`) and the TÜRK data directory, overwritten files are backed up,
+  shell commands time out after 60 s, and every action is logged to
+  `~/.turk/sistem/denetim.jsonl`. Vekil autonomous mode ends processes without asking,
+  and only after you confirm it in its own window.
   Göktürk Kokpit masaüstü uygulamasındaki otomasyon araçları kabuk komutu çalıştırır,
-  dosya yazar ve süreç sonlandırır.
+  dosya yazar ve süreç sonlandırır. Her biri onay penceresinde açık onay ister; yazma
+  çalışma kökü (ya da `TURK_CALISMA_KOKU`) ve TÜRK veri dizini ile sınırlıdır, üzerine
+  yazılan dosyanın yedeği alınır, kabuk komutları 60 saniyede kesilir ve her işlem
+  `~/.turk/sistem/denetim.jsonl` denetim kaydına yazılır. Vekil'in otonom modu süreçleri
+  sormadan sonlandırır ve yalnızca kendi penceresinde onaylandıktan sonra açılır.
 
 ## Scope / Kapsam
 

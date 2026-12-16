@@ -5,8 +5,8 @@ mod hafiza;
 mod otonom_zincir_planlayici;
 
 pub use beyin::{
-    AsistanBeyni, AsistanYanit, Beyin, BeyinTuru, KuralTabanliBeyin, TurkBeyin, YerelGgufBeyin,
-    SISTEM_PROMPT,
+    AsistanBeyni, AsistanYanit, BekleyenIslem, Beyin, BeyinTuru, KuralTabanliBeyin, TurkBeyin,
+    YerelGgufBeyin, SISTEM_PROMPT,
 };
 pub use hafiza::{
     hafiza_tara, hafiza_tara_ozet, Hafiza, HafizaEslesme, HafizaHavuzu, HafizaKaydi, HafizaMerkezi,
@@ -62,6 +62,27 @@ impl TurkSistem {
         let yanit = self.asistan.dusunce_dongusu(kullanici, &baglam)?;
         self.hafiza.ekle("turk", &yanit);
         Ok(yanit)
+    }
+
+    /// Onay bekleyen işlemin satırları (onay penceresi için); yoksa `None`.
+    pub fn bekleyen_onay(&self) -> Option<Vec<String>> {
+        self.asistan
+            .bekleyen_islem()
+            .map(BekleyenIslem::ozet_satirlari)
+    }
+
+    /// Onay bekleyen işlemi çalıştırır. Yalnızca kullanıcının açık onayıyla çağrılmalı.
+    pub fn onayla(&mut self) -> Result<String> {
+        let yanit = self.asistan.bekleyeni_onayla()?;
+        self.hafiza.ekle("turk", &yanit);
+        Ok(yanit)
+    }
+
+    /// Onay bekleyen işlemi çalıştırmadan iptal eder.
+    pub fn reddet(&mut self) -> Option<String> {
+        let yanit = self.asistan.bekleyeni_reddet()?;
+        self.hafiza.ekle("turk", &yanit);
+        Some(yanit)
     }
 
     /// Semantik havuz son hatırlanan bağlamlar (HUD)

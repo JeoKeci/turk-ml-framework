@@ -171,6 +171,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Göktürk Kokpit güvenlik katmanı** — özellikler korunarak: dosya yazan, kabuk ya da cargo
+  çalıştıran, kod düzenleyen araçlar ve bu adımları içeren zincirler onay penceresinde
+  «Onayla» denmeden çalışmaz. Yazma yalnızca çalışma kökü (`TURK_CALISMA_KOKU` ile
+  değiştirilebilir) ve TÜRK veri dizini altında; sembolik bağlantıyla kaçış engellenir.
+  Üzerine yazılan dosyanın önce yedeği alınır (`~/.turk/sistem/yedek/`). Kabuk komutları
+  60 saniye, cargo 15 dakika sonra kesilir. Onay, ret, çalıştırma, engelleme ve süreç
+  sonlandırma `~/.turk/sistem/denetim.jsonl` dosyasına yazılır
+- **Vekil** — yük uyarısı sonlandırılacak süreçleri listeler; yalnızca listelenen ve hâlâ aynı
+  adla çalışan süreçler «Sonlandır» ya da «evet» ile kapatılır. Otonom mod ayrı bir onay
+  penceresiyle açılır
+
 - Kullanılmayan eski genel API (`open_file`, `read_file`, `create_file`, `write_file`,
   `TurkLang`, `Turk`, `SourcePosition`) kullanımdan kaldırıldı (`#[deprecated]`); 1.0.0'da
   silinecek. Davranış değişmedi
@@ -215,6 +226,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Python sarmalayıcısı (`python/`) yerel paket adı `turk-ml-sarmalayici`
 
 ### Fixed
+
+- **Kokpit: `İ` harfli komutlar** — `İ` içeren girdilerde komut, not ve anahtar sözcük ayıklama
+  yanlış yeri kesiyor ya da paniğe düşüyordu; «İzmir» gibi şehir adları tanınmıyordu
+- **Kokpit: Vekil komutları** — «vekil otonom açma» otonom modu açıyor, «onaylamıyorum» süreç
+  sonlandırmayı onaylıyordu. Komutlar artık kelime düzeyinde eşleşir; olumsuz biçimler bir şey
+  açmaz ya da onaylamaz
+- Model kaydında aynı dosyaya eşzamanlı iki kayıt aynı geçici dosyayı kullanabiliyordu
 
 - **En iyi checkpoint geri yüklemesi** — checkpoint dosyası yazılamadığında eğitim sonunda
   diskteki eski bir dosya eğitilen modelin üstüne yüklenebiliyordu. Artık yalnızca bu eğitimde

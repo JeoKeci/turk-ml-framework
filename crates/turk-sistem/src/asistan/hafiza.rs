@@ -157,7 +157,7 @@ impl HafizaHavuzu {
 
     /// Diyalogdan otomatik kritik çıkarım
     pub fn mesajdan_ogren(&mut self, rol: &str, metin: &str) {
-        let k = metin.to_lowercase();
+        let k = crate::otomasyon::guvenlik::kucuk_harf(metin);
         let kritik = k.contains("refaktör")
             || k.contains("refaktor")
             || k.contains("tercih")
@@ -286,7 +286,7 @@ impl Hafiza {
 
 fn pseudo_embed(metin: &str, boyut: usize) -> Vec<f32> {
     let mut vektor = vec![0.0f32; boyut];
-    for kelime in metin.to_lowercase().split_whitespace() {
+    for kelime in crate::otomasyon::guvenlik::kucuk_harf(metin).split_whitespace() {
         let mut h = DefaultHasher::new();
         kelime.hash(&mut h);
         let idx = (h.finish() as usize) % boyut;

@@ -150,11 +150,14 @@ struct Kapsam {
     adlar: HashSet<String>,
     /// Tipi yazılarak tanımlananlar
     bildirilen: HashMap<String, Tip>,
-    /// Tip yazılmadan atananlar (ilk tipli tanımdan önce)
-    tipsiz: HashSet<String>,
-    /// Tipli tanımından önce tipsiz atanan adlar: çalışırken tanımdan önceki atamalar
-    /// serbesttir; sırası kesin bilinemediği için bu adlar denetlenmez.
-    iptal: HashSet<String>,
+    /// Henüz tipli tanımı görülmemiş adların tipsiz atamaları (kaynak sırasıyla)
+    tipsiz: HashMap<String, Vec<*const Deyim>>,
+    /// Tipli tanımından önce gelen atamalar: çalışırken tip henüz yokken
+    /// yapıldıkları için denetlenmez; tanımdan sonrakiler denetlenir.
+    serbest: HashSet<*const Deyim>,
+    /// Tanımından önce başka tipte değer almış olabilecek adlar: tip çıkarımında
+    /// yazılan tip kesin sayılmaz.
+    karisik: HashSet<String>,
     /// Yazılan ya da çıkarılan tipler
     tipler: HashMap<String, Tip>,
     /// İşlev kapsamında: işlevin adı ve yazılan dönüş tipi
@@ -169,17 +172,40 @@ pub(super) struct TipDenetci {
 }
 
 impl Kapsam {
-    fn tipsiz_ata(&mut self, ad: &str) {
+    fn tipsiz_ata(&mut self, ad: &str, deyim: Option<&Deyim>) {
         self.adlar.insert(ad.to_string());
         if !self.bildirilen.contains_key(ad) {
-            self.tipsiz.insert(ad.to_string());
+            let l = self.tipsiz.entry(ad.to_string()).or_default();
+            l.extend(deyim.map(|d| d as *const Deyim));
         }
     }
 
-    fn iptalleri_kaldir(&mut self) {
-        for ad in &self.iptal {
-            self.bildirilen.remove(ad);
+    fn tipli_tanim(&mut self, ad: &str, tip: &Tip) {
+        self.adlar.insert(ad.to_string());
+        if let Some(once) = self.tipsiz.remove(ad) {
+            self.serbest.extend(once);
+            self.karisik.insert(ad.to_string());
         }
+        self.bildirilen
+            .entry(ad.to_string())
+            .or_insert_with(|| tip.clone());
+    }
+
+    /// Çıkarımda kesin sayılan yazılı tipler
+    fn kesin_tipler(&self) -> HashMap<String, Tip> {
+        self.bildirilen
+            .iter()
+            .filter(|(ad, _)| !self.karisik.contains(*ad))
+            .map(|(a, t)| (a.clone(), t.clone()))
+            .collect()
+    }
+
+    /// Bu deyimde `ad` için beklenen yazılı tip (tanımdan önceki atamalarda yok)
+    fn beklenen(&self, ad: &str, deyim: &Deyim) -> Option<Tip> {
+        if self.serbest.contains(&(deyim as *const Deyim)) {
+            return None;
+        }
+        self.bildirilen.get(ad).cloned()
     }
 }
 
@@ -197,8 +223,7 @@ impl TipDenetci {
             d.islevleri_topla(deyimler);
             kapsam_topla(deyimler, &mut d.global, &mut kaynaklar, &mut d.moduller);
         }
-        d.global.iptalleri_kaldir();
-        d.global.tipler = d.global.bildirilen.clone();
+        d.global.tipler = d.global.kesin_tipler();
         // Çıkarım: bir adın tipi başka adlara bağlı olabilir; birkaç tur yeterli
         for _ in 0..3 {
             let yeni = d.cikar(&kaynaklar, &d.global, None);
@@ -240,7 +265,7 @@ impl TipDenetci {
         kapsam: &Kapsam,
         yerel: Option<&Kapsam>,
     ) -> HashMap<String, Tip> {
-        let mut tipler = kapsam.bildirilen.clone();
+        let mut tipler = kapsam.kesin_tipler();
         for (ad, k) in kaynaklar {
             if tipler.contains_key(ad) {
                 continue;
@@ -390,9 +415,7 @@ impl TipDenetci {
                     self.bildir(*satir, m);
                     return;
                 }
-                let beklenen = tip
-                    .clone()
-                    .or_else(|| self.kapsam(yerel).bildirilen.get(ad).cloned());
+                let beklenen = tip.clone().or_else(|| self.kapsam(yerel).beklenen(ad, d));
                 if let Some(t) = beklenen {
                     let gelen = self.tip(ifade, yerel);
                     if !self.uyar(&t, ifade, yerel) {
@@ -425,7 +448,7 @@ impl TipDenetci {
                 satir,
             } => {
                 self.ifade(kaynak, *satir, yerel);
-                if let Some(t) = self.kapsam(yerel).bildirilen.get(degisken).cloned() {
+                if let Some(t) = self.kapsam(yerel).beklenen(degisken, d) {
                     let gelen = oge_tipi(&self.tip(kaynak, yerel));
                     if !t.kabul_eder(&gelen) {
                         self.bildir(
@@ -479,7 +502,7 @@ impl TipDenetci {
                     yerel.bildirilen.insert(p.clone(), t.clone());
                 }
                 None => {
-                    yerel.tipsiz_ata(p);
+                    yerel.tipsiz_ata(p, None);
                     kaynaklar
                         .entry(p.clone())
                         .or_default()
@@ -495,7 +518,6 @@ impl TipDenetci {
         }
         let mut moduller = HashMap::new();
         kapsam_topla(&islev.govde, &mut yerel, &mut kaynaklar, &mut moduller);
-        yerel.iptalleri_kaldir();
         if let Some(t) = &islev.donus {
             if !t.kabul_eder(&Tip::Yok) && donus_durumu(&islev.govde) == Donus::Duser {
                 self.bildir(
@@ -508,7 +530,7 @@ impl TipDenetci {
             }
         }
         yerel.donus = islev.donus.clone().map(|t| (islev.ad.clone(), t));
-        yerel.tipler = yerel.bildirilen.clone();
+        yerel.tipler = yerel.kesin_tipler();
         for _ in 0..3 {
             let yeni = self.cikar(&kaynaklar, &yerel, Some(&yerel));
             yerel.tipler = yeni;
@@ -712,17 +734,8 @@ fn kapsam_topla<'a>(
         match d {
             Deyim::Atama { ad, tip, ifade, .. } => {
                 match tip {
-                    Some(t) => {
-                        kapsam.adlar.insert(ad.clone());
-                        if kapsam.tipsiz.contains(ad) {
-                            kapsam.iptal.insert(ad.clone());
-                        }
-                        kapsam
-                            .bildirilen
-                            .entry(ad.clone())
-                            .or_insert_with(|| t.clone());
-                    }
-                    None => kapsam.tipsiz_ata(ad),
+                    Some(t) => kapsam.tipli_tanim(ad, t),
+                    None => kapsam.tipsiz_ata(ad, Some(d)),
                 }
                 kaynaklar
                     .entry(ad.clone())
@@ -735,7 +748,7 @@ fn kapsam_topla<'a>(
                 govde,
                 ..
             } => {
-                kapsam.tipsiz_ata(degisken);
+                kapsam.tipsiz_ata(degisken, Some(d));
                 kaynaklar
                     .entry(degisken.clone())
                     .or_default()
@@ -746,7 +759,7 @@ fn kapsam_topla<'a>(
                 hedef: Kullanim::Modul(ad),
                 ..
             } => {
-                kapsam.tipsiz_ata(ad);
+                kapsam.tipsiz_ata(ad, None);
                 kaynaklar
                     .entry(ad.clone())
                     .or_default()
@@ -772,7 +785,7 @@ fn kapsam_topla<'a>(
             } => {
                 kapsam_topla(govde, kapsam, kaynaklar, moduller);
                 if let Some(a) = degisken {
-                    kapsam.tipsiz_ata(a);
+                    kapsam.tipsiz_ata(a, None);
                     kaynaklar
                         .entry(a.clone())
                         .or_default()
@@ -924,6 +937,29 @@ mod tests {
     }
 
     #[test]
+    fn tanimdan_once_serbest_sonra_denetlenir() {
+        assert_eq!(
+            tek("x = \"a\"\nx: Sayı = 1\nx = \"kötü\""),
+            "Satır 3: 'x' Sayı tipinde; Metin değeri atanamaz"
+        );
+        assert!(
+            tek("her i icin [\"a\"] { }\ni: Sayı = 1\nher i icin [\"b\"] { }")
+                .starts_with("Satır 3: 'i' Sayı tipinde")
+        );
+        // Çalışırken de aynı: tanımdan önceki serbest, sonraki hata
+        let mut dil = crate::dil::TurkDil::new();
+        let e = super::super::calistir(
+            &mut dil,
+            "x = \"a\"\nx: Sayı = 1\nx = \"kötü\"",
+            false,
+            &mut |_| {},
+        )
+        .unwrap_err()
+        .to_string();
+        assert!(e.contains("Satır 3: 'x' Sayı tipinde"), "{e}");
+    }
+
+    #[test]
     fn donus_tipli_islev_dondur_olmadan_bitemez() {
         assert_eq!(
             tek("islev f() -> Sayı { }"),
@@ -952,6 +988,7 @@ mod tests {
             "x = 1\nx = \"a\"\nyazdir(x - 1)",
             // Tipli tanımdan önceki tipsiz atama çalışırken serbest
             "x = \"a\"\nx: Sayı = 1",
+            "x = \"a\"\nyazdir(uzunluk(x))\nx: Sayı = 1\nx = 2",
             "her i icin [\"a\"] { }\ni: Sayı = 1",
             "islev f(a) {\n    a: Metin = \"b\"\n    dondur a\n}\nf(1)",
             // Dönüşü döngü ya da dene içinden: kesin değil

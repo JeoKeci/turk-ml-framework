@@ -1,0 +1,11 @@
+# GitHub Actions adımları commit SHA'sına sabitlidir (tedarik zinciri güvenliği).
+# Dependabot sabitlenen SHA'ları haftalık güncelleme PR'larıyla yeniler.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ["*"]

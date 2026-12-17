@@ -25,7 +25,7 @@ fn main() -> Result<(), eframe::Error> {
     eframe::run_native(
         "TURK — Görsel Stüdyo + ALPER",
         options,
-        Box::new(|_cc| Box::new(TurkGui::yeni())),
+        Box::new(|_cc| Ok(Box::new(TurkGui::yeni()))),
     )
 }
 
@@ -345,7 +345,7 @@ impl TurkGui {
         egui::Frame::group(ui.style())
             .fill(egui::Color32::from_gray(24))
             .inner_margin(12.0)
-            .rounding(6.0)
+            .corner_radius(6.0)
             .show(ui, |ui| {
                 ui.label(
                     egui::RichText::new("Canlı Eğitim Grafiği")
@@ -379,10 +379,7 @@ impl TurkGui {
                     .map(|(i, &y)| [i as f64 + 1.0, y])
                     .collect();
 
-                let loss_line = Line::new(loss_pts)
-                    .name("loss")
-                    .color(TURK_YESIL)
-                    .width(2.0_f32);
+                let loss_line = Line::new("loss", loss_pts).color(TURK_YESIL).width(2.0_f32);
 
                 Plot::new("egitim_loss_plot")
                     .height(ui.available_height().max(200.0))
@@ -403,8 +400,7 @@ impl TurkGui {
                                 .map(|(i, &y)| [i as f64 + 1.0, y])
                                 .collect();
                             plot_ui.line(
-                                Line::new(val_pts)
-                                    .name("val_loss")
+                                Line::new("val_loss", val_pts)
                                     .color(TURK_TURUNCU)
                                     .width(2.0_f32),
                             );
@@ -443,7 +439,7 @@ impl TurkGui {
         ui.separator();
 
         egui::ScrollArea::vertical()
-            .id_source("alper_chat_scroll")
+            .id_salt("alper_chat_scroll")
             .max_height(ui.available_height() * 0.42)
             .stick_to_bottom(true)
             .show(ui, |ui| {
@@ -557,10 +553,11 @@ impl TurkGui {
 }
 
 impl eframe::App for TurkGui {
-    fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
-        self.egitim_guncellemelerini_isle(ctx);
+    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        let ctx = ui.ctx().clone();
+        self.egitim_guncellemelerini_isle(&ctx);
 
-        egui::TopBottomPanel::top("turk_top").show(ctx, |ui| {
+        egui::Panel::top("turk_top").show(ui, |ui| {
             ui.horizontal(|ui| {
                 ui.heading(
                     egui::RichText::new("TURK Model Zoo — Görsel Eğitim")
@@ -573,18 +570,20 @@ impl eframe::App for TurkGui {
             });
         });
 
-        egui::SidePanel::right("alper_side")
+        let mut alper_acik = self.alper_acik;
+        egui::Panel::right("alper_side")
             .resizable(true)
-            .default_width(380.0)
-            .width_range(280.0..=520.0)
-            .show_animated(ctx, self.alper_acik, |ui| {
+            .default_size(380.0)
+            .size_range(280.0..=520.0)
+            .show_collapsible(ui, &mut alper_acik, |ui| {
                 self.alper_panel(ui);
             });
+        self.alper_acik = alper_acik;
 
-        egui::CentralPanel::default().show(ctx, |ui| {
+        egui::CentralPanel::default().show(ui, |ui| {
             ui.horizontal(|ui| {
                 ui.label("Model:");
-                egui::ComboBox::from_id_source("model_sec")
+                egui::ComboBox::from_id_salt("model_sec")
                     .selected_text(&self.secili_model)
                     .show_ui(ui, |ui| {
                         ui.selectable_value(

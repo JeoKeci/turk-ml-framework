@@ -191,6 +191,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Arayüz kütüphanesi eframe/egui 0.27 → 0.38, egui_plot 0.27 → 0.39, rfd 0.11 → 0.18 (Görsel
+  Stüdyo `turk_gui` ve Kokpit `turk-sistem`). Böylece CI'daki `cargo audit`'in yok saydığı üç güvenlik
+  uyarısı kapandı (RUSTSEC-2026-0194/0195 quick-xml, RUSTSEC-2026-0257 webbrowser) ve yok sayma
+  listesi kaldırıldı; bakımsız bağımlılık uyarıları da 11'den 8'e indi. Görünüm egui'nin yeni
+  varsayılan stiliyle biraz değişti; yerleşim aynı (#50)
 - `onnx_disa_aktar` / `turk export`: adı `.onnx` ile biten dosyaya artık standart protobuf ONNX
   yazılıyor; önceden bu adla da JSON yazılıyordu. TÜRK'e özgü JSON biçimi için adı `.onnx.json`
   ile bitirin (`turk export`'un varsayılan çıktısı hâlâ `model.onnx.json`). Eski JSON içerikli

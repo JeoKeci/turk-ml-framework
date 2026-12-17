@@ -128,9 +128,10 @@ pub fn fontlari_yukle(ctx: &egui::Context) {
         if let Ok(windir) = std::env::var("WINDIR") {
             let segoe = format!(r"{windir}\Fonts\segoeui.ttf");
             if let Ok(bytes) = std::fs::read(&segoe) {
-                fonts
-                    .font_data
-                    .insert("segoe_latin".to_owned(), egui::FontData::from_owned(bytes));
+                fonts.font_data.insert(
+                    "segoe_latin".to_owned(),
+                    std::sync::Arc::new(egui::FontData::from_owned(bytes)),
+                );
                 for family in [egui::FontFamily::Proportional, egui::FontFamily::Monospace] {
                     if let Some(list) = fonts.families.get_mut(&family) {
                         list.insert(0, "segoe_latin".to_owned());
@@ -142,9 +143,9 @@ pub fn fontlari_yukle(ctx: &egui::Context) {
 
     fonts.font_data.insert(
         "gokturk".to_owned(),
-        egui::FontData::from_static(include_bytes!(
+        std::sync::Arc::new(egui::FontData::from_static(include_bytes!(
             "../assets/fonts/NotoSansOldTurkic-Regular.ttf"
-        )),
+        ))),
     );
     for family in [egui::FontFamily::Proportional, egui::FontFamily::Monospace] {
         fonts
@@ -168,10 +169,10 @@ pub fn tema_uygula(ctx: &egui::Context) {
     vis.selection.bg_fill = MICRO_CYAN.linear_multiply(0.18);
     vis.override_text_color = Some(egui::Color32::from_rgb(205, 208, 218));
     ctx.set_visuals(vis);
-    let mut style = (*ctx.style()).clone();
+    let mut style = (*ctx.global_style()).clone();
     let s = olcek(ctx);
     style.spacing.item_spacing = egui::vec2(10.0 * s, 8.0 * s);
-    style.spacing.window_margin = egui::Margin::same(12.0 * s);
+    style.spacing.window_margin = egui::Margin::same((12.0 * s).round() as i8);
     style.spacing.button_padding = egui::vec2(10.0 * s, 6.0 * s);
     style
         .text_styles
@@ -191,11 +192,11 @@ pub fn tema_uygula(ctx: &egui::Context) {
         egui::TextStyle::Heading,
         egui::FontId::proportional(20.0 * s),
     );
-    ctx.set_style(style);
+    ctx.set_global_style(style);
 }
 
 pub fn arka_plan_ciz(ctx: &egui::Context, _anim: f32) {
-    let ekran = ctx.screen_rect();
+    let ekran = ctx.content_rect();
     let painter = ctx.layer_painter(egui::LayerId::background());
     painter.rect_filled(ekran, 0.0, PANEL_BG);
     let cx = ekran.center();
@@ -438,10 +439,10 @@ pub fn splash_ciz(ctx: &egui::Context, baslangic: Instant, anim: f32) {
     } else {
         1.0
     };
-    let ekran = ctx.screen_rect();
+    let ekran = ctx.content_rect();
     let painter = ctx.layer_painter(egui::LayerId::new(
         egui::Order::Foreground,
-        egui::Id::new("turk_splash"),
+        egui::Id::unique("turk_splash"),
     ));
     painter.rect_filled(
         ekran,
@@ -470,12 +471,12 @@ pub fn kritik_banner_ciz(ctx: &egui::Context, aktif: bool, anim: f32, ust_ofset:
     if !aktif {
         return;
     }
-    let ekran = ctx.screen_rect();
+    let ekran = ctx.content_rect();
     let h = 20.0;
     let alpha = 0.55 + (anim * 4.0).sin().abs() * 0.25;
     let painter = ctx.layer_painter(egui::LayerId::new(
         egui::Order::Middle,
-        egui::Id::new("turk_kritik_banner"),
+        egui::Id::unique("turk_kritik_banner"),
     ));
     let rect = egui::Rect::from_min_size(
         egui::pos2(ekran.left(), ekran.top() + ust_ofset),
@@ -506,5 +507,6 @@ pub fn otuken_pulse_ciz(ui: &mut egui::Ui, pulse: f32) {
         rect.shrink(2.0),
         4.0,
         egui::Stroke::new(1.5_f32, ACCENT_GREEN.linear_multiply(a)),
+        egui::StrokeKind::Inside,
     );
 }

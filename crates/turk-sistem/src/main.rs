@@ -23,6 +23,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 use sysinfo::{Disks, MemoryRefreshKind, ProcessRefreshKind, RefreshKind, System};
 use turk::{EgitimIlerleme, TurkDil};
+use turk_sistem::rehber::{self, TurHedefi};
 use turk_sistem::{
     cpu_kullanim_guncelle, konusmayi_metne_cevir, whisper_hazir_mi, Kulak, SesSinyal, SistemVekili,
     TurkSistem, VekilKomut, VekilOlay, TURK_VEKIL_OPTIMIZE_MESAJ, TURK_VEKIL_UYARI_MESAJ,
@@ -336,6 +337,49 @@ fn sohbet_baloncuk_ciz(ui: &mut egui::Ui, gonderen: &str, metin: &str) {
     ui.add_space(6.0);
 }
 
+/// Rehber kartı. «Dene» ya da «Seç» düğmesine basılırsa `true` döner.
+fn rehber_karti(
+    ui: &mut egui::Ui,
+    baslik: &str,
+    aciklama: &str,
+    ornek: Option<&str>,
+    onay: bool,
+) -> bool {
+    let mut basildi = false;
+    egui::Frame::NONE
+        .fill(egui::Color32::from_rgba_premultiplied(12, 30, 26, 170))
+        .stroke(egui::Stroke::new(0.5_f32, MICRO_CYAN.linear_multiply(0.25)))
+        .corner_radius(6.0)
+        .inner_margin(egui::Margin::symmetric(10, 8))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.horizontal(|ui| {
+                ui.label(egui::RichText::new(baslik).strong().color(ACCENT_GREEN));
+                if ornek.is_some() {
+                    let (metin, renk) = if onay {
+                        ("onay ister", TUNC_BRONZ)
+                    } else {
+                        ("anında", MICRO_CYAN.linear_multiply(0.8))
+                    };
+                    ui.label(egui::RichText::new(metin).small().color(renk));
+                }
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    let dugme = if ornek.is_some() { "Dene ↵" } else { "Seç" };
+                    let goster = ornek.is_some() || !aciklama.contains("Nasıl:");
+                    if goster && ui.button(dugme).clicked() {
+                        basildi = true;
+                    }
+                });
+            });
+            ui.add(egui::Label::new(egui::RichText::new(aciklama).color(TERMINAL_USER)).wrap());
+            if let Some(o) = ornek {
+                ui.add(egui::Label::new(egui::RichText::new(o).monospace().color(LOG_CYAN)).wrap());
+            }
+        });
+    ui.add_space(4.0);
+    basildi
+}
+
 /// Asistan iş parçacığına verilen iş
 enum TurkIs {
     Mesaj(String),
@@ -425,6 +469,30 @@ struct TurkSistemGui {
     turk_sistem: Arc<Mutex<TurkSistem>>,
     semantik_bellek: Vec<String>,
     zincir_muhur: Option<String>,
+
+    // Rehber: yetenek kataloğu ve ilk açılış turu
+    rehber_acik: bool,
+    rehber_sekme: RehberSekme,
+    tur_adim: Option<usize>,
+    /// Son karede çizilen bölgeler (tur vurgusu için): üst, sol, orta, sağ, komut
+    bolgeler: [Option<egui::Rect>; 5],
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum RehberSekme {
+    Yetenekler,
+    Egitim,
+    Ozellikler,
+}
+
+fn bolge_indeksi(h: TurHedefi) -> usize {
+    match h {
+        TurHedefi::Ust => 0,
+        TurHedefi::Sol => 1,
+        TurHedefi::Orta => 2,
+        TurHedefi::Sag => 3,
+        TurHedefi::Komut => 4,
+    }
 }
 
 impl Default for TurkSistemGui {
@@ -524,6 +592,14 @@ impl Default for TurkSistemGui {
             turk_sistem,
             semantik_bellek,
             zincir_muhur: None,
+            rehber_acik: false,
+            rehber_sekme: RehberSekme::Yetenekler,
+            tur_adim: if rehber::tur_goruldu_mu() {
+                None
+            } else {
+                Some(0)
+            },
+            bolgeler: [None; 5],
         }
     }
 }
@@ -911,6 +987,10 @@ impl TurkSistemGui {
         {
             let mut gecmis = self.sohbet.lock().expect("sohbet kilidi");
             gecmis.push(("Sen".into(), metin.clone()));
+        }
+
+        if rehber::rehber_komutu_mu(&metin) {
+            self.rehber_acik = true;
         }
 
         self.vekil_komut_isle(&metin);
@@ -1448,6 +1528,240 @@ impl TurkSistemGui {
                     self.log_ekle("▸ [TÜRK Vekil] Otonom mod açılmadı.");
                 }
                 None => {}
+            }
+        }
+    }
+
+    /// «? REHBER» penceresi: yetenek kartları, hazır modeller ve özellikler.
+    fn rehber_penceresi(&mut self, ctx: &egui::Context) {
+        if !self.rehber_acik {
+            return;
+        }
+        let mut acik = true;
+        let mut dene: Option<&'static str> = None;
+        let mut model_sec: Option<&'static str> = None;
+        let mut turu_baslat = false;
+        let ekran = ctx.content_rect();
+        egui::Window::new("𐰋 REHBER — TÜRK neler yapabilir?")
+            .open(&mut acik)
+            .collapsible(false)
+            .resizable(true)
+            .default_size([
+                (ekran.width() * 0.6).clamp(520.0, 900.0),
+                (ekran.height() * 0.7).clamp(380.0, 760.0),
+            ])
+            .default_pos(ekran.center() - egui::vec2(ekran.width() * 0.3, ekran.height() * 0.35))
+            .show(ctx, |ui| {
+                ui.horizontal(|ui| {
+                    for (sekme, ad) in [
+                        (RehberSekme::Yetenekler, "Komutlar"),
+                        (RehberSekme::Egitim, "Model eğitimi"),
+                        (RehberSekme::Ozellikler, "Paneller ve özellikler"),
+                    ] {
+                        ui.selectable_value(&mut self.rehber_sekme, sekme, ad);
+                    }
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if ui.button("▶ Tanıtım turunu başlat").clicked() {
+                            turu_baslat = true;
+                        }
+                    });
+                });
+                ui.separator();
+                egui::ScrollArea::vertical()
+                    .auto_shrink([false, false])
+                    .show(ui, |ui| match self.rehber_sekme {
+                        RehberSekme::Yetenekler => {
+                            ui.add(
+                                egui::Label::new(
+                                    egui::RichText::new(
+                                        "Komut satırına Türkçe yazman yeterli. «Dene» örneği komut \
+                                         satırına koyar; Enter'a basınca çalışır. «Onay ister» \
+                                         yazanlar çalışmadan önce onay penceresi açar.",
+                                    )
+                                    .color(TERMINAL_USER),
+                                )
+                                .wrap(),
+                            );
+                            ui.add_space(6.0);
+                            let mut kategori = "";
+                            for y in rehber::ARAC_YETENEKLERI {
+                                if y.kategori != kategori {
+                                    kategori = y.kategori;
+                                    ui.add_space(6.0);
+                                    ui.label(
+                                        egui::RichText::new(kategori.to_uppercase())
+                                            .small()
+                                            .strong()
+                                            .color(TUNC_BRONZ),
+                                    );
+                                }
+                                let onay = turk_sistem::otomasyon::json_veya_metin_arac(y.ornek)
+                                    .map(|a| a.onay_gerekir())
+                                    .unwrap_or(true);
+                                if rehber_karti(ui, y.baslik, y.aciklama, Some(y.ornek), onay) {
+                                    dene = Some(y.ornek);
+                                }
+                            }
+                        }
+                        RehberSekme::Egitim => {
+                            ui.add(
+                                egui::Label::new(
+                                    egui::RichText::new(
+                                        "Ortadaki panelde bir model seçip ▶ EĞİT'e bas. Kayıp \
+                                         (loss) eğrisi düştükçe model öğreniyor demektir. İlk \
+                                         deneme için XOR'u seç.",
+                                    )
+                                    .color(TERMINAL_USER),
+                                )
+                                .wrap(),
+                            );
+                            ui.add_space(6.0);
+                            for m in rehber::ZOO_MODELLERI {
+                                let aciklama = format!("{}\nVeri: {}", m.aciklama, m.veri);
+                                if rehber_karti(ui, m.baslik, &aciklama, None, false) {
+                                    model_sec = Some(m.id);
+                                }
+                            }
+                            ui.add_space(6.0);
+                            ui.add(
+                                egui::Label::new(
+                                    egui::RichText::new(
+                                        "Kendi modelini TÜRK dilinde yazmak için examples/ \
+                                         klasöründeki .turk dosyalarına bak; PowerShell'de \
+                                         «cargo run -- calistir examples/basit_model.turk» \
+                                         ile çalıştırabilirsin.",
+                                    )
+                                    .small()
+                                    .color(TERMINAL_DIM),
+                                )
+                                .wrap(),
+                            );
+                        }
+                        RehberSekme::Ozellikler => {
+                            for o in rehber::OZELLIKLER {
+                                let aciklama = format!("{}\nNasıl: {}", o.aciklama, o.nasil);
+                                rehber_karti(ui, o.baslik, &aciklama, None, false);
+                            }
+                        }
+                    });
+            });
+        if let Some(ornek) = dene {
+            self.girdi = ornek.to_string();
+            acik = false;
+        }
+        if let Some(id) = model_sec {
+            self.secili_model = id.to_string();
+            self.log_ekle(format!("▸ Rehber: model seçildi — {id}"));
+            acik = false;
+        }
+        if turu_baslat {
+            self.tur_adim = Some(0);
+            acik = false;
+        }
+        self.rehber_acik = acik;
+    }
+
+    /// İlk açılış turu: sırayla bir bölgeyi vurgular ve kısa açıklama gösterir.
+    fn tur_ciz(&mut self, ctx: &egui::Context) {
+        let Some(i) = self.tur_adim else {
+            return;
+        };
+        let Some(adim) = rehber::TUR.get(i) else {
+            self.tur_adim = None;
+            return;
+        };
+        let Some(hedef) = self.bolgeler[bolge_indeksi(adim.hedef)] else {
+            return;
+        };
+
+        let ekran = ctx.content_rect();
+        let boya = ctx.layer_painter(egui::LayerId::new(
+            egui::Order::Middle,
+            egui::Id::unique("turk_rehber_turu"),
+        ));
+        // Hedef dışını karart, hedefi parlak çerçeveyle vurgula
+        let karanlik = egui::Color32::from_rgba_premultiplied(0, 0, 0, 150);
+        for parca in [
+            egui::Rect::from_min_max(ekran.min, egui::pos2(ekran.max.x, hedef.min.y)),
+            egui::Rect::from_min_max(egui::pos2(ekran.min.x, hedef.max.y), ekran.max),
+            egui::Rect::from_min_max(
+                egui::pos2(ekran.min.x, hedef.min.y),
+                egui::pos2(hedef.min.x, hedef.max.y),
+            ),
+            egui::Rect::from_min_max(
+                egui::pos2(hedef.max.x, hedef.min.y),
+                egui::pos2(ekran.max.x, hedef.max.y),
+            ),
+        ] {
+            boya.rect_filled(parca, 0.0, karanlik);
+        }
+        let nabiz = 0.7 + (self.anim_zaman * 3.0).sin() * 0.3;
+        boya.rect_stroke(
+            hedef.shrink(2.0),
+            6.0,
+            egui::Stroke::new(2.5, ACCENT_GREEN.linear_multiply(nabiz)),
+            egui::StrokeKind::Inside,
+        );
+
+        let (konum, pivot) = match adim.hedef {
+            TurHedefi::Ust => (
+                hedef.center_bottom() + egui::vec2(0.0, 16.0),
+                egui::Align2::CENTER_TOP,
+            ),
+            TurHedefi::Sol => (
+                hedef.right_center() + egui::vec2(16.0, 0.0),
+                egui::Align2::LEFT_CENTER,
+            ),
+            TurHedefi::Orta => (hedef.center(), egui::Align2::CENTER_CENTER),
+            TurHedefi::Sag => (
+                hedef.left_center() - egui::vec2(16.0, 0.0),
+                egui::Align2::RIGHT_CENTER,
+            ),
+            TurHedefi::Komut => (
+                hedef.center_top() - egui::vec2(0.0, 16.0),
+                egui::Align2::CENTER_BOTTOM,
+            ),
+        };
+
+        let son = i + 1 == rehber::TUR.len();
+        let mut sonraki: Option<Option<usize>> = None;
+        egui::Window::new(format!("{} ({}/{})", adim.baslik, i + 1, rehber::TUR.len()))
+            .id(egui::Id::unique("turk_rehber_tur_penceresi"))
+            .collapsible(false)
+            .resizable(false)
+            .title_bar(true)
+            .pivot(pivot)
+            .fixed_pos(konum)
+            .default_width(360.0)
+            .order(egui::Order::Foreground)
+            .show(ctx, |ui| {
+                ui.set_max_width(360.0);
+                ui.add(egui::Label::new(egui::RichText::new(adim.metin).size(15.0)).wrap());
+                ui.add_space(10.0);
+                ui.horizontal(|ui| {
+                    if ui.button("Turu geç").clicked() {
+                        sonraki = Some(None);
+                    }
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        let ileri = if son { "Bitir ✓" } else { "İleri ▶" };
+                        if ui
+                            .button(egui::RichText::new(ileri).strong().color(ACCENT_GREEN))
+                            .clicked()
+                        {
+                            sonraki = Some(if son { None } else { Some(i + 1) });
+                        }
+                        if i > 0 && ui.button("◀ Geri").clicked() {
+                            sonraki = Some(Some(i - 1));
+                        }
+                    });
+                });
+            });
+
+        if let Some(yeni) = sonraki {
+            self.tur_adim = yeni;
+            if yeni.is_none() {
+                rehber::tur_goruldu_isaretle();
+                self.log_ekle("▸ Rehber turu tamamlandı — tekrar görmek için «rehber» yaz.");
             }
         }
     }
@@ -2023,7 +2337,7 @@ impl eframe::App for TurkSistemGui {
             olcekli(ctx, 54.0)
         };
 
-        egui::Panel::top("turk_header")
+        let ust = egui::Panel::top("turk_header")
             .frame(egui::Frame::NONE)
             .exact_size(header_yuk)
             .show(ui, |ui| {
@@ -2051,6 +2365,19 @@ impl eframe::App for TurkSistemGui {
                     ui.horizontal(|ui| {
                         runik_etiket_ciz(ui, BASLIK_MUHUR);
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            if ui
+                                .button(
+                                    egui::RichText::new("? REHBER")
+                                        .monospace()
+                                        .size(13.0)
+                                        .strong()
+                                        .color(ACCENT_GREEN),
+                                )
+                                .on_hover_text("Tüm yetenekler, örnek komutlar ve tanıtım turu")
+                                .clicked()
+                            {
+                                self.rehber_acik = !self.rehber_acik;
+                            }
                             let whisper_etiket = if whisper_hazir_mi() {
                                 "[ WHISPER · AKTİF ]"
                             } else {
@@ -2077,7 +2404,7 @@ impl eframe::App for TurkSistemGui {
                 });
             });
 
-        egui::Panel::bottom("komut_merkezi")
+        let komut = egui::Panel::bottom("komut_merkezi")
             .frame(egui::Frame::NONE)
             .min_size(komut_yuk)
             .show(ui, |ui| self.komut_merkezi(ui, ctx));
@@ -2085,25 +2412,37 @@ impl eframe::App for TurkSistemGui {
         // Üst sınır: uzun satırlar paneli büyütüp orta paneli ezmesin. Alt sınırlar
         // ölçeksiz: 200% ekranda bile (olcek 2.35) toplamları en küçük pencere
         // genişliğinin (1100) çok altında kalır, orta panele yer kalır.
-        egui::Panel::left("sol_panel")
+        let sol = egui::Panel::left("sol_panel")
             .resizable(true)
             .default_size(sol_gen)
             .size_range(180.0..=olcekli(ctx, 420.0))
             .frame(egui::Frame::NONE)
             .show(ui, |ui| self.sol_panel(ui));
 
-        egui::Panel::right("sag_panel")
+        let sag = egui::Panel::right("sag_panel")
             .resizable(true)
             .default_size(sag_gen)
             .size_range(240.0..=olcekli(ctx, 640.0))
             .frame(egui::Frame::NONE)
             .show(ui, |ui| self.sag_panel(ui));
 
-        egui::CentralPanel::default()
+        let orta = egui::CentralPanel::default()
             .frame(egui::Frame::NONE)
             .show(ui, |ui| self.orta_panel(ui));
 
+        self.bolgeler = [
+            Some(ust.response.rect),
+            Some(sol.response.rect),
+            Some(orta.response.rect),
+            Some(sag.response.rect),
+            Some(komut.response.rect),
+        ];
+
+        self.rehber_penceresi(ctx);
         splash_ciz(ctx, self.splash_baslangic, self.anim_zaman);
+        if self.splash_baslangic.elapsed() >= kokpit_ui::SPLASH_SURESI {
+            self.tur_ciz(ctx);
+        }
     }
 }
 

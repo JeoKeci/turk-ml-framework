@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Kokpit Rehberi** — masaüstü Kokpit'i ilk kez açan birine neler yapabildiğini gösterir.
+  İlk açılışta 5 adımlık bir tanıtım turu (panelleri sırayla vurgular, geçilebilir; bir kez
+  gösterilir). Başlıktaki **? REHBER** düğmesi ya da `rehber` / `yardım` komutu üç sekmeli bir
+  pencere açar: 12 aracın her biri için açıklama, örnek komut, "onay ister / anında" etiketi ve
+  örneği komut satırına koyan «Dene» düğmesi; hazır modeller («Seç» ile seçilir); paneller ve
+  özellikler. Testler her aracın bir kartı olduğunu ve her örnek komutun gerçekten o araca
+  gittiğini doğrular; yeni araç kartsız eklenemez.
+
 - **Çok başlıklı dikkat ve dolgu maskesi** — `dikkat(..., baslik=4)` boyutu başlıklara bölüp her
   başlıkta ayrı dikkat hesaplar (`baslik=1` önceki katmanla aynı; ağırlık düzeni değişmedi, eski
   modeller aynen yüklenir). `dikkat(..., maske=evet)` girdisi sıfır olan adımları dolgu sayar:

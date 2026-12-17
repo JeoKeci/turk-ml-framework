@@ -7,6 +7,7 @@
 
 pub mod asistan;
 pub mod otomasyon;
+pub mod rehber;
 pub mod ses;
 
 pub use asistan::{

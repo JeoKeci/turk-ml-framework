@@ -64,7 +64,7 @@ Bu vizyon doğrultusunda, TÜRK projesi yalnızca bir dil veya kütüphane deği
 
 | Katman | Ne işe yarar |
 |--------|----------------|
-| `turk` crate | Sequential MLP, Dense/Dropout/Embedding/Conv1D, Adam/SGD, JSON + bincode |
+| `turk` crate | Sequential MLP, Dense/Dropout/Embedding/Conv1D, Adam/SGD, JSON + TÜRK ikili biçimi |
 | Türkçe DSL (`TurkDil`) | `model_olustur`, `katman_ekle`, `egit`, `tahmin` — `.turk` dosyaları |
 | WASM / Playground | Tarayıcıda canlı eğitim ve tahmin (`--features wasm`) |
 | ALPER Kokpit | TF-IDF (uni+bigram) → MLP niyet beyni; harici LLM yok |

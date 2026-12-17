@@ -94,7 +94,7 @@ fn test_dsl_parser_ikili_komutlar() {
 }
 
 #[test]
-fn test_embedding_conv1d_zincir_ve_bincode() {
+fn test_embedding_conv1d_zincir_ve_ikili() {
     let mut dil = TurkDil::new();
     dil.calistir("model_olustur()").unwrap();
     dil.calistir("katman_ekle(gommeli(kelime=20, boyut=4, sekans=6))")
@@ -110,13 +110,13 @@ fn test_embedding_conv1d_zincir_ve_bincode() {
     assert!(ozet.contains("Embedding"));
     assert!(ozet.contains("Conv1D"));
 
-    let bytes = model.to_bincode_bytes().unwrap();
+    let bytes = model.to_ikili_bytes().unwrap();
     let json = model.to_json_string().unwrap();
     assert!(bytes.len() * 3 < json.len() || bytes.len() < json.len());
 
     let mut loaded = Sequential::new();
-    // JSON yükleme için önce topoloji gerekir — bincode apply kendi katmanlarını kurar
-    loaded.load_from_bincode_bytes(&bytes).unwrap();
+    // JSON yükleme için önce topoloji gerekir — ikili yükleme kendi katmanlarını kurar
+    loaded.load_from_ikili_bytes(&bytes).unwrap();
     assert_eq!(loaded.layers.len(), 3);
     assert_eq!(loaded.layers[0].layer_type(), "Embedding");
     assert_eq!(loaded.layers[1].layer_type(), "Conv1D");

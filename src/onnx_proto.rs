@@ -185,8 +185,21 @@ pub fn disa_aktar(model: &Sequential) -> Result<Vec<u8>> {
     if model.layers.is_empty() {
         return Err(TurkError::onnx_error("Boş model dışa aktarılamaz"));
     }
-    let girdi_boyutu = model.layers[0].input_size();
-    let cikti_boyutu = model.layers.last().map(|l| l.output_size()).unwrap_or(1);
+    // Dropout gibi özdeş katmanlar ilk forward'a kadar boyut bilmez (0 döner);
+    // uçtaki boyutlar bilinen ilk / son katmandan alınır.
+    let girdi_boyutu = model
+        .layers
+        .iter()
+        .map(|l| l.input_size())
+        .find(|&n| n > 0)
+        .unwrap_or(1);
+    let cikti_boyutu = model
+        .layers
+        .iter()
+        .rev()
+        .map(|l| l.output_size())
+        .find(|&n| n > 0)
+        .unwrap_or(1);
 
     let mut g = Grafik::default();
     let mut tanimlar = Vec::new();

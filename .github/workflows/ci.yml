@@ -75,6 +75,16 @@ jobs:
       # Kök paket dışındaki komut satırı crate'inin testleri (default-members yalnızca kök)
       - name: Test (turk-cli)
         run: cargo test --locked -p turk-cli
+      # Standart .onnx çıktısı ONNX denetleyicisi ve ONNX Runtime ile çalıştırılıp
+      # TÜRK'ün kendi tahminleriyle karşılaştırılır (#58)
+      - name: ONNX Runtime doğrulaması
+        if: runner.os == 'Linux'
+        run: |
+          set -euo pipefail
+          ONNX_DOGRULAMA_DIZIN="$RUNNER_TEMP/onnx" cargo test --locked --test onnx_gercek
+          python3 -m venv "$RUNNER_TEMP/onnx-venv"
+          "$RUNNER_TEMP/onnx-venv/bin/pip" install --quiet -r scripts/onnx_dogrula_gereksinimler.txt
+          "$RUNNER_TEMP/onnx-venv/bin/python" scripts/onnx_dogrula.py "$RUNNER_TEMP/onnx"
       # Tek duyarlıklı (f32) derleme de test edilir; yalnızca Linux'ta yeterli
       - name: Test (f32)
         if: runner.os == 'Linux'

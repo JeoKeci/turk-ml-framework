@@ -75,7 +75,7 @@ const KULLANIM: &str = r#"
     tahmin([[0.0, 1.0]])  |  tahmin_metin("çok güzel")
     kaydet("model.json")  |  yukle("model.json")
     modeli_ikili_kaydet("model.bin")  |  modeli_ikili_yukle("model.bin")
-    onnx_disa_aktar("model.onnx.json")  |  onnx_ice_aktar("model.onnx.json")
+    onnx_disa_aktar("model.onnx")  |  onnx_ice_aktar("model.onnx")
     sozluk_kaydet("sozluk.json")  |  sozluk_yukle("sozluk.json")
     model_bilgisi()  |  cihaz_bilgisi()
     model_zoo()  |  model_indir("xor")  |  model_calistir("xor")
@@ -126,7 +126,7 @@ fn run() -> Result<()> {
             dosyayi_kontrol_et(dosya)
         }
 
-        // ── turk export <model.json> [out.onnx.json] ───────────────────────
+        // ── turk export <model.json> [out.onnx | out.onnx.json] ─────────────────────
         Some("export") => {
             let json = args.get(2).ok_or_else(|| {
                 TurkError::SyntaxError(

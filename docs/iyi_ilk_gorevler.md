@@ -58,5 +58,5 @@ Başlamadan önce issue'ya "üstleniyorum" yazın; takıldığınızda sorun.
 
 ## Zor
 
-- **Gerçek `.onnx` (protobuf) dışa aktarma** — şu an ONNX uyumlu JSON yazılıyor (`src/onnx.rs`).
+- **Standart `.onnx` dışa aktarmaya daha çok katman** — Dense, BatchNorm, PReLU, Dropout ve Flatten yazılıyor (`src/onnx_proto.rs`); Conv1D/2D, MaxPool, Embedding ve LSTM/GRU henüz yalnızca `.onnx.json` ile aktarılıyor.
 - **Çok başlıklı dikkat** (`dikkat(..., baslik=4)`) ve öğrenilen konum gömmeleri.

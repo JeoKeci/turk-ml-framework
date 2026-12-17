@@ -114,3 +114,6 @@ egitim_*.json
 *_en_iyi.json
 *_gecmis.json
 *_sozluk.json
+
+# İkili model biçimi uyumluluk testi için bincode 1.3.3 örnek dosyaları (#51)
+!tests/veri/eski_ikili/*.bin

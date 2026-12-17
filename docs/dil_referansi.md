@@ -528,7 +528,7 @@ verir (`tests/dil_degerleri.rs`).
 | `sozluk_kaydet("dosya.json")` / `sozluk_yukle("dosya.json")` | Tokenizer, dizi uzunluğu ve sınıf adlarını kaydeder / yükler | `sozluk_kaydet("sozluk.json")` |
 | `model_bilgisi()` | Katman zinciri, parametre sayısı, optimizer ve kaybı yazdırır | `model_bilgisi()` |
 | `kaydet("dosya.json")` / `yukle("dosya.json")` | Modeli JSON olarak kaydeder / yükler | `kaydet("xor_model.json")` |
-| `ikili_kaydet("dosya.bin")` / `ikili_yukle("dosya.bin")` | Bincode ikili checkpoint (`modeli_ikili_kaydet/yukle` de olur) | `ikili_kaydet("model.bin")` |
+| `ikili_kaydet("dosya.bin")` / `ikili_yukle("dosya.bin")` | İkili checkpoint, JSON'dan küçük (`modeli_ikili_kaydet/yukle` de olur). Eski sürümlerin `.bin` dosyalarını da okur | `ikili_kaydet("model.bin")` |
 | `onnx_disa_aktar("dosya.onnx.json")` | ONNX uyumlu JSON tanımı yazar (tüm katmanlar, ağırlıklarıyla) | `onnx_disa_aktar("model.onnx.json")` |
 | `onnx_ice_aktar("dosya.onnx.json")` | `onnx_disa_aktar` çıktısından modeli geri yükler; tahmin/eğitim öncesi `derle(...)` gerekir | `onnx_ice_aktar("model.onnx.json")` |
 | `tohum(sayi)` | Ağırlık başlatma, karıştırma ve dropout'u sabitler; aynı betik her çalıştırmada aynı sonucu verir | `tohum(42)` |

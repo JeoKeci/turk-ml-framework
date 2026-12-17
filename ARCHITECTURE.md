@@ -19,7 +19,7 @@ Bu belge, `turk` crate’inin güncel mimarisini özetler (`Float`, `Sequential`
 | Bileşen | Konum | Rol |
 |---------|--------|-----|
 | `Float` | `src/dtype.rs` | Varsayılan `f64`; `--features f32` ile `f32` |
-| `Sequential` | `src/model.rs` | Katman zinciri, `fit` / `predict`, JSON + bincode |
+| `Sequential` | `src/model.rs` | Katman zinciri, `fit` / `predict`, JSON + TÜRK ikili biçimi |
 | `TurkDil` | `src/dil.rs` | Türkçe DSL komutları (`model_olustur`, `egit`, …) |
 | `KatmanKayit` | `src/katman_kayit.rs` | DSL → katman fabrikası |
 | ALPER | `src/alper.rs`, `kokpit/` | Yerel niyet asistanı (harici LLM yok) |
@@ -37,7 +37,7 @@ Bu belge, `turk` crate’inin güncel mimarisini özetler (`Float`, `Sequential`
 - Optimizer: `SGD`, `Adam`, `AdamW`, `RMSProp`
 - Loss: `MSE`, `MAE`, `CrossEntropy`, `BinaryCrossentropy`, `Huber`, …
 - Eğitim: `fit`, erken durdurma, checkpoint, epoch callback
-- Serileştirme: JSON (`kaydet` / `yukle`) ve ikili (bincode) yolları
+- Serileştirme: JSON (`kaydet` / `yukle`) ve ikili (`src/ikili.rs`, imzalı ve sürümlü; eski bincode dosyalarını da okur) yolları
 
 ## `TurkDil`
 

@@ -171,6 +171,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- İkili model dosyaları (`ikili_kaydet` / `modeli_ikili_kaydet`) artık `bincode` yerine TÜRK'ün
+  kendi sürümlü biçimiyle yazılıyor: `TURKIKL\0` imzası + biçim sürümü + gövde
+  (`src/ikili.rs`). `bincode` bağımlılığı kaldırıldı (RUSTSEC-2025-0141, bakım dışı). Gövde
+  düzeni eski bincode düzeniyle bayt bayt aynı olduğundan 0.7.x'te kaydedilmiş `.bin` dosyaları
+  (eski şema sürümleri dahil) aynı ağırlıklarla ve optimizer durumuyla okunmaya devam ediyor;
+  bu, gerçek bincode 1.3.3 çıktılarından alınmış örnek dosyalarla test ediliyor
+  (`tests/eski_ikili_uyum.rs`). Yeni dosyalar eski TÜRK sürümlerince okunamaz. Daha yeni bir
+  biçim sürümü açık bir "TÜRK'ü güncelleyin" hatası verir. Rust API'de `to_ikili_bytes` /
+  `load_from_ikili_bytes` eklendi; `to_bincode_bytes` / `load_from_bincode_bytes` kullanımdan
+  kalktı (1.0.0'da silinecek) (#51)
 - CI: bütün GitHub Actions adımları commit SHA'sına sabitlendi; Dependabot haftalık günceller.
   Kokpit (`turk-sistem`) artık Windows'un yanında Linux ve macOS'ta da derlenip test ediliyor
 

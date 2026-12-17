@@ -1236,12 +1236,19 @@ impl Sequential {
         Ok(serde_json::to_string_pretty(&model_data)?)
     }
 
-    /// Kompakt bincode baytları (JSON'tan ~5–10× küçük / hızlı).
-    pub fn to_bincode_bytes(&self) -> Result<Vec<u8>> {
+    /// Kompakt TÜRK ikili biçimi baytları (JSON kaydından birkaç kat küçük).
+    /// Düzen: [`crate::ikili`].
+    pub fn to_ikili_bytes(&self) -> Result<Vec<u8>> {
         let model_data = self.collect_model_data()?;
-        bincode::serialize(&model_data).map_err(|e| {
-            TurkError::serialization_error(&format!("bincode serileştirme hatası: {e}"))
-        })
+        crate::ikili::kodla(&model_data)
+            .map_err(|e| TurkError::serialization_error(&format!("ikili serileştirme hatası: {e}")))
+    }
+
+    /// Eski ad; [`Sequential::to_ikili_bytes`] kullanın. Artık `bincode`
+    /// değil, imzalı TÜRK ikili biçimini üretir.
+    #[deprecated(note = "to_ikili_bytes kullanın")]
+    pub fn to_bincode_bytes(&self) -> Result<Vec<u8>> {
+        self.to_ikili_bytes()
     }
 
     /// Modeli dosyaya kaydeder (JSON).
@@ -1252,9 +1259,9 @@ impl Sequential {
         Ok(())
     }
 
-    /// Modeli ikili (bincode) dosyaya kaydeder — `modeli_ikili_kaydet`.
+    /// Modeli TÜRK ikili dosyasına kaydeder — `modeli_ikili_kaydet`.
     pub fn modeli_ikili_kaydet(&self, path: &str) -> Result<()> {
-        let bytes = self.to_bincode_bytes()?;
+        let bytes = self.to_ikili_bytes()?;
         atomik_yaz(path, &bytes)?;
         info!("Model ikili kaydedildi: {} ({} bayt)", path, bytes.len());
         Ok(())
@@ -1266,21 +1273,36 @@ impl Sequential {
         self.apply_model_data(model_data)
     }
 
-    /// Bincode baytlarından model yükler.
-    pub fn load_from_bincode_bytes(&mut self, bytes: &[u8]) -> Result<()> {
-        // Yeniden eskiye: bincode eksik alanı varsayılanla dolduramaz, bu
-        // yüzden her şema sürümü ayrı denenir.
-        let model_data: ModelData = match bincode::deserialize(bytes) {
-            Ok(m) => m,
-            Err(e) => bincode::deserialize::<ModelDataV3>(bytes)
-                .map(ModelData::from)
-                .or_else(|_| bincode::deserialize::<ModelDataV2>(bytes).map(ModelData::from))
-                .or_else(|_| bincode::deserialize::<ModelDataEski>(bytes).map(ModelData::from))
-                .map_err(|_| {
-                    TurkError::deserialization_error(&format!("bincode yükleme hatası: {e}"))
-                })?,
+    /// TÜRK ikili baytlarından model yükler.
+    ///
+    /// İmzalı dosyalar (0.7.4+) doğrudan okunur. İmzasız dosyalar 0.7.x'e
+    /// kadar `bincode` ile yazılmış eski kayıtlardır; aynı düzende oldukları
+    /// için her şema sürümü yeniden eskiye denenir (bu düzen eksik alanı
+    /// varsayılanla dolduramaz).
+    pub fn load_from_ikili_bytes(&mut self, bytes: &[u8]) -> Result<()> {
+        use crate::ikili::govde_coz;
+        let hata = |e: crate::ikili::IkiliHata| {
+            TurkError::deserialization_error(&format!("ikili model yükleme hatası: {e}"))
+        };
+        let model_data: ModelData = match crate::ikili::govdeyi_ayir(bytes).map_err(hata)? {
+            Some(govde) => govde_coz(govde).map_err(hata)?,
+            None => match govde_coz::<ModelData>(bytes) {
+                Ok(m) => m,
+                Err(e) => govde_coz::<ModelDataV3>(bytes)
+                    .map(ModelData::from)
+                    .or_else(|_| govde_coz::<ModelDataV2>(bytes).map(ModelData::from))
+                    .or_else(|_| govde_coz::<ModelDataEski>(bytes).map(ModelData::from))
+                    .map_err(|_| hata(e))?,
+            },
         };
         self.apply_model_data(model_data)
+    }
+
+    /// Eski ad; [`Sequential::load_from_ikili_bytes`] kullanın. Eski
+    /// `bincode` dosyalarını da okur.
+    #[deprecated(note = "load_from_ikili_bytes kullanın")]
+    pub fn load_from_bincode_bytes(&mut self, bytes: &[u8]) -> Result<()> {
+        self.load_from_ikili_bytes(bytes)
     }
 
     /// Modeli dosyadan yükler (JSON).
@@ -1296,11 +1318,11 @@ impl Sequential {
         Ok(())
     }
 
-    /// İkili (bincode) dosyadan model yükler — `modeli_ikili_yukle`.
+    /// TÜRK ikili dosyasından (ya da eski bincode dosyasından) model yükler — `modeli_ikili_yukle`.
     pub fn modeli_ikili_yukle(&mut self, path: &str) -> Result<()> {
         let bytes = fs::read(path)
             .map_err(|e| TurkError::IOError(format!("Model dosyası okunamadı '{path}': {e}")))?;
-        self.load_from_bincode_bytes(&bytes)
+        self.load_from_ikili_bytes(&bytes)
             .map_err(|e| TurkError::ModelError(format!("'{path}' yüklenemedi: {e}")))?;
         info!("Model ikili yüklendi: {} ({} bayt)", path, bytes.len());
         Ok(())
@@ -2701,9 +2723,9 @@ mod tests {
         j.load_from_json_str(&m.to_json_string().unwrap()).unwrap();
         assert_eq!(j.loss_name(), "binary_crossentropy");
 
-        let ikili = bincode::serialize(&m.collect_model_data().unwrap()).unwrap();
+        let ikili = m.to_ikili_bytes().unwrap();
         let mut b = Sequential::new();
-        b.load_from_bincode_bytes(&ikili).unwrap();
+        b.load_from_ikili_bytes(&ikili).unwrap();
         assert_eq!(b.loss_name(), "binary_crossentropy");
 
         // Eski (kayip alanı olmayan) bincode dosyaları hâlâ okunur
@@ -2716,8 +2738,9 @@ mod tests {
             cihaz: v.cihaz,
         };
         let mut e = Sequential::new();
-        e.load_from_bincode_bytes(&bincode::serialize(&eski).unwrap())
-            .unwrap();
+        let mut eski_baytlar = Vec::new();
+        crate::ikili::govde_kodla(&eski, &mut eski_baytlar).unwrap();
+        e.load_from_ikili_bytes(&eski_baytlar).unwrap();
         assert_eq!(e.loss_name(), "mse");
     }
 

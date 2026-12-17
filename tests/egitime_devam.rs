@@ -94,7 +94,7 @@ fn kaydet_yukle(m: &Sequential, bicim: Bicim) -> Sequential {
             .load_from_json_str(&m.to_json_string().unwrap())
             .unwrap(),
         Bicim::Ikili => yeni
-            .load_from_bincode_bytes(&m.to_bincode_bytes().unwrap())
+            .load_from_ikili_bytes(&m.to_ikili_bytes().unwrap())
             .unwrap(),
     }
     yeni

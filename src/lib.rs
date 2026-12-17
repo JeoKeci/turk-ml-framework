@@ -20,6 +20,7 @@ pub mod aktivasyon;
 pub mod arguman;
 pub mod dtype;
 pub mod error;
+pub mod ikili;
 pub mod initializers;
 pub mod layer;
 pub mod loss;

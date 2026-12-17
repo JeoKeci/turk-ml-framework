@@ -95,7 +95,6 @@ serde = { version = "1.0.152", features = ["derive"] }
 # float_roundtrip: JSON checkpoint'teki f64 ağırlıklar bit bit aynı geri okunur
 # (varsayılan hızlı ayrıştırıcı bazı sayılarda son basamağı 1 ULP kaydırıyor)
 serde_json = { version = "1.0.93", features = ["float_roundtrip"] }
-bincode = "1.3.3"
 
 # Loglama ve hata yönetimi
 log = "0.4.17"

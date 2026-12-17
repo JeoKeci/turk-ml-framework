@@ -2082,18 +2082,20 @@ impl eframe::App for TurkSistemGui {
             .min_size(komut_yuk)
             .show(ui, |ui| self.komut_merkezi(ui, ctx));
 
-        // Üst sınır: uzun satırlar paneli büyütüp orta paneli ezmesin.
+        // Üst sınır: uzun satırlar paneli büyütüp orta paneli ezmesin. Alt sınırlar
+        // ölçeksiz: 200% ekranda bile (olcek 2.35) toplamları en küçük pencere
+        // genişliğinin (1100) çok altında kalır, orta panele yer kalır.
         egui::Panel::left("sol_panel")
             .resizable(true)
             .default_size(sol_gen)
-            .size_range(olcekli(ctx, 220.0)..=olcekli(ctx, 420.0))
+            .size_range(180.0..=olcekli(ctx, 420.0))
             .frame(egui::Frame::NONE)
             .show(ui, |ui| self.sol_panel(ui));
 
         egui::Panel::right("sag_panel")
             .resizable(true)
             .default_size(sag_gen)
-            .size_range(olcekli(ctx, 300.0)..=olcekli(ctx, 640.0))
+            .size_range(240.0..=olcekli(ctx, 640.0))
             .frame(egui::Frame::NONE)
             .show(ui, |ui| self.sag_panel(ui));
 

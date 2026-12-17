@@ -1365,6 +1365,7 @@ impl TurkDil {
     #[cfg(not(target_arch = "wasm32"))]
     fn veri_yukle_on_kontrol_icerik(&mut self, a: &Argumanlar) -> Result<Value> {
         if let Ok(yol) = veri_yolu(a) {
+            crate::veri::bicim_denetle(&yol)?;
             let yerlesik = matches!(yol.to_lowercase().as_str(), "xor" | "kume");
             if !yerlesik && !std::path::Path::new(&yol).exists() {
                 let ipucu = if yol.to_lowercase().contains("mnist") {
@@ -1617,6 +1618,9 @@ impl TurkDil {
     fn veri_yukle_icerik(&mut self, a: &Argumanlar) -> Result<Value> {
         a.denetle("veri_yukle", VERI_YUKLE_ANAHTARLARI, 1)?;
         let dosya_yolu = veri_yolu(a).ok();
+        if let Some(y) = &dosya_yolu {
+            crate::veri::bicim_denetle(y)?;
+        }
         let hedef_kolon = a
             .ad(&["hedef_kolon", "hedef", "label", "etiket"])
             .map(Arg::metin);
@@ -2734,6 +2738,32 @@ mod tests {
         dil.kontrol_et("veri_yukle(\"olmayan_dosya_123.csv\")")
             .unwrap();
         assert!(dil.kontrol_et("egit(1, 32)").is_ok());
+    }
+
+    #[test]
+    fn desteklenmeyen_veri_bicimi_acik_hata_verir() {
+        for yol in [
+            "veri.npz",
+            "dizi.NPY",
+            "train-images-idx3-ubyte",
+            "veri.csv.gz",
+            "tablo.xlsx",
+        ] {
+            let komut = format!("veri_yukle(\"{yol}\")");
+            // Çalıştırırken de, `turk check` ile denetlerken de (dosya olmasa bile)
+            let hata = TurkDil::new().calistir(&komut).unwrap_err().to_string();
+            assert!(
+                hata.contains("desteklenmeyen bir veri biçimi"),
+                "{yol}: {hata}"
+            );
+            let hata = TurkDil::new().kontrol_et(&komut).unwrap_err().to_string();
+            assert!(
+                hata.contains("desteklenmeyen bir veri biçimi"),
+                "{yol}: {hata}"
+            );
+        }
+        assert!(crate::veri::bicim_denetle("veri.csv").is_ok());
+        assert!(crate::veri::bicim_denetle("xor").is_ok());
     }
 
     #[test]

@@ -561,6 +561,10 @@ Yerleşik veri setleri (aynı adlı bir dosya yoksa bellekten üretilir):
 | `"xor"` | Klasik XOR: 4 örnek, 2 özellik, ikili etiket |
 | `"kume"` | İki Gauss kümesi: 240 örnek, 2 özellik, ikili etiket (merkezler yaklaşık −1.5 ve +1.5) |
 
+`veri_yukle` yalnızca CSV okur. `.npz` / `.npy` (NumPy), IDX (`*-ubyte`), `.gz` / `.zip`,
+`.parquet` ve `.xlsx` dosyaları hem çalıştırırken hem `turk check` ile denetlerken nasıl CSV'ye
+çevrileceğini söyleyen bir hata verir. MNIST'i CSV olarak almak için: `turk veri mnist mnist.csv`.
+
 ### `egit` anahtarları
 
 | Anahtar | Anlamı |

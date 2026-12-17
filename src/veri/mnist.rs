@@ -38,6 +38,22 @@ pub fn mnist_csv_indir(cikti: &Path, satir: usize) -> Result<usize> {
 /// Ham (açılmış) IDX baytlarından CSV yazar.
 pub fn csv_yaz(goruntuler: &[u8], etiketler: &[u8], cikti: &Path, satir: usize) -> Result<usize> {
     let (n_goruntu, pikseller) = idx_ayristir(goruntuler, 0x0000_0803, 16)?;
+    // Başlıktaki satır/sütun 28×28 değilse CSV sütunları kayar; sessizce yanlış veri üretme
+    let boyut = |i: usize| {
+        u32::from_be_bytes([
+            goruntuler[i],
+            goruntuler[i + 1],
+            goruntuler[i + 2],
+            goruntuler[i + 3],
+        ])
+    };
+    if (boyut(8), boyut(12)) != (28, 28) {
+        return Err(TurkError::DataError(format!(
+            "MNIST görüntüleri 28×28 olmalı, dosyada {}×{}",
+            boyut(8),
+            boyut(12)
+        )));
+    }
     let (n_etiket, etiket_baytlari) = idx_ayristir(etiketler, 0x0000_0801, 8)?;
     if n_goruntu != n_etiket {
         return Err(TurkError::DataError(format!(
@@ -199,6 +215,41 @@ mod tests {
     fn bozuk_baslik_reddedilir() {
         assert!(idx_ayristir(&[0, 0, 8, 1, 0, 0, 0, 1], 0x0803, 8).is_err());
         assert!(idx_ayristir(&[0, 0], 0x0801, 8).is_err());
+    }
+
+    #[test]
+    fn eksik_govde_reddedilir() {
+        let (mut g, e) = sahte_mnist(3);
+        g.truncate(g.len() - 10);
+        let dizin = tempfile::tempdir().unwrap();
+        let hata = csv_yaz(&g, &e, &dizin.path().join("m.csv"), 3).unwrap_err();
+        assert!(hata.to_string().contains("eksik"), "{hata}");
+    }
+
+    #[test]
+    fn goruntu_etiket_sayisi_uyusmazligi_reddedilir() {
+        let (g, _) = sahte_mnist(3);
+        let (_, e) = sahte_mnist(2);
+        let dizin = tempfile::tempdir().unwrap();
+        let hata = csv_yaz(&g, &e, &dizin.path().join("m.csv"), 3).unwrap_err();
+        assert!(
+            hata.to_string().contains("3 görüntü ama 2 etiket"),
+            "{hata}"
+        );
+    }
+
+    #[test]
+    fn yanlis_boyutlu_goruntu_reddedilir() {
+        let (mut g, e) = sahte_mnist(2);
+        g[8..12].copy_from_slice(&32u32.to_be_bytes());
+        let dizin = tempfile::tempdir().unwrap();
+        let hata = csv_yaz(&g, &e, &dizin.path().join("m.csv"), 2).unwrap_err();
+        assert!(hata.to_string().contains("32×28"), "{hata}");
+    }
+
+    #[test]
+    fn bozuk_gz_reddedilir() {
+        assert!(gz_ac(b"gz degil").is_err());
     }
 
     #[test]

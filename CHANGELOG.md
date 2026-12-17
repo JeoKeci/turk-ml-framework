@@ -171,6 +171,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- CI: bütün GitHub Actions adımları commit SHA'sına sabitlendi; Dependabot haftalık günceller.
+  Kokpit (`turk-sistem`) artık Windows'un yanında Linux ve macOS'ta da derlenip test ediliyor
+
 - **Yorumlayıcı hızlandı (ölçülerek)** — yeni `benches/betik_benchmarks.rs` ile: değişkendeki
   liste/sözlükten `l[i]` ve `ayar.alan` okumak artık bütün değeri kopyalamıyor; `l = l.ekle(x)`
   yerel ve tipsiz listede yerinde ekliyor; değişken tabloları hızlı karma kullanıyor. 4 çekirdekli
@@ -232,6 +235,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Python sarmalayıcısı (`python/`) yerel paket adı `turk-ml-sarmalayici`
 
 ### Fixed
+
+- `veri_yukle("veri.npz")` gibi CSV olmayan dosyalar (NumPy, IDX, `.gz`, `.xlsx` …) CSV sanılıp
+  anlamsız bir ayrıştırma hatası veriyordu; artık hem çalıştırırken hem `turk check`te dosyanın
+  nasıl CSV'ye çevrileceğini söyleyen bir hata veriyor
+- `turk veri mnist`: 28×28 olmayan IDX görüntü dosyası sessizce kaymış sütunlu bir CSV
+  üretiyordu; artık reddediliyor
 
 - **Kokpit: `İ` harfli komutlar** — `İ` içeren girdilerde komut, not ve anahtar sözcük ayıklama
   yanlış yeri kesiyor ya da paniğe düşüyordu; «İzmir» gibi şehir adları tanınmıyordu

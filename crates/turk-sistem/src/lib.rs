@@ -5,6 +5,7 @@
 //! özgü ve ağır bağımlılıkları (sysinfo, tokio, reqwest, cpal, windows-sys) çekirdek
 //! kütüphaneden ayırmak için ayrı bir crate oldu. Yayınlanmaz (`publish = false`).
 
+pub mod arayuz;
 pub mod asistan;
 pub mod otomasyon;
 pub mod rehber;

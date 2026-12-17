@@ -1,6 +1,6 @@
 //! Kokpit Rehberi — uygulamayı ilk kez açan birine neler yapabildiğini gösteren içerik.
 //!
-//! Arayüz (`main.rs`) bu tabloları çizer. Testler iki şeyi garanti eder:
+//! Arayüz (`ekranlar.rs`) bu tabloları çizer. Testler iki şeyi garanti eder:
 //! her aracın bir kartı vardır ve karttaki örnek komut gerçekten o araca gider.
 //! Yeni bir araç eklenip kartı yazılmazsa testler kırılır.
 
@@ -119,7 +119,7 @@ pub const OZELLIKLER: &[Ozellik] = &[
     Ozellik {
         baslik: "Model eğitimi",
         aciklama: "Hazır modellerden birini seçip eğitir; kayıp (loss) grafiği canlı çizilir.",
-        nasil: "Ortadaki REZONANS panelinde model seç, ▶ EĞİT'e bas.",
+        nasil: "Eğitim Stüdyosu'nda model seç, ▶ Eğit'e bas.",
     },
     Ozellik {
         baslik: "Onay pencereleri",
@@ -129,22 +129,32 @@ pub const OZELLIKLER: &[Ozellik] = &[
     Ozellik {
         baslik: "Vekil (yük izleme)",
         aciklama: "Sistem çok yüklenince en çok kaynak tüketen süreçleri listeler. Otonom modu açmadıkça sen onaylamadan hiçbirini kapatmaz.",
-        nasil: "Sol paneldeki VEKİL bölümü; «vekil otonom aç / kapat» komutları.",
+        nasil: "Sistem ekranındaki Vekil kartı; «vekil otonom aç / kapat» komutları.",
     },
     Ozellik {
         baslik: "Sesli komut",
         aciklama: "Konuştuğunu Whisper ile yazıya çevirip komut olarak gönderir (internet gerekmez).",
-        nasil: "[ MIC ] düğmesi. Whisper kurulu değilse: .\\scripts\\whisper-kur.ps1",
+        nasil: "Komut kutusunun altındaki 🎤 düğmesi. Whisper kurulu değilse: .\\scripts\\whisper-kur.ps1",
     },
     Ozellik {
         baslik: "Semantik bellek",
-        aciklama: "Önceki konuşmalardan bu mesajla ilgili olanları hatırlar ve sol altta gösterir.",
-        nasil: "Kendiliğinden çalışır.",
+        aciklama: "Önceki konuşmalardan bu mesajla ilgili olanları hatırlar.",
+        nasil: "Kendiliğinden çalışır; hatırlananlar Notlar ve hafıza ekranında görünür.",
     },
     Ozellik {
         baslik: "Komut geçmişi",
         aciklama: "Daha önce yazdığın komutlara geri dönebilirsin.",
-        nasil: "Komut satırında ↑ / ↓ tuşları.",
+        nasil: "Komut kutusunda ↑ / ↓ tuşları.",
+    },
+    Ozellik {
+        baslik: "Komut paleti",
+        aciklama: "Her ekrandan tek arama kutusu: ekranlara gider, örnek komutları hazırlar, model seçer, temayı değiştirir.",
+        nasil: "Ctrl+K ya da üst çubuktaki arama kutusu. Ekranlar arasında Ctrl+1 … Ctrl+7.",
+    },
+    Ozellik {
+        baslik: "Görünüm ve ölçek",
+        aciklama: "Açık ya da koyu tema ve yazı büyüklüğü; seçimler bir sonraki açılışta da geçerli.",
+        nasil: "Ayarlar ekranı. Asistan panelini gizlemek için Ctrl+J.",
     },
 ];
 
@@ -200,27 +210,27 @@ pub const TUR: &[TurAdimi] = &[
     TurAdimi {
         hedef: TurHedefi::Ust,
         baslik: "Hoş geldin!",
-        metin: "Bu, TÜRK'ün kontrol paneli. Her şey bilgisayarında çalışır; harici bir yapay zekâ hizmeti kullanılmaz. Kısa bir tur yapalım.",
+        metin: "Bu, TÜRK'ün kontrol paneli. Her şey bilgisayarında çalışır; harici bir yapay zekâ hizmeti kullanılmaz. Üstteki arama kutusu (Ctrl+K) her ekrana, komuta ve modele tek yerden ulaştırır.",
     },
     TurAdimi {
         hedef: TurHedefi::Sol,
-        baslik: "Telemetri ve Vekil",
-        metin: "Solda işlemci, bellek ve disk kullanımı var. Sistem zorlanırsa Vekil yükü yapan süreçleri listeler ve sen onaylamadan hiçbirini kapatmaz.",
+        baslik: "Çalışma alanları",
+        metin: "Solda ekranlar var: Ana sayfa, Eğitim Stüdyosu, Asistan, Sistem, Notlar, Rehber ve Ayarlar. Ctrl+1 … Ctrl+7 ile de geçebilirsin. Altta işlemci ve bellek kullanımı görünür.",
     },
     TurAdimi {
         hedef: TurHedefi::Orta,
-        baslik: "Model eğitimi",
-        metin: "Ortada bir model seçip ▶ EĞİT'e basarak eğitimi başlatırsın. İlk deneme için XOR'u seç: veri gerektirmez, saniyeler içinde biter.",
+        baslik: "Çalışma alanı",
+        metin: "Seçtiğin ekran burada açılır. İlk deneme için Eğitim Stüdyosu'nda XOR modelini seçip ▶ Eğit'e bas: veri gerektirmez, saniyeler içinde biter.",
     },
     TurAdimi {
         hedef: TurHedefi::Sag,
-        baslik: "Terminal",
-        metin: "Sağda TÜRK'le konuşman ve araçların sonuçları görünür. Dosya yazan ya da komut çalıştıran her işlem önce onayını ister.",
+        baslik: "Asistan",
+        metin: "Sağda TÜRK'le konuşman ve araçların sonuçları görünür. Dosya yazan ya da komut çalıştıran her işlem önce onayını ister. Paneli Ctrl+J ile gizleyip açabilirsin.",
     },
     TurAdimi {
         hedef: TurHedefi::Komut,
-        baslik: "Komut satırı",
-        metin: "Buraya Türkçe yaz: «sistem durumu», «not al ...», «cargo check» gibi. Tüm yetenekleri örnekleriyle görmek için sağ üstteki ? REHBER düğmesine bas ya da «rehber» yaz.",
+        baslik: "Komut kutusu",
+        metin: "Buraya Türkçe yaz: «sistem durumu», «not al ...», «cargo check» gibi. Tüm yetenekleri örnekleriyle görmek için Rehber ekranını aç ya da «rehber» yaz.",
     },
 ];
 

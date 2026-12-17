@@ -1,21 +1,18 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-//! TÜRK Çekirdeği — Kadim Siber Kokpit (Göktürk Runik + Semantik Hafıza + Zincir)
+//! TÜRK Göktürk Kokpit — masaüstü uygulaması.
+//!
+//! Bu dosya uygulamanın durumunu ve arka plan işlerini (eğitim, asistan, ses,
+//! Vekil) yönetir. Ekranlar `ekranlar.rs`'te, tasarım dili ve palet
+//! `turk_sistem::arayuz`'dadır.
 
+mod ekranlar;
 #[path = "../../../src/kokpit_ui.rs"]
 mod kokpit_ui;
 
 use chrono::Local;
 use eframe::egui;
-use egui_plot::{Legend, Line, Plot, PlotPoints};
-use kokpit_ui::{
-    arka_plan_ciz, cam_panel_ciz, gokturk_tamga_filigrani, komut_satir_sayisi, log_filtre_uygun,
-    log_satir_rengi, minimal_telemetry_ciz, olcekli, otuken_pulse_ciz, panel_baslik_ciz,
-    pencere_simgesi, renk_lerp, runik_etiket_ciz, splash_ciz, tab_oneri, tema_uygula,
-    turk_tamga_duzelt, vu_metre_ciz, LogFiltre, ACCENT_GREEN, ACCENT_ORANGE, DEEP_MOR, GLASS_FILL,
-    KENAR_INCE, LOG_CYAN, LOG_NEON_ZINCIR, MICRO_CYAN, NEON_ALERT, NEON_CYAN, TERMINAL_DIM,
-    TERMINAL_USER, TUNC_BRONZ, VEKIL_TARAMA_SURE,
-};
+use kokpit_ui::{fontlari_yukle, pencere_simgesi, renk_lerp, LogFiltre, VEKIL_TARAMA_SURE};
 use std::collections::VecDeque;
 use std::sync::mpsc::{self, Receiver};
 use std::sync::{Arc, Mutex};
@@ -23,36 +20,22 @@ use std::thread;
 use std::time::{Duration, Instant};
 use sysinfo::{Disks, MemoryRefreshKind, ProcessRefreshKind, RefreshKind, System};
 use turk::{EgitimIlerleme, TurkDil};
+use turk_sistem::arayuz::{palet, tasarim, Alan, Ayarlar, PaletOgesi, Renkler};
+use turk_sistem::otomasyon::notlar::{self, HafizaEslesme};
 use turk_sistem::rehber::{self, TurHedefi};
 use turk_sistem::{
     cpu_kullanim_guncelle, konusmayi_metne_cevir, whisper_hazir_mi, Kulak, SesSinyal, SistemVekili,
     TurkSistem, VekilKomut, VekilOlay, TURK_VEKIL_OPTIMIZE_MESAJ, TURK_VEKIL_UYARI_MESAJ,
 };
 
-const KOMUT_MERKEZI_YUKSEKLIK_TABAN: f32 = 88.0;
-const TURK_CMD_PROMPT: &str = "𐰰𐰼𐰇𐱅_CMD > ";
-const KOMUT_GIRDI_ID: &str = "turk_komut_merkezi_girdi";
-const BASLIK_MUHUR: &str = concat!(
-    "🇹🇷 𐰰𐰼𐰇𐱅 // SİBER KONTROL PANELİ v",
-    env!("CARGO_PKG_VERSION")
-);
-const PANEL_SEMANTIK: &str = "🧠 SEMANTİK BELLEK";
 const ZINCIR_MUHUR_METIN: &str =
     "✓ Çoklu operasyon zinciri başarıyla kararlı sonuca ulaştırıldı, hazır!";
-const YEREL_AKIL_MUHUR: &str = "[ 𐰶𐰼𐰜 : YEREL AKIL ]";
-const PANEL_TELEMETRI: &str = "📊 𐱃𐰸𐰆𐰾 : TELEMETRİ";
-const PANEL_REZONANS: &str = "🏎️ 𐰄𐰍𐰃𐰾 : REZONANS";
-const PANEL_TERMINAL: &str = "📜 𐰋𐰃𐱅𐰃𐰏 : TERMİNAL";
-const VEKIL_BASLIK: &str = "[ 𐰯𐰃𐰏 : VEKİL ]";
-const RUNE_CPU: &str = "𐰴";
-const RUNE_RAM: &str = "𐰼";
-const RUNE_DSK: &str = "𐰓";
-const RUNE_IO: &str = "𐰇";
 
 const CPU_OLCUM_ARALIGI: Duration = Duration::from_millis(1000);
 const DISK_IO_ARALIGI: Duration = Duration::from_millis(1000);
 const ANIMASYON_ARALIGI: Duration = Duration::from_millis(16);
-
+/// Notlar ekranındaki listenin diskten yeniden okunma aralığı.
+const NOT_YENILEME_ARALIGI: Duration = Duration::from_secs(5);
 struct DiskIoOlcum {
     son_zaman: Instant,
     baslatildi: bool,
@@ -72,26 +55,27 @@ impl Default for DiskIoOlcum {
 }
 
 fn main() -> Result<(), eframe::Error> {
-    {
-        env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info")).init();
+    env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info")).init();
 
-        let options = eframe::NativeOptions {
-            viewport: egui::ViewportBuilder::default()
-                .with_inner_size([1360.0, 860.0])
-                .with_min_inner_size([1100.0, 700.0])
-                .with_icon(pencere_simgesi()),
-            ..Default::default()
-        };
+    let options = eframe::NativeOptions {
+        viewport: egui::ViewportBuilder::default()
+            .with_inner_size([1360.0, 860.0])
+            .with_min_inner_size([1100.0, 700.0])
+            .with_icon(pencere_simgesi()),
+        ..Default::default()
+    };
 
-        eframe::run_native(
-            concat!("TÜRK v", env!("CARGO_PKG_VERSION"), " — Göktürk Kokpit"),
-            options,
-            Box::new(|cc| {
-                tema_uygula(&cc.egui_ctx);
-                Ok(Box::new(TurkSistemGui::default()))
-            }),
-        )
-    }
+    eframe::run_native(
+        concat!("TÜRK v", env!("CARGO_PKG_VERSION"), " — Göktürk Kokpit"),
+        options,
+        Box::new(|cc| {
+            fontlari_yukle(&cc.egui_ctx);
+            let ayarlar = Ayarlar::yukle();
+            tasarim::uygula(&cc.egui_ctx, ayarlar.tema);
+            cc.egui_ctx.set_zoom_factor(ayarlar.olcek);
+            Ok(Box::new(TurkSistemGui::yeni(ayarlar)))
+        }),
+    )
 }
 
 fn uptime_metni() -> String {
@@ -197,7 +181,7 @@ fn akiskan_nabiz_ciz(
     fazi: f32,
     temel_genlik: f32,
     hiz_carp: f32,
-    ana_renk: egui::Color32,
+    renkler: [egui::Color32; 3],
 ) {
     let katmanlar: [(f32, f32, f32, f32); 3] = [
         (0.0, 1.0, 1.0, 0.55),
@@ -216,11 +200,11 @@ fn akiskan_nabiz_ciz(
             continue;
         }
         let renk = if faz_ofset < 0.1 {
-            ana_renk.linear_multiply(opak)
+            renkler[0].linear_multiply(opak)
         } else if faz_ofset < 2.5 {
-            MICRO_CYAN.linear_multiply(opak)
+            renkler[1].linear_multiply(opak)
         } else {
-            DEEP_MOR.linear_multiply(opak * 1.4)
+            renkler[2].linear_multiply(opak * 1.4)
         };
         painter.add(egui::Shape::Path(egui::epaint::PathShape {
             points: yol.clone(),
@@ -251,133 +235,6 @@ fn sohbet_gosterim_satirlari(metin: &str) -> Vec<&str> {
                 && !t.starts_with("---")
         })
         .collect()
-}
-
-fn sohbet_baloncuk_ciz(ui: &mut egui::Ui, gonderen: &str, metin: &str) {
-    let kullanici = gonderen == "Sen";
-    let uyari = gonderen == "TÜRK" && metin.trim_start().starts_with("[TÜRK Uyarısı]");
-
-    ui.with_layout(
-        if kullanici {
-            egui::Layout::right_to_left(egui::Align::TOP)
-        } else {
-            egui::Layout::left_to_right(egui::Align::TOP)
-        },
-        |ui| {
-            let max_w = ui.available_width() * 0.88;
-            egui::Frame::NONE
-                .fill(if uyari {
-                    egui::Color32::from_rgba_premultiplied(60, 12, 24, 180)
-                } else if kullanici {
-                    egui::Color32::from_rgba_premultiplied(28, 32, 42, 200)
-                } else {
-                    egui::Color32::from_rgba_premultiplied(12, 36, 28, 190)
-                })
-                .corner_radius(6.0)
-                .stroke(egui::Stroke::new(
-                    0.5_f32,
-                    if kullanici {
-                        TUNC_BRONZ.linear_multiply(0.35)
-                    } else {
-                        MICRO_CYAN.linear_multiply(0.25)
-                    },
-                ))
-                .inner_margin(egui::Margin::symmetric(10, 6))
-                .show(ui, |ui| {
-                    ui.set_max_width(max_w);
-                    // Satırlar alt alta ve kaydırmalı: yatay düzende etiketler
-                    // sarılmaz, paneli genişletir.
-                    ui.vertical(|ui| {
-                        if !kullanici {
-                            ui.label(
-                                egui::RichText::new(format!("[{gonderen}]"))
-                                    .small()
-                                    .strong()
-                                    .monospace()
-                                    .color(ACCENT_GREEN.linear_multiply(0.85)),
-                            );
-                        }
-                        for satir in sohbet_gosterim_satirlari(metin) {
-                            let trimmed = satir.trim();
-                            if trimmed.is_empty() {
-                                continue;
-                            }
-                            let renk = if uyari || trimmed.starts_with("[TÜRK Uyarısı]") {
-                                NEON_ALERT
-                            } else if trimmed.contains("[ZİNCİR]") || trimmed.starts_with("[Plan:")
-                            {
-                                LOG_NEON_ZINCIR
-                            } else if trimmed.contains("operasyon zinciri başarıyla") {
-                                ACCENT_GREEN.linear_multiply(1.15)
-                            } else if kullanici {
-                                TERMINAL_USER
-                            } else if trimmed.starts_with("[Araç:") {
-                                LOG_CYAN
-                            } else if trimmed.starts_with('✗') || trimmed.contains("Hata") {
-                                egui::Color32::from_rgb(255, 80, 100)
-                            } else if trimmed.starts_with('✓') {
-                                ACCENT_GREEN
-                            } else {
-                                egui::Color32::from_rgb(200, 230, 210)
-                            };
-                            ui.add(
-                                egui::Label::new(
-                                    egui::RichText::new(turk_tamga_duzelt(trimmed))
-                                        .monospace()
-                                        .size(13.5)
-                                        .color(renk),
-                                )
-                                .wrap(),
-                            );
-                        }
-                    });
-                });
-        },
-    );
-    ui.add_space(6.0);
-}
-
-/// Rehber kartı. «Dene» ya da «Seç» düğmesine basılırsa `true` döner.
-fn rehber_karti(
-    ui: &mut egui::Ui,
-    baslik: &str,
-    aciklama: &str,
-    ornek: Option<&str>,
-    onay: bool,
-) -> bool {
-    let mut basildi = false;
-    egui::Frame::NONE
-        .fill(egui::Color32::from_rgba_premultiplied(12, 30, 26, 170))
-        .stroke(egui::Stroke::new(0.5_f32, MICRO_CYAN.linear_multiply(0.25)))
-        .corner_radius(6.0)
-        .inner_margin(egui::Margin::symmetric(10, 8))
-        .show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            ui.horizontal(|ui| {
-                ui.label(egui::RichText::new(baslik).strong().color(ACCENT_GREEN));
-                if ornek.is_some() {
-                    let (metin, renk) = if onay {
-                        ("onay ister", TUNC_BRONZ)
-                    } else {
-                        ("anında", MICRO_CYAN.linear_multiply(0.8))
-                    };
-                    ui.label(egui::RichText::new(metin).small().color(renk));
-                }
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    let dugme = if ornek.is_some() { "Dene ↵" } else { "Seç" };
-                    let goster = ornek.is_some() || !aciklama.contains("Nasıl:");
-                    if goster && ui.button(dugme).clicked() {
-                        basildi = true;
-                    }
-                });
-            });
-            ui.add(egui::Label::new(egui::RichText::new(aciklama).color(TERMINAL_USER)).wrap());
-            if let Some(o) = ornek {
-                ui.add(egui::Label::new(egui::RichText::new(o).monospace().color(LOG_CYAN)).wrap());
-            }
-        });
-    ui.add_space(4.0);
-    basildi
 }
 
 /// Asistan iş parçacığına verilen iş
@@ -453,14 +310,9 @@ struct TurkSistemGui {
 
     anim_zaman: f32,
     splash_baslangic: Instant,
-    grafik_opaklik: f32,
-    onceki_grafik_modu: bool,
     log_filtre: LogFiltre,
     komut_gecmisi: VecDeque<String>,
     komut_gecmis_idx: Option<usize>,
-    otuken_pulse: f32,
-    terminal_stick: bool,
-    terminal_onceki_len: usize,
     vekil_son_eylem: String,
     vekil_son_tarama: Instant,
     ses_seviye: f32,
@@ -471,11 +323,33 @@ struct TurkSistemGui {
     zincir_muhur: Option<String>,
 
     // Rehber: yetenek kataloğu ve ilk açılış turu
-    rehber_acik: bool,
     rehber_sekme: RehberSekme,
     tur_adim: Option<usize>,
     /// Son karede çizilen bölgeler (tur vurgusu için): üst, sol, orta, sağ, komut
     bolgeler: [Option<egui::Rect>; 5],
+
+    // Çalışma alanları, tema ve komut paleti
+    alan: Alan,
+    ayarlar: Ayarlar,
+    /// Geçerli temanın renkleri (her ekran buradan okur).
+    renk: Renkler,
+    palet_acik: bool,
+    palet_sorgu: String,
+    palet_secim: usize,
+    palet_ogeleri: Vec<PaletOgesi>,
+    /// Bir sonraki karede komut kutusuna odaklan (palet ya da «Dene» sonrası).
+    komut_odak_iste: bool,
+    /// Komut kutusunun son ölçülen yüksekliği (sohbet listesi kalan yeri alır).
+    komut_kutusu_yuksekligi: f32,
+    ayar_hatasi: Option<String>,
+    /// En son uygulanan yakınlaştırma; klavyeyle yapılan değişikliği ayırt etmek için.
+    uygulanan_olcek: f32,
+
+    // Notlar ekranı
+    notlar: Vec<HafizaEslesme>,
+    notlar_okundu: Option<Instant>,
+    not_arama: String,
+    not_arama_sonuc: Option<Vec<HafizaEslesme>>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -495,8 +369,8 @@ fn bolge_indeksi(h: TurHedefi) -> usize {
     }
 }
 
-impl Default for TurkSistemGui {
-    fn default() -> Self {
+impl TurkSistemGui {
+    fn yeni(ayarlar: Ayarlar) -> Self {
         let mut sistem_bilgisi = System::new_with_specifics(
             RefreshKind::new()
                 .with_memory(MemoryRefreshKind::everything())
@@ -578,21 +452,15 @@ impl Default for TurkSistemGui {
             vekil_rx,
             anim_zaman: 0.0,
             splash_baslangic: Instant::now(),
-            grafik_opaklik: 0.0,
-            onceki_grafik_modu: false,
             log_filtre: LogFiltre::Tum,
             komut_gecmisi: VecDeque::new(),
             komut_gecmis_idx: None,
-            otuken_pulse: 0.0,
-            terminal_stick: true,
-            terminal_onceki_len: 1,
             vekil_son_eylem: "Beklemede".into(),
             vekil_son_tarama: Instant::now(),
             ses_seviye: 0.0,
             turk_sistem,
             semantik_bellek,
             zincir_muhur: None,
-            rehber_acik: false,
             rehber_sekme: RehberSekme::Yetenekler,
             tur_adim: if rehber::tur_goruldu_mu() {
                 None
@@ -600,6 +468,21 @@ impl Default for TurkSistemGui {
                 Some(0)
             },
             bolgeler: [None; 5],
+            alan: ayarlar.son_alan,
+            renk: tasarim::renkler(ayarlar.tema),
+            uygulanan_olcek: ayarlar.olcek,
+            ayarlar,
+            palet_acik: false,
+            palet_sorgu: String::new(),
+            palet_secim: 0,
+            palet_ogeleri: palet::tum_ogeler(),
+            komut_odak_iste: true,
+            komut_kutusu_yuksekligi: 110.0,
+            ayar_hatasi: None,
+            notlar: Vec::new(),
+            notlar_okundu: None,
+            not_arama: String::new(),
+            not_arama_sonuc: None,
         }
     }
 }
@@ -739,17 +622,18 @@ impl TurkSistemGui {
     }
 
     fn dalga_rengi(&self) -> egui::Color32 {
+        let r = &self.renk;
         if self.kritik_yuk {
-            return NEON_ALERT.linear_multiply(0.8);
+            return r.hata.linear_multiply(0.8);
         }
         if self.otonom_rezonans_aktif() {
             let t = (self.anim_zaman * 0.8).sin() * 0.5 + 0.5;
-            return renk_lerp(TUNC_BRONZ, MICRO_CYAN, t).linear_multiply(0.88);
+            return renk_lerp(r.tunc, r.vurgu, t).linear_multiply(0.88);
         }
         if self.ses_dinliyor || self.turk_dusunuyor {
-            MICRO_CYAN.linear_multiply(0.85)
+            r.vurgu.linear_multiply(0.85)
         } else {
-            MICRO_CYAN.linear_multiply(0.65)
+            r.vurgu.linear_multiply(0.65)
         }
     }
 
@@ -974,7 +858,6 @@ impl TurkSistemGui {
         if metin.is_empty() {
             return;
         }
-        self.otuken_pulse = 1.0;
         if self.komut_gecmisi.back().map(|s| s.as_str()) != Some(metin.as_str()) {
             self.komut_gecmisi.push_back(metin.clone());
             if self.komut_gecmisi.len() > 50 {
@@ -990,7 +873,7 @@ impl TurkSistemGui {
         }
 
         if rehber::rehber_komutu_mu(&metin) {
-            self.rehber_acik = true;
+            self.alana_git(Alan::Rehber);
         }
 
         self.vekil_komut_isle(&metin);
@@ -1250,1042 +1133,176 @@ impl TurkSistemGui {
             }
         }
     }
-
-    fn telemetry_bar(
-        &self,
-        ui: &mut egui::Ui,
-        etiket: &str,
-        oran: f32,
-        _dolgu: egui::Color32,
-        metin: impl std::fmt::Display,
-    ) {
-        let disk_kritik = self.disk_kullanim_oran.is_some_and(|d| d >= 0.90);
-        minimal_telemetry_ciz(
-            ui,
-            etiket,
-            oran,
-            &format!("{metin}"),
-            self.kritik_yuk || disk_kritik,
-            self.anim_zaman,
-        );
-    }
-
-    fn sol_panel(&mut self, ui: &mut egui::Ui) {
-        let panel_rect = ui.available_rect_before_wrap();
-        cam_panel_ciz(ui.painter(), panel_rect, self.anim_zaman);
-        ui.scope_builder(
-            egui::UiBuilder::new().max_rect(panel_rect.shrink(12.0)),
-            |ui| {
-                ui.vertical(|ui| {
-                    ui.vertical(|ui| {
-                        panel_baslik_ciz(ui, PANEL_TELEMETRI);
-                        ui.separator();
-                        ui.label(
-                            egui::RichText::new(&self.os_ad)
-                                .small()
-                                .monospace()
-                                .color(TERMINAL_DIM),
-                        );
-                        ui.label(
-                            egui::RichText::new(format!("UPTIME  {}", self.uptime_metin))
-                                .small()
-                                .monospace()
-                                .color(TUNC_BRONZ.linear_multiply(0.9)),
-                        );
-
-                        ui.add_space(8.0);
-                        self.telemetry_bar(
-                            ui,
-                            &format!("{RUNE_CPU} CPU"),
-                            self.cpu_kullanim,
-                            ACCENT_GREEN,
-                            format!("{:.0}%", self.cpu_kullanim * 100.0),
-                        );
-                        self.telemetry_bar(
-                            ui,
-                            &format!("{RUNE_RAM} RAM"),
-                            self.ram_kullanim_oran,
-                            ACCENT_GREEN,
-                            format!("{:.1}%", self.ram_kullanim_oran * 100.0),
-                        );
-                        if let Some(disk) = self.disk_kullanim_oran {
-                            self.telemetry_bar(
-                                ui,
-                                &format!("{RUNE_DSK} DSK"),
-                                disk,
-                                ACCENT_GREEN,
-                                format!("{:.0}%", disk * 100.0),
-                            );
-                        }
-
-                        ui.label(
-                            egui::RichText::new(format!(
-                                "{:.1} / {:.1} GB RAM",
-                                self.ram_kullanim_gb, self.ram_toplam_gb
-                            ))
-                            .small()
-                            .monospace()
-                            .weak(),
-                        );
-
-                        ui.add_space(6.0);
-                        ui.horizontal(|ui| {
-                            runik_etiket_ciz(ui, &format!("{RUNE_IO} I/O"));
-                            ui.label(
-                                egui::RichText::new(format!(
-                                    "↓ {:.1}  |  ↑ {:.1} MB/s",
-                                    self.disk_io.okuma_mbps, self.disk_io.yazma_mbps
-                                ))
-                                .small()
-                                .monospace()
-                                .color(MICRO_CYAN.linear_multiply(0.7)),
-                            );
-                        });
-
-                        ui.add_space(12.0);
-                        runik_etiket_ciz(ui, VEKIL_BASLIK);
-                        ui.horizontal(|ui| {
-                            let durum = if self.vekil_otonom_mod {
-                                "Otonom AÇIK"
-                            } else {
-                                "Otonom KAPALI"
-                            };
-                            ui.label(egui::RichText::new(durum).small().monospace().color(
-                                if self.vekil_otonom_mod {
-                                    ACCENT_GREEN.linear_multiply(0.8)
-                                } else {
-                                    TERMINAL_DIM
-                                },
-                            ));
-                            let mut istenen = self.vekil_otonom_mod;
-                            if ui.checkbox(&mut istenen, "toggle").changed() {
-                                if istenen {
-                                    // Açmak onay ister; kapatmak hemen olur
-                                    self.vekil_otonom_onay_penceresi = true;
-                                } else {
-                                    self.vekil_otonom_ayarla(false);
-                                }
-                            }
-                        });
-                        if self.vekil_onay_bekliyor {
-                            ui.label(
-                                egui::RichText::new("⚠ Sonlandırma onayı bekleniyor:")
-                                    .small()
-                                    .color(NEON_ALERT.linear_multiply(0.85)),
-                            );
-                            for (pid, ad) in &self.vekil_adaylari {
-                                ui.label(
-                                    egui::RichText::new(format!("  • {ad} (PID {pid})"))
-                                        .small()
-                                        .monospace()
-                                        .color(NEON_ALERT.linear_multiply(0.7)),
-                                );
-                            }
-                            ui.horizontal(|ui| {
-                                if ui.small_button("Sonlandır").clicked() {
-                                    self.vekil_sonlandirmayi_onayla();
-                                }
-                                if ui.small_button("Vazgeç").clicked() {
-                                    self.vekil_sonlandirmayi_reddet();
-                                }
-                            });
-                        }
-                        if self.kritik_yuk {
-                            ui.label(
-                                egui::RichText::new("𐰴 Kritik yük")
-                                    .small()
-                                    .color(NEON_ALERT.linear_multiply(0.8)),
-                            );
-                        }
-                        ui.label(
-                            egui::RichText::new(format!("Son: {}", self.vekil_son_eylem))
-                                .small()
-                                .monospace()
-                                .color(TERMINAL_DIM),
-                        );
-                        if self.vekil_otonom_mod {
-                            ui.label(
-                                egui::RichText::new(format!(
-                                    "Sonraki tarama: {:.0}s",
-                                    self.vekil_sonraki_tarama_kalan()
-                                ))
-                                .small()
-                                .monospace()
-                                .color(TUNC_BRONZ.linear_multiply(0.85)),
-                            );
-                        }
-                    });
-
-                    ui.add_space(8.0);
-                    ui.separator();
-                    runik_etiket_ciz(ui, PANEL_SEMANTIK);
-                    ui.label(
-                        egui::RichText::new("Son hatırlanan bağlam")
-                            .small()
-                            .monospace()
-                            .color(TERMINAL_DIM.linear_multiply(0.85)),
-                    );
-                    egui::Frame::NONE
-                        .fill(egui::Color32::from_rgba_premultiplied(8, 16, 24, 160))
-                        .corner_radius(4.0)
-                        .stroke(egui::Stroke::new(0.5_f32, MICRO_CYAN.linear_multiply(0.25)))
-                        .inner_margin(6.0)
-                        .show(ui, |ui| {
-                            egui::ScrollArea::vertical()
-                                .max_height(120.0)
-                                .show(ui, |ui| {
-                                    if self.semantik_bellek.is_empty() {
-                                        ui.label(
-                                            egui::RichText::new("Henüz semantik eşleşme yok.")
-                                                .small()
-                                                .monospace()
-                                                .color(TERMINAL_DIM),
-                                        );
-                                    } else {
-                                        for satir in &self.semantik_bellek {
-                                            ui.label(
-                                                egui::RichText::new(satir)
-                                                    .small()
-                                                    .monospace()
-                                                    .color(MICRO_CYAN.linear_multiply(0.88)),
-                                            );
-                                        }
-                                    }
-                                });
-                        });
-                });
-            },
-        );
-    }
-
-    /// Araç / zincir onayı ve Vekil otonom mod onayı pencereleri.
-    fn onay_pencereleri(&mut self, ctx: &egui::Context) {
-        if let Some(satirlar) = self.onay_bekleyen.clone() {
-            let mut karar: Option<bool> = None;
-            egui::Window::new("⚠ Onay gerekiyor")
-                .collapsible(false)
-                .resizable(false)
-                .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
-                .show(ctx, |ui| {
-                    ui.label("Bu işlem dosya yazar, süreç başlatır ya da sonlandırır:");
-                    ui.add_space(6.0);
-                    for s in &satirlar {
-                        ui.label(egui::RichText::new(s).monospace());
-                    }
-                    ui.add_space(6.0);
-                    ui.label(
-                        egui::RichText::new("Her adım denetim kaydına yazılır; düzenlenen dosyaların yedeği alınır.")
-                            .small()
-                            .color(TERMINAL_DIM),
-                    );
-                    ui.add_space(8.0);
-                    ui.horizontal(|ui| {
-                        let mesgul = self.turk_dusunuyor;
-                        if ui.add_enabled(!mesgul, egui::Button::new("Onayla")).clicked() {
-                            karar = Some(true);
-                        }
-                        if ui.add_enabled(!mesgul, egui::Button::new("Reddet")).clicked() {
-                            karar = Some(false);
-                        }
-                    });
-                });
-            match karar {
-                Some(true) => self.onay_ver(),
-                Some(false) => self.onay_reddet(),
-                None => {}
-            }
-        }
-
-        if self.vekil_otonom_onay_penceresi {
-            let mut karar: Option<bool> = None;
-            egui::Window::new("⚠ Vekil otonom mod")
-                .collapsible(false)
-                .resizable(false)
-                .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
-                .show(ctx, |ui| {
-                    ui.label(
-                        "Otonom modda Vekil, sistem yükü eşiği aştığında yükü en yüksek \
-                         en fazla 3 süreci onay sormadan sonlandırır. Korumalı sistem \
-                         süreçlerine dokunmaz; her sonlandırma denetim kaydına yazılır.",
-                    );
-                    ui.add_space(8.0);
-                    ui.horizontal(|ui| {
-                        if ui.button("Otonom modu aç").clicked() {
-                            karar = Some(true);
-                        }
-                        if ui.button("Vazgeç").clicked() {
-                            karar = Some(false);
-                        }
-                    });
-                });
-            match karar {
-                Some(true) => {
-                    self.vekil_otonom_onay_penceresi = false;
-                    self.vekil_otonom_ayarla(true);
-                }
-                Some(false) => {
-                    self.vekil_otonom_onay_penceresi = false;
-                    self.log_ekle("▸ [TÜRK Vekil] Otonom mod açılmadı.");
-                }
-                None => {}
-            }
-        }
-    }
-
-    /// «? REHBER» penceresi: yetenek kartları, hazır modeller ve özellikler.
-    fn rehber_penceresi(&mut self, ctx: &egui::Context) {
-        if !self.rehber_acik {
-            return;
-        }
-        let mut acik = true;
-        let mut dene: Option<&'static str> = None;
-        let mut model_sec: Option<&'static str> = None;
-        let mut turu_baslat = false;
-        let ekran = ctx.content_rect();
-        egui::Window::new("𐰋 REHBER — TÜRK neler yapabilir?")
-            .open(&mut acik)
-            .collapsible(false)
-            .resizable(true)
-            .default_size([
-                (ekran.width() * 0.6).clamp(520.0, 900.0),
-                (ekran.height() * 0.7).clamp(380.0, 760.0),
-            ])
-            .default_pos(ekran.center() - egui::vec2(ekran.width() * 0.3, ekran.height() * 0.35))
-            .show(ctx, |ui| {
-                ui.horizontal(|ui| {
-                    for (sekme, ad) in [
-                        (RehberSekme::Yetenekler, "Komutlar"),
-                        (RehberSekme::Egitim, "Model eğitimi"),
-                        (RehberSekme::Ozellikler, "Paneller ve özellikler"),
-                    ] {
-                        ui.selectable_value(&mut self.rehber_sekme, sekme, ad);
-                    }
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if ui.button("▶ Tanıtım turunu başlat").clicked() {
-                            turu_baslat = true;
-                        }
-                    });
-                });
-                ui.separator();
-                egui::ScrollArea::vertical()
-                    .auto_shrink([false, false])
-                    .show(ui, |ui| match self.rehber_sekme {
-                        RehberSekme::Yetenekler => {
-                            ui.add(
-                                egui::Label::new(
-                                    egui::RichText::new(
-                                        "Komut satırına Türkçe yazman yeterli. «Dene» örneği komut \
-                                         satırına koyar; Enter'a basınca çalışır. «Onay ister» \
-                                         yazanlar çalışmadan önce onay penceresi açar.",
-                                    )
-                                    .color(TERMINAL_USER),
-                                )
-                                .wrap(),
-                            );
-                            ui.add_space(6.0);
-                            let mut kategori = "";
-                            for y in rehber::ARAC_YETENEKLERI {
-                                if y.kategori != kategori {
-                                    kategori = y.kategori;
-                                    ui.add_space(6.0);
-                                    ui.label(
-                                        egui::RichText::new(kategori.to_uppercase())
-                                            .small()
-                                            .strong()
-                                            .color(TUNC_BRONZ),
-                                    );
-                                }
-                                let onay = turk_sistem::otomasyon::json_veya_metin_arac(y.ornek)
-                                    .map(|a| a.onay_gerekir())
-                                    .unwrap_or(true);
-                                if rehber_karti(ui, y.baslik, y.aciklama, Some(y.ornek), onay) {
-                                    dene = Some(y.ornek);
-                                }
-                            }
-                        }
-                        RehberSekme::Egitim => {
-                            ui.add(
-                                egui::Label::new(
-                                    egui::RichText::new(
-                                        "Ortadaki panelde bir model seçip ▶ EĞİT'e bas. Kayıp \
-                                         (loss) eğrisi düştükçe model öğreniyor demektir. İlk \
-                                         deneme için XOR'u seç.",
-                                    )
-                                    .color(TERMINAL_USER),
-                                )
-                                .wrap(),
-                            );
-                            ui.add_space(6.0);
-                            for m in rehber::ZOO_MODELLERI {
-                                let aciklama = format!("{}\nVeri: {}", m.aciklama, m.veri);
-                                if rehber_karti(ui, m.baslik, &aciklama, None, false) {
-                                    model_sec = Some(m.id);
-                                }
-                            }
-                            ui.add_space(6.0);
-                            ui.add(
-                                egui::Label::new(
-                                    egui::RichText::new(
-                                        "Kendi modelini TÜRK dilinde yazmak için examples/ \
-                                         klasöründeki .turk dosyalarına bak; PowerShell'de \
-                                         «cargo run -- calistir examples/basit_model.turk» \
-                                         ile çalıştırabilirsin.",
-                                    )
-                                    .small()
-                                    .color(TERMINAL_DIM),
-                                )
-                                .wrap(),
-                            );
-                        }
-                        RehberSekme::Ozellikler => {
-                            for o in rehber::OZELLIKLER {
-                                let aciklama = format!("{}\nNasıl: {}", o.aciklama, o.nasil);
-                                rehber_karti(ui, o.baslik, &aciklama, None, false);
-                            }
-                        }
-                    });
-            });
-        if let Some(ornek) = dene {
-            self.girdi = ornek.to_string();
-            acik = false;
-        }
-        if let Some(id) = model_sec {
-            self.secili_model = id.to_string();
-            self.log_ekle(format!("▸ Rehber: model seçildi — {id}"));
-            acik = false;
-        }
-        if turu_baslat {
-            self.tur_adim = Some(0);
-            acik = false;
-        }
-        self.rehber_acik = acik;
-    }
-
-    /// İlk açılış turu: sırayla bir bölgeyi vurgular ve kısa açıklama gösterir.
-    fn tur_ciz(&mut self, ctx: &egui::Context) {
-        let Some(i) = self.tur_adim else {
-            return;
-        };
-        let Some(adim) = rehber::TUR.get(i) else {
-            self.tur_adim = None;
-            return;
-        };
-        let Some(hedef) = self.bolgeler[bolge_indeksi(adim.hedef)] else {
-            return;
-        };
-
-        let ekran = ctx.content_rect();
-        let boya = ctx.layer_painter(egui::LayerId::new(
-            egui::Order::Middle,
-            egui::Id::unique("turk_rehber_turu"),
-        ));
-        // Hedef dışını karart, hedefi parlak çerçeveyle vurgula
-        let karanlik = egui::Color32::from_rgba_premultiplied(0, 0, 0, 150);
-        for parca in [
-            egui::Rect::from_min_max(ekran.min, egui::pos2(ekran.max.x, hedef.min.y)),
-            egui::Rect::from_min_max(egui::pos2(ekran.min.x, hedef.max.y), ekran.max),
-            egui::Rect::from_min_max(
-                egui::pos2(ekran.min.x, hedef.min.y),
-                egui::pos2(hedef.min.x, hedef.max.y),
-            ),
-            egui::Rect::from_min_max(
-                egui::pos2(hedef.max.x, hedef.min.y),
-                egui::pos2(ekran.max.x, hedef.max.y),
-            ),
-        ] {
-            boya.rect_filled(parca, 0.0, karanlik);
-        }
-        let nabiz = 0.7 + (self.anim_zaman * 3.0).sin() * 0.3;
-        boya.rect_stroke(
-            hedef.shrink(2.0),
-            6.0,
-            egui::Stroke::new(2.5, ACCENT_GREEN.linear_multiply(nabiz)),
-            egui::StrokeKind::Inside,
-        );
-
-        let (konum, pivot) = match adim.hedef {
-            TurHedefi::Ust => (
-                hedef.center_bottom() + egui::vec2(0.0, 16.0),
-                egui::Align2::CENTER_TOP,
-            ),
-            TurHedefi::Sol => (
-                hedef.right_center() + egui::vec2(16.0, 0.0),
-                egui::Align2::LEFT_CENTER,
-            ),
-            TurHedefi::Orta => (hedef.center(), egui::Align2::CENTER_CENTER),
-            TurHedefi::Sag => (
-                hedef.left_center() - egui::vec2(16.0, 0.0),
-                egui::Align2::RIGHT_CENTER,
-            ),
-            TurHedefi::Komut => (
-                hedef.center_top() - egui::vec2(0.0, 16.0),
-                egui::Align2::CENTER_BOTTOM,
-            ),
-        };
-
-        let son = i + 1 == rehber::TUR.len();
-        let mut sonraki: Option<Option<usize>> = None;
-        egui::Window::new(format!("{} ({}/{})", adim.baslik, i + 1, rehber::TUR.len()))
-            .id(egui::Id::unique("turk_rehber_tur_penceresi"))
-            .collapsible(false)
-            .resizable(false)
-            .title_bar(true)
-            .pivot(pivot)
-            .fixed_pos(konum)
-            .default_width(360.0)
-            .order(egui::Order::Foreground)
-            .show(ctx, |ui| {
-                ui.set_max_width(360.0);
-                ui.add(egui::Label::new(egui::RichText::new(adim.metin).size(15.0)).wrap());
-                ui.add_space(10.0);
-                ui.horizontal(|ui| {
-                    if ui.button("Turu geç").clicked() {
-                        sonraki = Some(None);
-                    }
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        let ileri = if son { "Bitir ✓" } else { "İleri ▶" };
-                        if ui
-                            .button(egui::RichText::new(ileri).strong().color(ACCENT_GREEN))
-                            .clicked()
-                        {
-                            sonraki = Some(if son { None } else { Some(i + 1) });
-                        }
-                        if i > 0 && ui.button("◀ Geri").clicked() {
-                            sonraki = Some(Some(i - 1));
-                        }
-                    });
-                });
-            });
-
-        if let Some(yeni) = sonraki {
-            self.tur_adim = yeni;
-            if yeni.is_none() {
-                rehber::tur_goruldu_isaretle();
-                self.log_ekle("▸ Rehber turu tamamlandı — tekrar görmek için «rehber» yaz.");
-            }
-        }
-    }
-
-    fn grafik_gosterilmeli(&self) -> bool {
-        self.egitim_calisiyor || !self.loss_gecmisi.is_empty()
-    }
-
-    fn rezonans_alani_ciz(&self, ui: &mut egui::Ui, rect: egui::Rect, opaklik: f32) {
-        let painter = ui.painter_at(rect);
-        cam_panel_ciz(&painter, rect, self.anim_zaman);
-        gokturk_tamga_filigrani(
-            &painter,
-            rect,
-            self.anim_zaman,
-            self.otonom_rezonans_aktif(),
-        );
-        let dalga_rect = rect.shrink(12.0);
-        let hiz = self.dalga_hiz_carpani();
-        let amp = self.rezonans_genligi()
-            * if self.otonom_rezonans_aktif() {
-                1.15
-            } else {
-                0.75
-            };
-        akiskan_nabiz_ciz(
-            &painter,
-            dalga_rect,
-            self.dalga_fazi,
-            amp,
-            hiz,
-            self.dalga_rengi().linear_multiply(opaklik.max(0.05)),
-        );
-        let durum = if self.kritik_banner_goster() {
-            format!(
-                "Kritik yük — Disk {:.0}%",
-                self.disk_kullanim_oran.unwrap_or(0.0) * 100.0
-            )
-        } else if self.ses_dinliyor {
-            "Dinleniyor".into()
-        } else if self.ses_ceviriyor {
-            "Whisper".into()
-        } else if let Some(arac) = self.otonom_arac_etiketi() {
-            format!("Otonom rezonans {arac}")
-        } else if self.turk_dusunuyor {
-            "Otonom rezonans".into()
-        } else {
-            "Bekleme".into()
-        };
-        painter.text(
-            dalga_rect.center_bottom() + egui::vec2(0.0, -6.0),
-            egui::Align2::CENTER_BOTTOM,
-            durum,
-            egui::FontId::monospace(12.0),
-            TERMINAL_DIM,
-        );
-    }
-
-    fn orta_panel(&mut self, ui: &mut egui::Ui) {
-        panel_baslik_ciz(ui, PANEL_REZONANS);
-        ui.separator();
-
-        ui.horizontal(|ui| {
-            ui.label(
-                egui::RichText::new("Model:")
-                    .small()
-                    .monospace()
-                    .color(TERMINAL_DIM),
-            );
-            egui::ComboBox::from_id_salt("turk_model")
-                .selected_text(&self.secili_model)
-                .show_ui(ui, |ui| {
-                    ui.selectable_value(&mut self.secili_model, "xor".into(), "XOR");
-                    ui.selectable_value(&mut self.secili_model, "mnist_mlp".into(), "MNIST MLP");
-                    ui.selectable_value(&mut self.secili_model, "mnist_cnn".into(), "MNIST CNN");
-                });
-            if ui
-                .add_enabled(
-                    !self.egitim_calisiyor,
-                    egui::Button::new(egui::RichText::new("▶ EĞİT").strong().color(ACCENT_GREEN)),
-                )
-                .clicked()
-            {
-                self.egitimi_baslat();
-            }
-        });
-
-        if self.mnist_modeli_mi() {
-            ui.horizontal(|ui| {
-                ui.label("CSV:");
-                ui.text_edit_singleline(&mut self.csv_yolu);
-                if ui.button("...").clicked() {
-                    if let Some(p) = rfd::FileDialog::new()
-                        .add_filter("CSV", &["csv"])
-                        .pick_file()
-                    {
-                        self.csv_yolu = p.display().to_string();
-                    }
-                }
-            });
-        }
-
-        if self.egitim_calisiyor || self.guncel_epoch > 0 {
-            if self.egitim_calisiyor && !self.egitim_asamasi {
-                let t = if self.indeksleme_satir == 0 {
-                    "CSV hazırlanıyor...".into()
-                } else {
-                    format!("İndeks: {} satır", self.indeksleme_satir)
-                };
-                ui.add(
-                    egui::ProgressBar::new(-1.0)
-                        .animate(true)
-                        .fill(NEON_CYAN)
-                        .text(t),
-                );
-            }
-            if self.egitim_asamasi || self.guncel_epoch > 0 {
-                ui.add(
-                    egui::ProgressBar::new(self.epoch_ilerleme)
-                        .fill(ACCENT_GREEN)
-                        .text(format!("Epoch {}/{}", self.guncel_epoch, self.toplam_epoch)),
-                );
-            }
-        }
-
-        ui.label(
-            egui::RichText::new(&self.durum_mesaji)
-                .small()
-                .monospace()
-                .color(NEON_CYAN.linear_multiply(0.9)),
-        );
-        if let Some(h) = &self.hata {
-            ui.colored_label(egui::Color32::from_rgb(255, 70, 90), h);
-        }
-
-        let grafik_yukseklik = (ui.available_height() * 0.38).clamp(120.0, 200.0);
-        let grafik_modu = self.grafik_gosterilmeli() && !self.loss_gecmisi.is_empty();
-
-        egui::Frame::NONE
-            .fill(egui::Color32::TRANSPARENT)
-            .inner_margin(0.0)
-            .show(ui, |ui| {
-                let w = ui.available_width();
-                let (kutu, _) =
-                    ui.allocate_exact_size(egui::vec2(w, grafik_yukseklik), egui::Sense::hover());
-                let dalga_opak = if grafik_modu {
-                    (1.0 - self.grafik_opaklik).max(0.08)
-                } else {
-                    1.0
-                };
-                self.rezonans_alani_ciz(ui, kutu, dalga_opak);
-
-                if grafik_modu && self.grafik_opaklik > 0.02 {
-                    let opak = self.grafik_opaklik;
-                    ui.scope_builder(egui::UiBuilder::new().max_rect(kutu), |ui| {
-                        let pts: PlotPoints = self
-                            .loss_gecmisi
-                            .iter()
-                            .enumerate()
-                            .map(|(i, &y)| [i as f64 + 1.0, y])
-                            .collect();
-                        Plot::new("turk_loss")
-                            .height(grafik_yukseklik)
-                            .width(kutu.width())
-                            .allow_zoom(false)
-                            .allow_drag(false)
-                            .allow_scroll(false)
-                            .show_background(false)
-                            .show_axes([true, true])
-                            .legend(Legend::default())
-                            .show(ui, |p| {
-                                p.line(
-                                    Line::new("loss", pts)
-                                        .color(ACCENT_GREEN.linear_multiply(opak))
-                                        .width(2.0_f32),
-                                );
-                                if !self.val_loss_gecmisi.is_empty() {
-                                    let vpts: PlotPoints = self
-                                        .val_loss_gecmisi
-                                        .iter()
-                                        .enumerate()
-                                        .map(|(i, &y)| [i as f64 + 1.0, y])
-                                        .collect();
-                                    p.line(
-                                        Line::new("val_loss", vpts)
-                                            .color(ACCENT_ORANGE.linear_multiply(opak))
-                                            .width(2.0_f32),
-                                    );
-                                }
-                            });
-                    });
-                }
-            });
-
-        ui.add_space(6.0);
-        ui.horizontal(|ui| {
-            ui.label(
-                egui::RichText::new("📜 SİSTEM LOG")
-                    .small()
-                    .strong()
-                    .monospace()
-                    .color(TUNC_BRONZ.linear_multiply(0.85)),
-            );
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                for (etiket, filtre) in [
-                    ("Sohbet", LogFiltre::Sohbet),
-                    ("Derle", LogFiltre::Derle),
-                    ("Vekil", LogFiltre::Vekil),
-                    ("Tümü", LogFiltre::Tum),
-                ] {
-                    let secili = self.log_filtre == filtre;
-                    if ui
-                        .selectable_label(secili, egui::RichText::new(etiket).small().monospace())
-                        .clicked()
-                    {
-                        self.log_filtre = filtre;
-                    }
-                }
-            });
-        });
-        egui::Frame::NONE
-            .fill(egui::Color32::TRANSPARENT)
-            .inner_margin(0.0)
-            .show(ui, |ui| {
-                let log_rect = ui.available_rect_before_wrap();
-                cam_panel_ciz(ui.painter(), log_rect, self.anim_zaman);
-                ui.scope_builder(
-                    egui::UiBuilder::new().max_rect(log_rect.shrink(8.0)),
-                    |ui| {
-                        egui::ScrollArea::vertical()
-                            .max_height(110.0)
-                            .stick_to_bottom(true)
-                            .show(ui, |ui| {
-                                for satir in self
-                                    .loglar
-                                    .iter()
-                                    .filter(|s| log_filtre_uygun(s, self.log_filtre))
-                                {
-                                    ui.label(
-                                        egui::RichText::new(turk_tamga_duzelt(satir))
-                                            .monospace()
-                                            .size(12.5)
-                                            .color(log_satir_rengi(satir)),
-                                    );
-                                }
-                            });
-                    },
-                );
-            });
-    }
-
-    fn sag_panel(&mut self, ui: &mut egui::Ui) {
-        let panel_rect = ui.available_rect_before_wrap();
-        cam_panel_ciz(ui.painter(), panel_rect, self.anim_zaman);
-        ui.scope_builder(
-            egui::UiBuilder::new().max_rect(panel_rect.shrink(12.0)),
-            |ui| {
-                panel_baslik_ciz(ui, PANEL_TERMINAL);
-                ui.separator();
-                ui.label(
-                    egui::RichText::new(format!("{} mesaj", self.sohbet_sayisi()))
-                        .small()
-                        .monospace()
-                        .color(TERMINAL_DIM),
-                );
-                ui.add_space(6.0);
-
-                let gecmis = self.sohbet.lock().map(|g| g.clone()).unwrap_or_default();
-
-                self.terminal_onceki_len = gecmis.len();
-
-                if !self.terminal_stick {
-                    ui.horizontal(|ui| {
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            if ui
-                                .button(egui::RichText::new("↓ Yeni mesajlar").small())
-                                .clicked()
-                            {
-                                self.terminal_stick = true;
-                            }
-                        });
-                    });
-                }
-
-                let scroll_yukseklik = ui.available_height().max(80.0);
-                let (chat_rect, _) = ui.allocate_exact_size(
-                    egui::vec2(ui.available_width(), scroll_yukseklik),
-                    egui::Sense::hover(),
-                );
-                cam_panel_ciz(ui.painter(), chat_rect, self.anim_zaman);
-
-                ui.scope_builder(
-                    egui::UiBuilder::new().max_rect(chat_rect.shrink(8.0)),
-                    |ui| {
-                        egui::ScrollArea::vertical()
-                            .id_salt("turk_terminal_scroll")
-                            .max_height(scroll_yukseklik - 16.0)
-                            .auto_shrink([false, false])
-                            .stick_to_bottom(self.terminal_stick)
-                            .show(ui, |ui| {
-                                if ui.input(|i| i.smooth_scroll_delta.y > 1.0) {
-                                    self.terminal_stick = false;
-                                }
-                                for (gonderen, metin) in &gecmis {
-                                    sohbet_baloncuk_ciz(ui, gonderen, metin);
-                                }
-                                if self.turk_dusunuyor {
-                                    egui::Frame::NONE
-                                        .fill(egui::Color32::from_rgba_premultiplied(
-                                            12, 36, 28, 160,
-                                        ))
-                                        .corner_radius(6.0)
-                                        .inner_margin(8.0)
-                                        .show(ui, |ui| {
-                                            ui.horizontal(|ui| {
-                                                ui.spinner();
-                                                ui.label(
-                                                    egui::RichText::new("_ düşünüyor...")
-                                                        .monospace()
-                                                        .italics()
-                                                        .color(ACCENT_GREEN.linear_multiply(0.65)),
-                                                );
-                                            });
-                                        });
-                                }
-                            });
-                    },
-                );
-            },
-        );
-    }
-
-    fn komut_merkezi(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
-        otuken_pulse_ciz(ui, self.otuken_pulse);
-        let panel = ui.max_rect();
-        ui.painter().rect_filled(panel, 0.0, GLASS_FILL);
-        ui.painter().hline(
-            panel.x_range(),
-            panel.top(),
-            egui::Stroke::new(KENAR_INCE, renk_lerp(MICRO_CYAN, TUNC_BRONZ, 0.4)),
-        );
-
-        ui.scope_builder(
-            egui::UiBuilder::new().max_rect(panel.shrink2(egui::vec2(16.0, 10.0))),
-            |ui| {
-                let girdi_id = egui::Id::unique(KOMUT_GIRDI_ID);
-                ui.memory_mut(|mem| mem.request_focus(girdi_id));
-
-                if let Some(ref muhur) = self.zincir_muhur {
-                    let pulse = 0.85 + (self.anim_zaman * 2.4).sin() * 0.15;
-                    ui.horizontal_wrapped(|ui| {
-                        ui.set_max_width(ui.available_width());
-                        ui.label(
-                            egui::RichText::new(muhur)
-                                .monospace()
-                                .size(14.0)
-                                .strong()
-                                .color(ACCENT_GREEN.linear_multiply(pulse)),
-                        );
-                    });
-                    ui.add_space(6.0);
-                }
-
-                if self.ses_dinliyor {
-                    ui.horizontal(|ui| {
-                        ui.label(egui::RichText::new("🎤").small().color(ACCENT_ORANGE));
-                        vu_metre_ciz(ui, self.ses_seviye, self.anim_zaman);
-                    });
-                }
-
-                let mut gonder = false;
-                ui.horizontal_wrapped(|ui| {
-                    ui.label(
-                        egui::RichText::new(TURK_CMD_PROMPT)
-                            .monospace()
-                            .size(15.0)
-                            .strong()
-                            .color(ACCENT_GREEN),
-                    );
-
-                    let satirlar = komut_satir_sayisi(&self.girdi);
-                    let girdi = ui.add(
-                        egui::TextEdit::multiline(&mut self.girdi)
-                            .id(girdi_id)
-                            .hint_text("sistem durumu | not al | cargo check | proje refaktör …")
-                            .font(egui::TextStyle::Monospace)
-                            .desired_width(ui.available_width().min(520.0))
-                            .desired_rows(satirlar)
-                            .margin(egui::vec2(12.0, 10.0)),
-                    );
-
-                    if ui.input(|i| i.key_pressed(egui::Key::Tab)) {
-                        if let Some(oneri) = tab_oneri(&self.girdi) {
-                            self.girdi = oneri;
-                        }
-                    }
-
-                    if ui.input(|i| i.key_pressed(egui::Key::ArrowUp))
-                        && !self.komut_gecmisi.is_empty()
-                    {
-                        let idx = self.komut_gecmis_idx.unwrap_or(self.komut_gecmisi.len());
-                        if idx > 0 {
-                            let yeni = idx - 1;
-                            if let Some(k) = self.komut_gecmisi.get(yeni) {
-                                self.girdi = k.clone();
-                                self.komut_gecmis_idx = Some(yeni);
-                            }
-                        }
-                    }
-                    if ui.input(|i| i.key_pressed(egui::Key::ArrowDown))
-                        && self.komut_gecmis_idx.is_some()
-                    {
-                        let idx = self.komut_gecmis_idx.unwrap();
-                        if idx + 1 < self.komut_gecmisi.len() {
-                            let yeni = idx + 1;
-                            if let Some(k) = self.komut_gecmisi.get(yeni) {
-                                self.girdi = k.clone();
-                                self.komut_gecmis_idx = Some(yeni);
-                            }
-                        } else {
-                            self.girdi.clear();
-                            self.komut_gecmis_idx = None;
-                        }
-                    }
-
-                    let enter = ui.input(|i| i.key_pressed(egui::Key::Enter))
-                        && ui.input(|i| !i.modifiers.shift);
-
-                    if let Some(oneri) = tab_oneri(&self.girdi) {
-                        ui.label(
-                            egui::RichText::new(format!("⇥ {}", &oneri[self.girdi.len()..]))
-                                .small()
-                                .monospace()
-                                .color(TERMINAL_DIM.linear_multiply(0.5)),
-                        );
-                    }
-
-                    let mic_aktif = self.ses_dinliyor || self.ses_ceviriyor;
-                    let mic_etiket = if self.ses_dinliyor {
-                        "[ 🎤 MIC ● ]"
-                    } else if self.ses_ceviriyor {
-                        "[ 🎤 MIC … ]"
-                    } else {
-                        "[ 🎤 MIC ]"
-                    };
-                    let mic_renk = if mic_aktif {
-                        ACCENT_ORANGE
-                    } else if whisper_hazir_mi() {
-                        ACCENT_GREEN
-                    } else {
-                        TERMINAL_DIM
-                    };
-                    if ui
-                        .add_enabled(
-                            whisper_hazir_mi() && !self.ses_ceviriyor,
-                            egui::Button::new(egui::RichText::new(mic_etiket).color(mic_renk)),
-                        )
-                        .clicked()
-                    {
-                        self.ses_mikrofon_toggle(ctx);
-                    }
-
-                    let otuken_renk = if self.otuken_pulse > 0.0 {
-                        ACCENT_GREEN.linear_multiply(0.6 + self.otuken_pulse * 0.4)
-                    } else {
-                        egui::Color32::WHITE
-                    };
-                    if ui
-                        .button(
-                            egui::RichText::new("[ 💥 ÖTÜKEN ]")
-                                .small()
-                                .strong()
-                                .color(otuken_renk),
-                        )
-                        .clicked()
-                        || (enter && !self.girdi.trim().is_empty())
-                    {
-                        gonder = true;
-                    }
-
-                    if enter && gonder {
-                        girdi.surrender_focus();
-                    }
-                });
-
-                if gonder {
-                    self.turk_gonder();
-                }
-            },
-        );
-    }
 }
 
-impl eframe::App for TurkSistemGui {
-    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
-        let ctx = &ui.ctx().clone();
-        let dt = ctx.input(|i| i.unstable_dt).min(0.05);
-        self.anim_zaman += dt;
-        if self.otuken_pulse > 0.0 {
-            self.otuken_pulse = (self.otuken_pulse - dt * 2.5).max(0.0);
+/// Ekranlar arası geçiş, tema, ölçek ve komut paleti eylemleri.
+impl TurkSistemGui {
+    fn alana_git(&mut self, alan: Alan) {
+        self.alan = alan;
+        if alan == Alan::Notlar || alan == Alan::AnaSayfa {
+            // Ekran açılınca not listesi hemen tazelensin.
+            self.notlar_okundu = None;
         }
-        if self.ses_dinliyor {
-            self.ses_seviye = (0.35 + (self.anim_zaman * 5.5).sin().abs() * 0.45).clamp(0.1, 0.95);
-        } else {
-            self.ses_seviye = (self.ses_seviye * 0.9).max(0.0);
+        if self.ayarlar.son_alan != alan {
+            self.ayarlar.son_alan = alan;
+            self.ayarlari_kaydet();
         }
+    }
 
-        let grafik_modu = self.grafik_gosterilmeli() && !self.loss_gecmisi.is_empty();
-        if grafik_modu {
-            self.grafik_opaklik = (self.grafik_opaklik + dt * 2.0).min(1.0);
-        } else {
-            self.grafik_opaklik = (self.grafik_opaklik - dt * 1.5).max(0.0);
+    fn ayarlari_kaydet(&mut self) {
+        self.ayar_hatasi = self.ayarlar.kaydet().err();
+    }
+
+    fn tema_ayarla(&mut self, ctx: &egui::Context, tema: tasarim::TemaTuru) {
+        self.ayarlar.tema = tema;
+        self.renk = tasarim::renkler(tema);
+        tasarim::uygula(ctx, tema);
+        self.ayarlari_kaydet();
+    }
+
+    fn olcek_uygula(&mut self, ctx: &egui::Context) {
+        self.ayarlar = self.ayarlar.clone().duzelt();
+        ctx.set_zoom_factor(self.ayarlar.olcek);
+        self.uygulanan_olcek = self.ayarlar.olcek;
+        self.ayarlari_kaydet();
+    }
+
+    /// Ctrl + / Ctrl − ile değişen yakınlaştırmayı ayarlara yazar (sınırlar içinde).
+    fn olcek_esitle(&mut self, ctx: &egui::Context) {
+        let z = ctx.zoom_factor();
+        if (z - self.uygulanan_olcek).abs() > 0.001 {
+            self.ayarlar.olcek = z;
+            self.olcek_uygula(ctx);
         }
-        self.onceki_grafik_modu = grafik_modu;
+    }
 
-        arka_plan_ciz(ctx, self.anim_zaman);
+    fn asistan_paneli_degistir(&mut self) {
+        self.ayarlar.asistan_paneli = !self.ayarlar.asistan_paneli;
+        self.ayarlari_kaydet();
+    }
 
-        let rezonans = if self.otonom_rezonans_aktif() {
-            1.4
+    /// Asistanın görünür olup olmadığı (Asistan ekranı ya da sağ panel).
+    fn asistan_gorunur(&self) -> bool {
+        self.alan == Alan::Asistan || self.ayarlar.asistan_paneli
+    }
+
+    /// Metni komut kutusuna koyar ve kutuya odaklanır; asistan kapalıysa açar.
+    fn komut_hazirla(&mut self, metin: &str) {
+        self.girdi = metin.to_string();
+        self.komut_odak_iste = true;
+        if !self.asistan_gorunur() {
+            self.asistan_paneli_degistir();
+        }
+    }
+
+    /// Onay istemeyen bir komutu doğrudan gönderir (hızlı eylemler).
+    fn komut_gonder(&mut self, metin: &str) {
+        self.girdi = metin.to_string();
+        if !self.asistan_gorunur() {
+            self.asistan_paneli_degistir();
+        }
+        self.turk_gonder();
+    }
+
+    fn turu_baslat(&mut self) {
+        // Tur sağ paneli ve komut kutusunu da gösterir: ikisi de görünür olmalı.
+        if self.alan == Alan::Asistan {
+            self.alana_git(Alan::AnaSayfa);
+        }
+        if !self.ayarlar.asistan_paneli {
+            self.asistan_paneli_degistir();
+        }
+        self.tur_adim = Some(0);
+    }
+
+    fn vekil_otonom_degistir(&mut self) {
+        if self.vekil_otonom_mod {
+            self.vekil_otonom_ayarla(false);
         } else {
-            1.0
-        };
-        self.dalga_fazi += dt * 2.8 * self.dalga_hiz_carpani() * rezonans;
+            // Açmak onay ister
+            self.vekil_otonom_onay_penceresi = true;
+        }
+    }
 
+    fn model_sec(&mut self, id: &str) {
+        if self.egitim_calisiyor {
+            return;
+        }
+        self.secili_model = id.to_string();
+        self.hata = None;
+    }
+
+    fn palet_ac(&mut self) {
+        self.palet_acik = true;
+        self.palet_sorgu.clear();
+        self.palet_secim = 0;
+    }
+
+    fn palet_eylemi_uygula(&mut self, ctx: &egui::Context, eylem: palet::PaletEylemi) {
+        use palet::PaletEylemi as E;
+        self.palet_acik = false;
+        match eylem {
+            E::AlanaGit(a) => self.alana_git(a),
+            E::KomutDoldur(k) => self.komut_hazirla(k),
+            E::ModelSec(id) => {
+                self.model_sec(id);
+                self.alana_git(Alan::Egitim);
+            }
+            E::EgitimBaslat => {
+                self.alana_git(Alan::Egitim);
+                self.egitimi_baslat();
+            }
+            E::TemaDegistir => self.tema_ayarla(ctx, self.ayarlar.tema.diger()),
+            E::AsistanPaneli => self.asistan_paneli_degistir(),
+            E::TuruBaslat => self.turu_baslat(),
+            E::VekilOtonom => self.vekil_otonom_degistir(),
+            E::AsistanaSor(metin) => self.komut_gonder(&metin),
+        }
+    }
+
+    /// Her ekranda geçerli kısayollar: Ctrl+K palet, Ctrl+J asistan, Ctrl+1…7 ekranlar.
+    fn kisayollar(&mut self, ctx: &egui::Context) {
+        use egui::{Key, Modifiers};
+        if ctx.input_mut(|i| i.consume_key(Modifiers::COMMAND, Key::K)) {
+            if self.palet_acik {
+                self.palet_acik = false;
+            } else {
+                self.palet_ac();
+            }
+        }
+        if ctx.input_mut(|i| i.consume_key(Modifiers::COMMAND, Key::J)) {
+            self.asistan_paneli_degistir();
+        }
+        const RAKAMLAR: [Key; 7] = [
+            Key::Num1,
+            Key::Num2,
+            Key::Num3,
+            Key::Num4,
+            Key::Num5,
+            Key::Num6,
+            Key::Num7,
+        ];
+        for (i, tus) in RAKAMLAR.into_iter().enumerate() {
+            if ctx.input_mut(|inp| inp.consume_key(Modifiers::COMMAND, tus)) {
+                if let Some(a) = Alan::siradan(i + 1) {
+                    self.alana_git(a);
+                }
+            }
+        }
+    }
+
+    /// Not listesini en çok `NOT_YENILEME_ARALIGI`'nda bir diskten okur.
+    fn notlari_tazele(&mut self) {
+        if self
+            .notlar_okundu
+            .is_none_or(|t| t.elapsed() >= NOT_YENILEME_ARALIGI)
+        {
+            self.notlar = notlar::notlari_listele(200);
+            self.notlar_okundu = Some(Instant::now());
+        }
+    }
+
+    fn telemetri_guncelle(&mut self) {
         self.sistem_bilgisi.refresh_memory();
         let toplam_bytes = self.sistem_bilgisi.total_memory() as f64;
         let kullanilan_bytes = self.sistem_bilgisi.used_memory() as f64;
@@ -2302,7 +1319,7 @@ impl eframe::App for TurkSistemGui {
             self.uptime_metin = uptime_metni();
         }
 
-        let (_okuma, _yazma) = disk_io_guncelle(&mut self.sistem_bilgisi, &mut self.disk_io);
+        disk_io_guncelle(&mut self.sistem_bilgisi, &mut self.disk_io);
 
         if self.son_disk_olcumu.elapsed() >= Duration::from_secs(2) {
             self.disk_kullanim_oran = ana_disk_yuzdesi();
@@ -2312,151 +1329,45 @@ impl eframe::App for TurkSistemGui {
         if self.vekil_otonom_mod && self.vekil_sonraki_tarama_kalan() <= 0.0 {
             self.vekil_son_tarama = Instant::now();
         }
+    }
+}
 
+impl eframe::App for TurkSistemGui {
+    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        let ctx = &ui.ctx().clone();
+        let dt = ctx.input(|i| i.unstable_dt).min(0.05);
+        self.anim_zaman += dt;
+        if self.ses_dinliyor {
+            self.ses_seviye = (0.35 + (self.anim_zaman * 5.5).sin().abs() * 0.45).clamp(0.1, 0.95);
+        } else {
+            self.ses_seviye = (self.ses_seviye * 0.9).max(0.0);
+        }
+
+        let rezonans = if self.otonom_rezonans_aktif() {
+            1.4
+        } else {
+            1.0
+        };
+        self.dalga_fazi += dt * 2.8 * self.dalga_hiz_carpani() * rezonans;
+
+        self.telemetri_guncelle();
         self.egitim_guncelle(ctx);
         self.turk_guncelle(ctx);
         self.ses_guncelle(ctx);
         self.vekil_guncelle(ctx);
-        self.onay_pencereleri(ctx);
+        if matches!(self.alan, Alan::Notlar | Alan::AnaSayfa) {
+            self.notlari_tazele();
+        }
+        self.kisayollar(ctx);
+        self.olcek_esitle(ctx);
 
         ctx.request_repaint_after(ANIMASYON_ARALIGI);
 
-        let sol_gen = olcekli(ctx, 300.0);
-        let sag_gen = olcekli(ctx, 400.0);
-        let komut_yuk = olcekli(ctx, KOMUT_MERKEZI_YUKSEKLIK_TABAN)
-            + (komut_satir_sayisi(&self.girdi).saturating_sub(2) as f32 * 18.0)
-            + if self.zincir_muhur.is_some() {
-                28.0
-            } else {
-                0.0
-            };
-
-        let header_yuk = if self.kritik_banner_goster() {
-            olcekli(ctx, 76.0)
-        } else {
-            olcekli(ctx, 54.0)
-        };
-
-        let ust = egui::Panel::top("turk_header")
-            .frame(egui::Frame::NONE)
-            .exact_size(header_yuk)
-            .show(ui, |ui| {
-                let hdr = ui.max_rect();
-                cam_panel_ciz(ui.painter(), hdr, self.anim_zaman);
-                ui.scope_builder(egui::UiBuilder::new().max_rect(hdr.shrink(14.0)), |ui| {
-                    if self.kritik_banner_goster() {
-                        let alpha = 0.55 + (self.anim_zaman * 4.0).sin().abs() * 0.25;
-                        ui.allocate_ui_with_layout(
-                            ui.available_size(),
-                            egui::Layout::top_down(egui::Align::Center),
-                            |ui| {
-                                ui.label(
-                                    egui::RichText::new(
-                                        "⚠ 𐰴 KRİTİK YÜK — Disk / sistem kaynakları sınırda",
-                                    )
-                                    .monospace()
-                                    .size(13.0)
-                                    .color(NEON_ALERT.linear_multiply(0.92 * alpha)),
-                                );
-                            },
-                        );
-                        ui.separator();
-                    }
-                    ui.horizontal(|ui| {
-                        runik_etiket_ciz(ui, BASLIK_MUHUR);
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            if ui
-                                .button(
-                                    egui::RichText::new("? REHBER")
-                                        .monospace()
-                                        .size(13.0)
-                                        .strong()
-                                        .color(ACCENT_GREEN),
-                                )
-                                .on_hover_text("Tüm yetenekler, örnek komutlar ve tanıtım turu")
-                                .clicked()
-                            {
-                                self.rehber_acik = !self.rehber_acik;
-                            }
-                            let whisper_etiket = if whisper_hazir_mi() {
-                                "[ WHISPER · AKTİF ]"
-                            } else {
-                                "[ WHISPER · KAPALI ]"
-                            };
-                            ui.label(
-                                egui::RichText::new(whisper_etiket)
-                                    .monospace()
-                                    .size(13.0)
-                                    .color(if whisper_hazir_mi() {
-                                        ACCENT_GREEN.linear_multiply(0.8)
-                                    } else {
-                                        TERMINAL_DIM
-                                    }),
-                            );
-                            ui.label(
-                                egui::RichText::new(YEREL_AKIL_MUHUR)
-                                    .monospace()
-                                    .size(13.0)
-                                    .color(TUNC_BRONZ.linear_multiply(0.95)),
-                            );
-                        });
-                    });
-                });
-            });
-
-        let komut = egui::Panel::bottom("komut_merkezi")
-            .frame(egui::Frame::NONE)
-            .min_size(komut_yuk)
-            .show(ui, |ui| self.komut_merkezi(ui, ctx));
-
-        // Üst sınır: uzun satırlar paneli büyütüp orta paneli ezmesin. Alt sınırlar
-        // ölçeksiz: 200% ekranda bile (olcek 2.35) toplamları en küçük pencere
-        // genişliğinin (1100) çok altında kalır, orta panele yer kalır.
-        let sol = egui::Panel::left("sol_panel")
-            .resizable(true)
-            .default_size(sol_gen)
-            .size_range(180.0..=olcekli(ctx, 420.0))
-            .frame(egui::Frame::NONE)
-            .show(ui, |ui| self.sol_panel(ui));
-
-        let sag = egui::Panel::right("sag_panel")
-            .resizable(true)
-            .default_size(sag_gen)
-            .size_range(240.0..=olcekli(ctx, 640.0))
-            .frame(egui::Frame::NONE)
-            .show(ui, |ui| self.sag_panel(ui));
-
-        let orta = egui::CentralPanel::default()
-            .frame(egui::Frame::NONE)
-            .show(ui, |ui| self.orta_panel(ui));
-
-        self.bolgeler = [
-            Some(ust.response.rect),
-            Some(sol.response.rect),
-            Some(orta.response.rect),
-            Some(sag.response.rect),
-            Some(komut.response.rect),
-        ];
-
-        self.rehber_penceresi(ctx);
-        splash_ciz(ctx, self.splash_baslangic, self.anim_zaman);
-        if self.splash_baslangic.elapsed() >= kokpit_ui::SPLASH_SURESI {
-            self.tur_ciz(ctx);
-        }
+        self.ekran_ciz(ui, ctx);
     }
 }
 
 fn ana_disk_yuzdesi() -> Option<f32> {
-    /// TÜRK siber telemetri etiketi — otonom refaktör.
-    #[allow(dead_code)]
-    fn turk_siber_etiket() -> &'static str {
-        /// TÜRK siber telemetri etiketi — otonom refaktör.
-        #[allow(dead_code)]
-        fn turk_siber_etiket() -> &'static str {
-            "◈ SİBER DALGA — TÜRK refaktör aktif"
-        }
-        "◈ SİBER DALGA — TÜRK refaktör aktif"
-    }
     Disks::new_with_refreshed_list()
         .iter()
         .find(|d| {

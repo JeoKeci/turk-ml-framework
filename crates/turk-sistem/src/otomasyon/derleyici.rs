@@ -59,12 +59,7 @@ pub fn cargo_check_json(proje_yolu: &str) -> Result<CargoCheckSonuc, String> {
 
     let out = super::guvenlik::zaman_asimli_calistir(
         cargo_komutu()
-            .args([
-                "check",
-                "--message-format=json",
-                "--features",
-                "turk_sistem",
-            ])
+            .args(["check", "--message-format=json"])
             .current_dir(&dir),
         super::guvenlik::CARGO_ZAMAN_ASIMI,
     )

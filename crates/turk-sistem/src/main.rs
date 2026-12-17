@@ -284,44 +284,52 @@ fn sohbet_baloncuk_ciz(ui: &mut egui::Ui, gonderen: &str, metin: &str) {
                 .inner_margin(egui::Margin::symmetric(10, 6))
                 .show(ui, |ui| {
                     ui.set_max_width(max_w);
-                    if !kullanici {
-                        ui.label(
-                            egui::RichText::new(format!("[{gonderen}]"))
-                                .small()
-                                .strong()
-                                .monospace()
-                                .color(ACCENT_GREEN.linear_multiply(0.85)),
-                        );
-                    }
-                    for satir in sohbet_gosterim_satirlari(metin) {
-                        let trimmed = satir.trim();
-                        if trimmed.is_empty() {
-                            continue;
+                    // Satırlar alt alta ve kaydırmalı: yatay düzende etiketler
+                    // sarılmaz, paneli genişletir.
+                    ui.vertical(|ui| {
+                        if !kullanici {
+                            ui.label(
+                                egui::RichText::new(format!("[{gonderen}]"))
+                                    .small()
+                                    .strong()
+                                    .monospace()
+                                    .color(ACCENT_GREEN.linear_multiply(0.85)),
+                            );
                         }
-                        let renk = if uyari || trimmed.starts_with("[TÜRK Uyarısı]") {
-                            NEON_ALERT
-                        } else if trimmed.contains("[ZİNCİR]") || trimmed.starts_with("[Plan:") {
-                            LOG_NEON_ZINCIR
-                        } else if trimmed.contains("operasyon zinciri başarıyla") {
-                            ACCENT_GREEN.linear_multiply(1.15)
-                        } else if kullanici {
-                            TERMINAL_USER
-                        } else if trimmed.starts_with("[Araç:") {
-                            LOG_CYAN
-                        } else if trimmed.starts_with('✗') || trimmed.contains("Hata") {
-                            egui::Color32::from_rgb(255, 80, 100)
-                        } else if trimmed.starts_with('✓') {
-                            ACCENT_GREEN
-                        } else {
-                            egui::Color32::from_rgb(200, 230, 210)
-                        };
-                        ui.label(
-                            egui::RichText::new(turk_tamga_duzelt(trimmed))
-                                .monospace()
-                                .size(13.5)
-                                .color(renk),
-                        );
-                    }
+                        for satir in sohbet_gosterim_satirlari(metin) {
+                            let trimmed = satir.trim();
+                            if trimmed.is_empty() {
+                                continue;
+                            }
+                            let renk = if uyari || trimmed.starts_with("[TÜRK Uyarısı]") {
+                                NEON_ALERT
+                            } else if trimmed.contains("[ZİNCİR]") || trimmed.starts_with("[Plan:")
+                            {
+                                LOG_NEON_ZINCIR
+                            } else if trimmed.contains("operasyon zinciri başarıyla") {
+                                ACCENT_GREEN.linear_multiply(1.15)
+                            } else if kullanici {
+                                TERMINAL_USER
+                            } else if trimmed.starts_with("[Araç:") {
+                                LOG_CYAN
+                            } else if trimmed.starts_with('✗') || trimmed.contains("Hata") {
+                                egui::Color32::from_rgb(255, 80, 100)
+                            } else if trimmed.starts_with('✓') {
+                                ACCENT_GREEN
+                            } else {
+                                egui::Color32::from_rgb(200, 230, 210)
+                            };
+                            ui.add(
+                                egui::Label::new(
+                                    egui::RichText::new(turk_tamga_duzelt(trimmed))
+                                        .monospace()
+                                        .size(13.5)
+                                        .color(renk),
+                                )
+                                .wrap(),
+                            );
+                        }
+                    });
                 });
         },
     );
@@ -2074,15 +2082,20 @@ impl eframe::App for TurkSistemGui {
             .min_size(komut_yuk)
             .show(ui, |ui| self.komut_merkezi(ui, ctx));
 
+        // Üst sınır: uzun satırlar paneli büyütüp orta paneli ezmesin. Alt sınırlar
+        // ölçeksiz: 200% ekranda bile (olcek 2.35) toplamları en küçük pencere
+        // genişliğinin (1100) çok altında kalır, orta panele yer kalır.
         egui::Panel::left("sol_panel")
             .resizable(true)
             .default_size(sol_gen)
+            .size_range(180.0..=olcekli(ctx, 420.0))
             .frame(egui::Frame::NONE)
             .show(ui, |ui| self.sol_panel(ui));
 
         egui::Panel::right("sag_panel")
             .resizable(true)
             .default_size(sag_gen)
+            .size_range(240.0..=olcekli(ctx, 640.0))
             .frame(egui::Frame::NONE)
             .show(ui, |ui| self.sag_panel(ui));
 

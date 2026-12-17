@@ -275,6 +275,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Kokpit terminal paneli taşması** — uzun sohbet satırları sağ paneli genişletip orta paneli
+  (REZONANS) eziyordu; satırlar artık balon içinde alt alta sarılıyor ve yan panellerin genişliği
+  sınırlı. Hata ayıklama derlemesinde görünen turuncu "Unaligned" egui işareti kapatıldı.
+- **Kokpit `cargo check` / proje kontrolü** — var olmayan `--features turk_sistem` bayrağıyla
+  çağrıldığı için her zaman "does not contain this feature" hatası veriyordu; bayrak kaldırıldı.
 - `veri_yukle("veri.npz")` gibi CSV olmayan dosyalar (NumPy, IDX, `.gz`, `.xlsx` …) CSV sanılıp
   anlamsız bir ayrıştırma hatası veriyordu; artık hem çalıştırırken hem `turk check`te dosyanın
   nasıl CSV'ye çevrileceğini söyleyen bir hata veriyor

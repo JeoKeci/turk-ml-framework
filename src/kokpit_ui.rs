@@ -192,6 +192,9 @@ pub fn tema_uygula(ctx: &egui::Context) {
         egui::TextStyle::Heading,
         egui::FontId::proportional(20.0 * s),
     );
+    // Hata ayıklama derlemesinde egui piksel hizasız kenarları turuncu
+    // "Unaligned" yazısıyla işaretler; kullanıcı arayüzünde istenmiyor.
+    style.debug.show_unaligned = false;
     ctx.set_global_style(style);
 }
 

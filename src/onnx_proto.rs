@@ -407,11 +407,7 @@ fn tensor_coz(baytlar: &[u8]) -> std::result::Result<(String, Vec<f32>), String>
             (2, Deger::Varint(t)) if t != 1 => {
                 return Err(format!("yalnız float32 tensörler okunur (tip {t})"))
             }
-            (4, Deger::Bayt(p)) => {
-                for c in p.chunks_exact(4) {
-                    veri.push(f32::from_le_bytes([c[0], c[1], c[2], c[3]]));
-                }
-            }
+            (4, Deger::Bayt(p)) => veri.extend(f32_le_oku(p)),
             (4, Deger::Sabit32(v)) => veri.push(f32::from_bits(v)),
             (8, Deger::Bayt(x)) => ad = String::from_utf8_lossy(x).into_owned(),
             (9, Deger::Bayt(x)) => ham = Some(x),
@@ -422,12 +418,17 @@ fn tensor_coz(baytlar: &[u8]) -> std::result::Result<(String, Vec<f32>), String>
         if h.len() % 4 != 0 {
             return Err(format!("'{ad}' ham verisi 4'ün katı değil"));
         }
-        veri = h
-            .chunks_exact(4)
-            .map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]]))
-            .collect();
+        veri = f32_le_oku(h).collect();
     }
     Ok((ad, veri))
+}
+
+/// Baytları 4'erli little-endian f32 olarak okur (artan baytlar atlanır).
+fn f32_le_oku(b: &[u8]) -> impl Iterator<Item = f32> + '_ {
+    (0..b.len() / 4).map(move |i| {
+        let j = 4 * i;
+        f32::from_le_bytes([b[j], b[j + 1], b[j + 2], b[j + 3]])
+    })
 }
 
 // ------------------------------------------------------------ protobuf

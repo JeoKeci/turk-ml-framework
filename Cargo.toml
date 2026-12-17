@@ -123,9 +123,9 @@ libm = "0.2.11"
 csv = { version = "1.2.1", optional = true }
 
 # GUI için gerekli (opsiyonel)
-eframe = { version = "0.27", optional = true }
-egui_plot = { version = "0.27", optional = true }
-rfd = { version = "0.11.0", optional = true }
+eframe = { version = "0.38", optional = true }
+egui_plot = { version = "0.39", optional = true }
+rfd = { version = "0.18", optional = true }
 
 
 # Native: rayon + ndarray paralel matris çarpımı

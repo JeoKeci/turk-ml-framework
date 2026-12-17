@@ -19,6 +19,8 @@ pub struct Ayarlar {
     pub asistan_paneli: bool,
     /// Uygulama kapanırken açık olan alan; açılışta oradan devam edilir.
     pub son_alan: Alan,
+    /// Eğitim Stüdyosu'nda en son açık olan betik; açılışta yeniden açılır.
+    pub son_betik: Option<PathBuf>,
 }
 
 impl Default for Ayarlar {
@@ -28,6 +30,7 @@ impl Default for Ayarlar {
             olcek: 1.0,
             asistan_paneli: true,
             son_alan: Alan::AnaSayfa,
+            son_betik: None,
         }
     }
 }
@@ -91,6 +94,7 @@ mod tests {
             olcek: 1.25,
             asistan_paneli: false,
             son_alan: Alan::Egitim,
+            son_betik: Some(PathBuf::from("betikler/deneme.turk")),
         };
         a.yola_kaydet(&yol).unwrap();
         assert_eq!(Ayarlar::yoldan_yukle(&yol), a);

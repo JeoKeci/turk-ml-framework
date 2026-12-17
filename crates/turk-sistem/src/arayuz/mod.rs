@@ -7,6 +7,7 @@
 pub mod alan;
 pub mod ayarlar;
 pub mod palet;
+pub mod studyo;
 pub mod tasarim;
 
 pub use alan::Alan;

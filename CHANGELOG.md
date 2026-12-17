@@ -9,6 +9,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Standart ONNX dışa aktarma** — `onnx_disa_aktar("model.onnx")` (ve `turk export model.json
+  model.onnx`) artık gerçek protobuf ONNX yazıyor (IR 8, opset 13); dosya ONNX Runtime'da
+  doğrudan çalışır. Desteklenen katmanlar: Dense (bütün aktivasyonlar; Swish, Mish ve GELU
+  standart işlemlerden kurulur), BatchNorm, PReLU, Dropout, Flatten. Diğer katmanlar açık bir
+  hata verip `.onnx.json` biçimini önerir. `onnx_ice_aktar` bu dosyaları da okur (biçim içerikten
+  anlaşılır). CI, her aktivasyon ve BatchNorm/PReLU modeli için çıktıyı ONNX denetleyicisi ve
+  ONNX Runtime ile çalıştırıp TÜRK'ün kendi tahminleriyle karşılaştırıyor; en büyük fark
+  ~4·10⁻⁷ (`tests/onnx_gercek.rs`, `scripts/onnx_dogrula.py`). Protobuf kodlayıcı elle yazıldı,
+  yeni bağımlılık yok (#58)
 - **TÜRK dili: `yapı` ile kendi veri türleri (0.7.3)** — `yapı Nokta { x: Sayı  y: Sayı = 0
   işlev uzaklik() -> Sayı { ... } }`; `Nokta(3, 4)` ya da `Nokta(x=3)` ile kurulur, `p.x`,
   `p.x = 5`, `p.uzaklik()` ve yöntem içinde `bu`. Yapı adı bir tiptir (`Liste[Nokta]`). Alan
@@ -171,6 +180,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- `onnx_disa_aktar` / `turk export`: adı `.onnx` ile biten dosyaya artık standart protobuf ONNX
+  yazılıyor; önceden bu adla da JSON yazılıyordu. TÜRK'e özgü JSON biçimi için adı `.onnx.json`
+  ile bitirin (`turk export`'un varsayılan çıktısı hâlâ `model.onnx.json`). Eski JSON içerikli
+  `.onnx` dosyaları `onnx_ice_aktar` ile okunmaya devam ediyor
 - İkili model dosyaları (`ikili_kaydet` / `modeli_ikili_kaydet`) artık `bincode` yerine TÜRK'ün
   kendi sürümlü biçimiyle yazılıyor: `TURKIKL\0` imzası + biçim sürümü + gövde
   (`src/ikili.rs`). `bincode` bağımlılığı kaldırıldı (RUSTSEC-2025-0141, bakım dışı). Gövde

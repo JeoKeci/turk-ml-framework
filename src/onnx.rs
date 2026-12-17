@@ -7,8 +7,10 @@
 //! boyut/aktivasyon/ek ayarları düğüm özniteliği olarak taşınır. Böylece
 //! dışa aktarma → içe aktarma, eğitilmiş ağırlıklarıyla birebir aynı modeli verir.
 //!
-//! Not: Bu biçim ONNX IR'nin JSON gösterimidir; ikili `.onnx` (protobuf) değildir ve
-//! `TurkCustom` düğümleri ONNX Runtime gibi araçlarda doğrudan çalışmaz.
+//! Not: Bu biçim ONNX IR'nin JSON gösterimidir; `TurkCustom` düğümleri ONNX
+//! Runtime gibi araçlarda çalışmaz. Dosya adı `.onnx` ile bitiyorsa (`.onnx.json`
+//! değilse) [`export_onnx`] bunun yerine standart protobuf ONNX yazar
+//! ([`crate::onnx_proto`]).
 
 use std::collections::HashMap;
 use std::fs;
@@ -20,10 +22,24 @@ use crate::katman_kayit::KatmanKayit;
 use crate::model::Sequential;
 use serde::{Deserialize, Serialize};
 
-/// TURK Sequential modelini ONNX JSON formatına aktarır.
+/// Dosya adı standart protobuf ONNX mı istiyor? (`.onnx`, ama `.onnx.json` değil)
+fn protobuf_yolu_mu(path: &str) -> bool {
+    path.to_lowercase().ends_with(".onnx")
+}
+
+/// TURK Sequential modelini ONNX'e aktarır.
+///
+/// - `*.onnx`: standart protobuf ONNX (ONNX Runtime'da çalışır; desteklenen
+///   katmanlar için bkz. [`crate::onnx_proto`]).
+/// - Diğer adlar (ör. `*.onnx.json`): TÜRK'e özgü JSON ONNX IR, bütün katmanlar.
 pub fn export_onnx(model: &Sequential, path: &str) -> Result<()> {
     if model.layers.is_empty() {
         return Err(TurkError::onnx_error("Boş model dışa aktarılamaz"));
+    }
+    if protobuf_yolu_mu(path) {
+        let baytlar = crate::onnx_proto::disa_aktar(model)?;
+        fs::write(path, baytlar).map_err(TurkError::from)?;
+        return Ok(());
     }
     let onnx_model = OnnxModel::from_sequential(model)?;
     let serialized = serde_json::to_string_pretty(&onnx_model)
@@ -32,9 +48,16 @@ pub fn export_onnx(model: &Sequential, path: &str) -> Result<()> {
     Ok(())
 }
 
-/// ONNX JSON dosyasını TURK Sequential modeline yükler.
+/// TÜRK'ün yazdığı ONNX dosyasını (protobuf ya da JSON) Sequential modele yükler.
+/// Biçim dosya içeriğinden anlaşılır, uzantıdan değil.
 pub fn import_onnx(path: &str) -> Result<Sequential> {
-    let content = fs::read_to_string(path).map_err(TurkError::from)?;
+    let baytlar = fs::read(path).map_err(TurkError::from)?;
+    let ilk = baytlar.iter().find(|b| !b.is_ascii_whitespace());
+    if ilk != Some(&b'{') {
+        return crate::onnx_proto::ice_aktar(&baytlar);
+    }
+    let content = String::from_utf8(baytlar)
+        .map_err(|e| TurkError::DeserializationError(format!("ONNX okuma hatası: {e}")))?;
     let onnx_model: OnnxModel = serde_json::from_str(&content)
         .map_err(|e| TurkError::DeserializationError(format!("ONNX okuma hatası: {e}")))?;
     onnx_model.to_sequential()

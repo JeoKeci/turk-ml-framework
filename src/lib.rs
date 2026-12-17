@@ -64,6 +64,8 @@ pub mod source_position;
 // ONNX dışa aktarma (disk I/O — WASM'da yok)
 #[cfg(not(target_arch = "wasm32"))]
 pub mod onnx;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod onnx_proto;
 
 // Hesaplama cihazı (CPU / paralel CPU / gerçek GPU: --features cuda)
 pub mod cihaz;

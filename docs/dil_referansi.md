@@ -529,8 +529,9 @@ verir (`tests/dil_degerleri.rs`).
 | `model_bilgisi()` | Katman zinciri, parametre sayısı, optimizer ve kaybı yazdırır | `model_bilgisi()` |
 | `kaydet("dosya.json")` / `yukle("dosya.json")` | Modeli JSON olarak kaydeder / yükler | `kaydet("xor_model.json")` |
 | `ikili_kaydet("dosya.bin")` / `ikili_yukle("dosya.bin")` | İkili checkpoint, JSON'dan küçük (`modeli_ikili_kaydet/yukle` de olur). Eski sürümlerin `.bin` dosyalarını da okur | `ikili_kaydet("model.bin")` |
-| `onnx_disa_aktar("dosya.onnx.json")` | ONNX uyumlu JSON tanımı yazar (tüm katmanlar, ağırlıklarıyla) | `onnx_disa_aktar("model.onnx.json")` |
-| `onnx_ice_aktar("dosya.onnx.json")` | `onnx_disa_aktar` çıktısından modeli geri yükler; tahmin/eğitim öncesi `derle(...)` gerekir | `onnx_ice_aktar("model.onnx.json")` |
+| `onnx_disa_aktar("dosya.onnx")` | Standart ONNX (protobuf) yazar; ONNX Runtime gibi araçlarda çalışır. Desteklenen katmanlar: `yogun` (bütün aktivasyonlar), `batch_norm`, `prelu`, `dropout`, `flatten`. Ağırlıklar float32 saklanır | `onnx_disa_aktar("model.onnx")` |
+| `onnx_disa_aktar("dosya.onnx.json")` | TÜRK'e özgü ONNX JSON tanımı yazar (bütün katmanlar, ağırlıklarıyla); yalnız TÜRK geri okur | `onnx_disa_aktar("model.onnx.json")` |
+| `onnx_ice_aktar("dosya")` | `onnx_disa_aktar` çıktısından (`.onnx` ya da `.onnx.json`) modeli geri yükler; varsayılan Adam + MSE ile derlenir, başka ayarla eğitmek için `derle(...)` çağırın. Başka araçların yazdığı ONNX dosyaları okunmaz | `onnx_ice_aktar("model.onnx")` |
 | `tohum(sayi)` | Ağırlık başlatma, karıştırma ve dropout'u sabitler; aynı betik her çalıştırmada aynı sonucu verir | `tohum(42)` |
 | `cihaz_bilgisi()` | Kullanılabilir hesaplama cihazlarını listeler (`cihazlar()` de olur) | `cihaz_bilgisi()` |
 | `model_zoo()` | Model Zoo listesini gösterir | `model_zoo()` |

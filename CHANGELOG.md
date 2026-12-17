@@ -280,6 +280,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   sınırlı. Hata ayıklama derlemesinde görünen turuncu "Unaligned" egui işareti kapatıldı.
 - **Kokpit `cargo check` / proje kontrolü** — var olmayan `--features turk_sistem` bayrağıyla
   çağrıldığı için her zaman "does not contain this feature" hatası veriyordu; bayrak kaldırıldı.
+- **Kokpit proje kontrolü yorumu** — başarılı `cargo check` sonucunda ("Rust hatası
+  bulunamadı") TÜRK yine "Kodda hata yakaladım" diyordu; yorum artık yalnız ✗ ile hata sayıyor.
 - `veri_yukle("veri.npz")` gibi CSV olmayan dosyalar (NumPy, IDX, `.gz`, `.xlsx` …) CSV sanılıp
   anlamsız bir ayrıştırma hatası veriyordu; artık hem çalıştırırken hem `turk check`te dosyanın
   nasıl CSV'ye çevrileceğini söyleyen bir hata veriyor

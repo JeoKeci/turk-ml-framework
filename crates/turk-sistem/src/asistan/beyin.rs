@@ -301,10 +301,12 @@ impl AsistanBeyni {
                 }
             }
             AracKomut::ProjeKontrol { .. } => {
-                if ham.contains('✗') || ham.contains("Rust hatası") {
+                // Başarı mesajı da "Rust hatası" içerir ("… bulunamadı");
+                // hata yalnız ✗ ile başlar.
+                if ham.contains('✗') {
                     "Kodda hata yakaladım — dosya, satır ve açıklamalar aşağıda."
                 } else {
-                    "Projede herhangi bir Rust hatası bulunamadı, kanka! 🏎️"
+                    "Kod temiz, derleme hatası yok."
                 }
             }
             AracKomut::DosyaYaz { .. } => "Dosya diske yazıldı.",
@@ -586,6 +588,22 @@ mod tests {
         let y = beyin.bekleyeni_onayla().unwrap();
         assert!(y.contains("Araç: proje_kontrol"));
         assert!(beyin.bekleyen_islem().is_none());
+    }
+
+    #[test]
+    fn proje_kontrol_basarisi_hata_diye_yorumlanmaz() {
+        let beyin = AsistanBeyni::yeni();
+        let arac = AracKomut::ProjeKontrol { yol: ".".into() };
+        let temiz = beyin.arac_sonucunu_yorumla(
+            "cargo check",
+            &arac,
+            "✓ Projede herhangi bir Rust hatası bulunamadı, kanka! 🏎️\n(Dizin: .)",
+        );
+        assert!(temiz.contains("Kod temiz"), "{temiz}");
+        assert!(!temiz.contains("hata yakaladım"), "{temiz}");
+        let hatali =
+            beyin.arac_sonucunu_yorumla("cargo check", &arac, "✗ 2 Rust hatası bulundu (.):");
+        assert!(hatali.contains("hata yakaladım"), "{hatali}");
     }
 
     #[test]

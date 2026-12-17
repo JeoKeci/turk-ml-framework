@@ -4,7 +4,7 @@
 //! Arama Türkçe harflere duyarsızdır: «egitim» «Eğitim»i, «sistem» «SİSTEM»i bulur.
 
 use super::alan::Alan;
-use crate::otomasyon::guvenlik::kucuk_harf;
+use crate::otomasyon::guvenlik::arama_katla;
 use crate::rehber;
 
 /// Paletten seçilen bir öğenin yaptığı iş. Çizim kodu bunu uygular.
@@ -132,21 +132,7 @@ pub fn tum_ogeler() -> Vec<PaletOgesi> {
 
 /// Aramada kullanılan biçim: küçük harf, Türkçe harfler ASCII karşılığına indirgenmiş.
 pub fn arama_bicimi(metin: &str) -> String {
-    kucuk_harf(metin)
-        .chars()
-        .map(|c| match c {
-            'ç' => 'c',
-            'ğ' => 'g',
-            'ı' => 'i',
-            'ö' => 'o',
-            'ş' => 's',
-            'ü' => 'u',
-            'â' => 'a',
-            'î' => 'i',
-            'û' => 'u',
-            _ => c,
-        })
-        .collect()
+    arama_katla(metin)
 }
 
 /// `kelime` başlıktaki bir kelimenin başında mı?

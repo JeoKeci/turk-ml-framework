@@ -1,5 +1,6 @@
 //! Uzun vadeli not arşivi taraması — ~/.turk/sistem/notlar/
 
+use super::guvenlik::arama_katla;
 use super::turk_sistem_veri_dizini;
 use chrono::{Datelike, Local, TimeZone};
 use std::fs;
@@ -38,7 +39,7 @@ pub fn hafiza_tara(anahtar_kelime: &str) -> Vec<HafizaEslesme> {
         return Vec::new();
     }
 
-    let anahtar_kucuk = anahtar.to_lowercase();
+    let anahtar_kucuk = arama_katla(anahtar);
     let kelimeler: Vec<String> = anahtar_kucuk
         .split_whitespace()
         .filter(|k| k.len() >= 2)
@@ -171,8 +172,8 @@ pub fn hafiza_tara_ozet(anahtar_kelime: &str) -> String {
 }
 
 fn metin_eslesir(dosya_adi: &str, icerik: &str, anahtar_kucuk: &str, kelimeler: &[String]) -> bool {
-    let dosya_kucuk = dosya_adi.to_lowercase();
-    let icerik_kucuk = icerik.to_lowercase();
+    let dosya_kucuk = arama_katla(dosya_adi);
+    let icerik_kucuk = arama_katla(icerik);
 
     if dosya_kucuk.contains(anahtar_kucuk) || icerik_kucuk.contains(anahtar_kucuk) {
         return true;
@@ -188,7 +189,7 @@ fn metin_eslesir(dosya_adi: &str, icerik: &str, anahtar_kucuk: &str, kelimeler: 
 }
 
 fn satir_eslesir(satir: &str, anahtar_kucuk: &str, kelimeler: &[String]) -> bool {
-    let k = satir.to_lowercase();
+    let k = arama_katla(satir);
     k.contains(anahtar_kucuk) || kelimeler.iter().any(|w| k.contains(w.as_str()))
 }
 
@@ -273,6 +274,24 @@ mod tests {
         assert_eq!(notlari_listele_dizinden(&d, 2).len(), 2);
         assert!(notlari_listele_dizinden(&d.join("yok"), 5).is_empty());
         let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn turkce_buyuk_kucuk_harf_duyarsiz() {
+        let k = |m: &str| arama_katla(m);
+        assert!(metin_eslesir(
+            "a.txt",
+            "IŞIK hazır",
+            &k("ışık"),
+            &[k("ışık")]
+        ));
+        assert!(metin_eslesir(
+            "a.txt",
+            "İzmir notu",
+            &k("izmir"),
+            &[k("izmir")]
+        ));
+        assert!(satir_eslesir("Eğitim planı", &k("EGITIM"), &[]));
     }
 
     #[test]

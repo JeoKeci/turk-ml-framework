@@ -353,6 +353,28 @@ pub fn kucuk_harf(metin: &str) -> String {
     out
 }
 
+/// Türkçe metni aramaya hazırlar: küçük harf ve noktalı/noktasız i ile şapkalı
+/// harfler tek biçime indirilir (`I`, `ı`, `İ`, `i` → `i`; `ç` → `c` …). Böylece
+/// «IŞIK» «ışık» ile, «Eğitim» «egitim» ile eşleşir. Yalnızca karşılaştırma içindir;
+/// karakter sayısı korunur, bayt dizinleri korunmaz.
+pub fn arama_katla(metin: &str) -> String {
+    kucuk_harf(metin)
+        .chars()
+        .map(|c| match c {
+            'ç' => 'c',
+            'ğ' => 'g',
+            'ı' => 'i',
+            'ö' => 'o',
+            'ş' => 's',
+            'ü' => 'u',
+            'â' => 'a',
+            'î' => 'i',
+            'û' => 'u',
+            _ => c,
+        })
+        .collect()
+}
+
 /// Küçük harfe çevrilmiş `aranan`ı `metin` içinde büyük/küçük harf duyarsız arar ve
 /// eşleşmenin özgün metindeki bayt aralığını döndürür.
 ///

@@ -925,21 +925,20 @@ impl TurkSistemGui {
         let r = self.renk;
         // Kaynak kartları
         ui.columns(4, |s| {
-            let disk = self.disk_kullanim_oran.unwrap_or(0.0);
             for (i, (ad, oran, alt)) in [
                 (
                     "İşlemci",
-                    self.cpu_kullanim,
+                    Some(self.cpu_kullanim),
                     format!("{} · {}", self.os_ad, self.uptime_metin),
                 ),
                 (
                     "Bellek",
-                    self.ram_kullanim_oran,
+                    Some(self.ram_kullanim_oran),
                     format!("{:.1} / {:.1} GB", self.ram_kullanim_gb, self.ram_toplam_gb),
                 ),
                 (
                     "Disk",
-                    disk,
+                    self.disk_kullanim_oran,
                     format!(
                         "↓ {:.1}  ↑ {:.1} MB/s",
                         self.disk_io.okuma_mbps, self.disk_io.yazma_mbps
@@ -951,13 +950,17 @@ impl TurkSistemGui {
             {
                 kart(&mut s[i], &r, |ui| {
                     ui.label(RichText::new(ad).small().color(r.metin_ikincil));
+                    // Ölçülemeyen değer (ör. sistem diski bulunamadı) 0% gibi
+                    // sağlıklı görünmesin: «—» yazılır, çubuk boş kalır.
+                    let deger = oran.map_or("—".to_string(), |o| format!("{:.0}%", o * 100.0));
                     ui.label(
-                        RichText::new(format!("{:.0}%", oran * 100.0))
+                        RichText::new(deger)
                             .size(yazi::SAYI)
                             .strong()
                             .color(r.metin),
                     );
-                    oran_cubugu(ui, &r, oran, doluluk_rengi(&r, oran), 6.0);
+                    let o = oran.unwrap_or(0.0);
+                    oran_cubugu(ui, &r, o, doluluk_rengi(&r, o), 6.0);
                     ui.add(
                         egui::Label::new(RichText::new(alt).small().color(r.metin_soluk))
                             .truncate(),

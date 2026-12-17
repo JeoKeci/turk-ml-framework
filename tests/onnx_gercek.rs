@@ -67,6 +67,13 @@ fn senaryolar() -> Vec<(&'static str, Sequential)> {
             .unwrap();
     }
     v.push(("bn_prelu_dropout", m));
+
+    // Uçlarda Dropout: girdi/çıktı boyutu komşu katmandan gelmeli
+    let mut m = Sequential::new();
+    m.add(Dropout::new(0.2));
+    m.add(yogun(4, 3, Activation::Tanh));
+    m.add(Dropout::new(0.2));
+    v.push(("uclarda_dropout", m));
     rastgele::tohum_ayarla(None);
     v
 }
@@ -84,7 +91,14 @@ fn onnx_protobuf_gidis_donus_ve_dogrulama_dosyalari() {
     let dizin = tempfile::tempdir().unwrap();
     let dogrulama = std::env::var("ONNX_DOGRULAMA_DIZIN").ok();
     for (ad, mut m) in senaryolar() {
-        let x = girdi(5, m.layers[0].input_size());
+        let x = girdi(
+            5,
+            if ad == "uclarda_dropout" {
+                4
+            } else {
+                m.layers[0].input_size()
+            },
+        );
         let beklenen = tahmin(&mut m, &x);
 
         let yol = dizin.path().join(format!("{ad}.onnx"));

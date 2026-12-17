@@ -1,0 +1,28 @@
+# Türkçe duygu analizi: küçük bir Transformer kodlayıcı
+#
+# duygu_dikkat.turk'ün çok başlıklı ve maskeli hâli: iki öz-dikkat katmanı
+# üst üste, her biri 4 başlıklı. Kısa yorumlar 16 belirtece soldan dolgu ile
+# tamamlanır; gommeli(dolgu=evet) dolgu belirtecini sıfır vektöre çevirir,
+# dikkat(maske=evet) o adımlara hiç bakmaz ve ortalamaya katmaz.
+# Ayrıntı: docs/dil_referansi.md (dikkat), examples/veri/README.md (veri)
+#
+# Çalıştır: turk run examples/transformer_siniflandirici.turk
+
+tohum(7)
+uzunluk = 16
+sozluk = 300
+
+metin_veri_yukle("examples/veri/duygu.csv", sozluk=sozluk, uzunluk=uzunluk, bolme=0.2)
+
+model_olustur()
+katman_ekle(gommeli(kelime=sozluk, boyut=16, sekans=uzunluk, dolgu=evet))
+katman_ekle(dikkat(giris=16, boyut=16, sekans=uzunluk, baslik=4, maske=evet, dizi_dondur=evet))
+katman_ekle(dikkat(giris=16, boyut=16, sekans=uzunluk, baslik=4, maske=evet, konum=hayir))
+katman_ekle(yogun(16, 16, "relu"))
+katman_ekle(yogun(16, 1, "sigmoid"))
+derle(adam(0.01), ikili_capraz_entropi)
+
+egit(12, 16)
+yazdir("Doğrulama doğruluğu:", dogruluk())
+
+tahmin_metin("Telefon son derece keyifliydi", "Mağazayı hiç beğenmedim", "Kitap hiç de kötü değildi", "Kahve hiç güzel değildi")

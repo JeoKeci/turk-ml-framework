@@ -636,10 +636,12 @@ fn uret_gommeli(a: &Argumanlar) -> Result<Box<dyn Layer>> {
             "dim",
             "sekans",
             "seq",
+            "dolgu",
         ],
         3,
     )?;
     let (named, pos) = named_or_pos_usize(a)?;
+    let strs = named_str_map(a);
     let kelime = named
         .get("kelime")
         .or(named.get("vocab"))
@@ -663,7 +665,9 @@ fn uret_gommeli(a: &Argumanlar) -> Result<Box<dyn Layer>> {
         .copied()
         .or_else(|| pos.get(2).copied())
         .unwrap_or(1);
-    Ok(Box::new(Embedding::new(kelime, boyut, sekans)?))
+    let mut katman = Embedding::new(kelime, boyut, sekans)?;
+    katman.dolgu = evet_hayir("gommeli", "dolgu", strs.get("dolgu"))?;
+    Ok(Box::new(katman))
 }
 
 fn yukle_gommeli(veri: &KatmanYukleVerisi) -> Result<Box<dyn Layer>> {
@@ -683,6 +687,7 @@ fn yukle_gommeli(veri: &KatmanYukleVerisi) -> Result<Box<dyn Layer>> {
         ));
     }
     let mut layer = Embedding::new(kelime, boyut, sekans)?;
+    layer.dolgu = veri.ek("dolgu") > 0.5;
     if !veri.agirliklar.is_empty() {
         let w = ndarray::Array2::from_shape_vec((kelime, boyut), veri.agirliklar.clone())
             .map_err(|_| sekil_hatasi((kelime, boyut), veri.agirliklar.len()))?;
@@ -820,6 +825,8 @@ fn uret_dikkat(a: &Argumanlar) -> Result<Box<dyn Layer>> {
             "cikis",
             "dizi_dondur",
             "konum",
+            "baslik",
+            "maske",
         ],
         3,
     )?;
@@ -848,10 +855,12 @@ fn uret_dikkat(a: &Argumanlar) -> Result<Box<dyn Layer>> {
         .or_else(|| pos.get(2).copied())
         .unwrap_or(giris);
     let dizi_dondur = evet_hayir("dikkat", "dizi_dondur", strs.get("dizi_dondur"))?;
-    let mut katman = OzDikkat::new(giris, boyut, sekans, dizi_dondur)?;
+    let baslik = named.get("baslik").copied().unwrap_or(1);
+    let mut katman = OzDikkat::new(giris, boyut, sekans, dizi_dondur)?.baslik_ile(baslik)?;
     if strs.contains_key("konum") {
         katman.konum = evet_hayir("dikkat", "konum", strs.get("konum"))?;
     }
+    katman.maske = evet_hayir("dikkat", "maske", strs.get("maske"))?;
     Ok(Box::new(katman))
 }
 
@@ -864,8 +873,11 @@ fn yukle_dikkat(veri: &KatmanYukleVerisi) -> Result<Box<dyn Layer>> {
             "SelfAttention metadata eksik (giris, boyut, sekans)",
         ));
     }
-    let mut layer = OzDikkat::new(giris, boyut, sekans, veri.ek("dizi_dondur") > 0.5)?;
+    let baslik = (veri.ek("baslik") as usize).max(1);
+    let mut layer =
+        OzDikkat::new(giris, boyut, sekans, veri.ek("dizi_dondur") > 0.5)?.baslik_ile(baslik)?;
     layer.konum = !matches!(veri.ek_veriler.get("konum"), Some(&k) if k <= 0.5);
+    layer.maske = veri.ek("maske") > 0.5;
     let wd = layer.weights.dim();
     let bd = layer.biases.dim();
     if !veri.agirliklar.is_empty() {

@@ -9,6 +9,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Çok başlıklı dikkat ve dolgu maskesi** — `dikkat(..., baslik=4)` boyutu başlıklara bölüp her
+  başlıkta ayrı dikkat hesaplar (`baslik=1` önceki katmanla aynı; ağırlık düzeni değişmedi, eski
+  modeller aynen yüklenir). `dikkat(..., maske=evet)` girdisi sıfır olan adımları dolgu sayar:
+  onlara dikkat edilmez, ortalamaya katılmaz, dizi çıktısında sıfır kalır (üst üste maskeli
+  katmanlar). Sıfır vektörü `gommeli(..., dolgu=evet)` üretir (`<dolgu>` öğrenilmez). Sayısal
+  gradyan testleri (çok başlık × maske × iki çıkış türü), çok başlığın ayrı tek başlıkların
+  birleşimine eşitliği ve maskeli uzun dizinin dolgusuz kısa diziyle aynı sonucu verdiği test
+  ediliyor. Yeni örnek: `examples/transformer_siniflandirici.turk` (iki katman, 4 başlık). Bu
+  küçük veri setinde (120 doğrulama örneği, 5 tohum) doğruluğu ~0.85; tek başlıklı
+  `duygu_dikkat.turk` ~0.88. Fark gürültü düzeyinde, yani bu veride çok başlık ve maske
+  doğruluk kazandırmıyor (#56)
 - **Standart ONNX dışa aktarma** — `onnx_disa_aktar("model.onnx")` (ve `turk export model.json
   model.onnx`) artık gerçek protobuf ONNX yazıyor (IR 8, opset 13); dosya ONNX Runtime'da
   doğrudan çalışır. Desteklenen katmanlar: Dense (bütün aktivasyonlar; Swish, Mish ve GELU

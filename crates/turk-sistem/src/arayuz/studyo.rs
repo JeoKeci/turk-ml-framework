@@ -601,6 +601,127 @@ pub fn betik_yaz(yol: &Path, kaynak: &str) -> Result<(), String> {
     atomik_yaz(yol, kaynak.as_bytes()).map_err(|e| format!("'{}' yazılamadı: {e}", yol.display()))
 }
 
+// ---------------------------------------------------------------------------
+// İşçi süreç protokolü
+// ---------------------------------------------------------------------------
+
+/// Stüdyo betikleri ayrı bir süreçte (aynı programın `--studyo-isci` kipi) çalışır:
+/// böylece betiğin çalışma dizini Kokpit'in geri kalanını etkilemez ve çalışan bir
+/// eğitim durdurulabilir. İşçi her olayı standart çıktıya bu önekle başlayan tek
+/// bir JSON satırı olarak yazar; öneksiz satırlar düz metin çıktıdır.
+pub const ISCI_ONEKI: &str = "\u{1e}turk-studyo ";
+
+/// Sonlu olmayan kayıp (NaN, ∞) JSON'da `null` olur, geri okununca NaN.
+mod sonlu_olmayan {
+    use serde::{Deserialize, Deserializer, Serializer};
+
+    pub fn serialize<S: Serializer>(v: &f64, s: S) -> Result<S::Ok, S::Error> {
+        if v.is_finite() {
+            s.serialize_f64(*v)
+        } else {
+            s.serialize_none()
+        }
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<f64, D::Error> {
+        Ok(Option::<f64>::deserialize(d)?.unwrap_or(f64::NAN))
+    }
+}
+
+/// İşçi süreçten gelen olay.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "tur", rename_all = "snake_case")]
+pub enum IsciOlay {
+    /// Bir model komutu çalışmak üzere.
+    Komut {
+        satir: usize,
+        kaynak: String,
+    },
+    /// Komutun sonucu (tahmin çıktısı, model özeti …).
+    Sonuc {
+        metin: String,
+    },
+    Yazdir {
+        metin: String,
+    },
+    Indeksleme {
+        satir: usize,
+    },
+    Durum {
+        mesaj: String,
+    },
+    Epoch {
+        epoch: usize,
+        toplam: usize,
+        #[serde(with = "sonlu_olmayan")]
+        kayip: f64,
+        dogrulama: Option<f64>,
+    },
+    Tamamlandi {
+        epoch_sayisi: usize,
+        #[serde(with = "sonlu_olmayan")]
+        en_iyi: f64,
+        en_iyi_dogrulama: Option<f64>,
+    },
+    EgitimHatasi {
+        mesaj: String,
+    },
+    /// Betik bitti; model varsa `--model` dosyasına yazıldı.
+    Bitti {
+        komut_sayisi: usize,
+        model_yazildi: bool,
+    },
+    /// Betik hatayla durdu.
+    Hata {
+        mesaj: String,
+        model_yazildi: bool,
+    },
+}
+
+impl IsciOlay {
+    /// Protokol satırı (sonunda satır sonu yok).
+    pub fn satira(&self) -> String {
+        let json = serde_json::to_string(self).unwrap_or_else(|e| {
+            format!("{{\"tur\":\"yazdir\",\"metin\":\"olay yazılamadı: {e}\"}}")
+        });
+        format!("{ISCI_ONEKI}{json}")
+    }
+
+    /// Protokol satırını çözer; öneksiz ya da bozuk satırda `None`.
+    pub fn coz(satir: &str) -> Option<Self> {
+        serde_json::from_str(satir.trim_end().strip_prefix(ISCI_ONEKI)?).ok()
+    }
+
+    pub fn ilerlemeden(i: turk::EgitimIlerleme) -> Self {
+        use turk::EgitimIlerleme as E;
+        match i {
+            E::Indeksleme { satir } => Self::Indeksleme { satir },
+            E::Durum { mesaj } => Self::Durum { mesaj },
+            E::Epoch {
+                epoch,
+                toplam,
+                train_loss,
+                val_loss,
+            } => Self::Epoch {
+                epoch,
+                toplam,
+                kayip: train_loss,
+                dogrulama: val_loss.filter(|v| v.is_finite()),
+            },
+            E::Tamamlandi {
+                epoch_sayisi,
+                en_iyi_train,
+                en_iyi_val,
+            } => Self::Tamamlandi {
+                epoch_sayisi,
+                en_iyi: en_iyi_train,
+                en_iyi_dogrulama: en_iyi_val.filter(|v| v.is_finite()),
+            },
+            E::Hata(mesaj) => Self::EgitimHatasi { mesaj },
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -796,6 +917,56 @@ mod tests {
         std::fs::write(&yol, "bozuk").unwrap();
         assert_eq!(EgitimGecmisi::yoldan_yukle(&yol), EgitimGecmisi::default());
         let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn isci_protokolu_gidis_donus() {
+        let olaylar = [
+            IsciOlay::Komut {
+                satir: 3,
+                kaynak: "egit(10, 4)  # \"yorum\"\n".into(),
+            },
+            IsciOlay::Epoch {
+                epoch: 1,
+                toplam: 10,
+                kayip: 0.25,
+                dogrulama: Some(0.3),
+            },
+            IsciOlay::Bitti {
+                komut_sayisi: 7,
+                model_yazildi: true,
+            },
+            IsciOlay::Hata {
+                mesaj: "Satır 4: hata".into(),
+                model_yazildi: false,
+            },
+        ];
+        for o in olaylar {
+            let satir = o.satira();
+            assert!(!satir.contains('\n'), "{satir}");
+            assert_eq!(IsciOlay::coz(&format!("{satir}\r\n")), Some(o));
+        }
+        assert_eq!(IsciOlay::coz("düz çıktı"), None);
+        assert_eq!(IsciOlay::coz(&format!("{ISCI_ONEKI}{{bozuk")), None);
+    }
+
+    #[test]
+    fn isci_protokolu_nan_kaybi_tasir() {
+        let o = IsciOlay::ilerlemeden(turk::EgitimIlerleme::Epoch {
+            epoch: 2,
+            toplam: 5,
+            train_loss: f64::NAN,
+            val_loss: Some(f64::INFINITY),
+        });
+        match IsciOlay::coz(&o.satira()) {
+            Some(IsciOlay::Epoch {
+                kayip, dogrulama, ..
+            }) => {
+                assert!(kayip.is_nan());
+                assert_eq!(dogrulama, None);
+            }
+            d => panic!("{d:?}"),
+        }
     }
 
     #[test]

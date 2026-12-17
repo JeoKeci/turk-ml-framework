@@ -56,6 +56,11 @@ impl Default for DiskIoOlcum {
 }
 
 fn main() -> Result<(), eframe::Error> {
+    // Eğitim Stüdyosu betikleri bu programın işçi kipinde, ayrı süreçte çalışır
+    let argumanlar: Vec<String> = std::env::args().skip(1).collect();
+    if argumanlar.first().map(String::as_str) == Some(studyo::ISCI_BAYRAGI) {
+        std::process::exit(studyo::isci_ana(&argumanlar[1..]));
+    }
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info")).init();
 
     let options = eframe::NativeOptions {
@@ -932,13 +937,16 @@ impl TurkSistemGui {
 
     /// Pencere kapatılmak istendiğinde kaydedilmemiş betik varsa sorar.
     fn kapanisi_denetle(&mut self, ctx: &egui::Context) {
-        if ctx.input(|i| i.viewport().close_requested())
-            && self.studyo.degisti()
-            && !self.kapanisa_izin
-        {
+        if !ctx.input(|i| i.viewport().close_requested()) {
+            return;
+        }
+        if self.studyo.degisti() && !self.kapanisa_izin {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
             self.kapanis_onayi = true;
             self.alana_git(Alan::Egitim);
+        } else {
+            // Pencere kapanıyor: arka planda eğitim süreci kalmasın
+            self.studyo.kapanirken();
         }
     }
 

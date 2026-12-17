@@ -4,14 +4,21 @@
 //! Çizim `studyo_ekrani.rs`'te; denetlenebilir saf mantık
 //! `turk_sistem::arayuz::studyo`'dadır.
 
+use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver, TryRecvError};
+use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Instant;
-use turk::{EgitimIlerleme, Sequential, TurkDil, Value};
+use turk::{Sequential, TurkDil, Value};
 use turk_sistem::arayuz::studyo::{
-    self as cekirdek, CsvOnizleme, EgitimGecmisi, EgitimKaydi, Tani, YENI_BETIK,
+    self as cekirdek, CsvOnizleme, EgitimGecmisi, EgitimKaydi, IsciOlay, Tani, YENI_BETIK,
 };
+
+/// İşçi sürecin komut satırı bayrağı (bkz. [`isci_ana`]).
+pub const ISCI_BAYRAGI: &str = "--studyo-isci";
 
 /// Yazmayı bıraktıktan ne kadar sonra statik denetim yapılır.
 const DENETIM_GECIKMESI: std::time::Duration = std::time::Duration::from_millis(350);
@@ -38,26 +45,37 @@ pub enum CiktiTuru {
     Hata,
 }
 
-/// Arka plandaki betik iş parçacığından gelen olay.
+/// İşçi süreci okuyan iş parçacığından gelen olay.
 enum StudyoOlay {
-    Komut {
-        satir: usize,
-        kaynak: String,
-    },
-    Sonuc(String),
-    Yazdir(String),
-    Bitti {
-        sonuc: Result<usize, String>,
-        model: Option<Box<Sequential>>,
-    },
+    Isci(IsciOlay),
+    /// İşçinin protokol dışı çıktı satırı.
+    Metin(String),
+    /// İşçi süreç kapandı (çıkış kodu; sinyalle öldüyse `None`).
+    Kapandi(Option<i32>),
 }
 
 struct Calisma {
     olay_rx: Receiver<StudyoOlay>,
-    ilerleme_rx: Receiver<EgitimIlerleme>,
+    cocuk: Arc<Mutex<Child>>,
+    model_dosyasi: PathBuf,
+    /// İşçinin bildirdiği sonuç ve model dosyası yazıldı mı.
+    sonuc: Option<(Result<usize, String>, bool)>,
+    durduruldu: bool,
     baslangic: Instant,
     kontrol: bool,
     betik: String,
+}
+
+impl Drop for Calisma {
+    /// Kokpit kapanırken ya da çalıştırma bırakılırken işçi süreç arkada kalmasın.
+    fn drop(&mut self) {
+        if let Ok(mut c) = self.cocuk.lock() {
+            if matches!(c.try_wait(), Ok(None)) {
+                let _ = c.kill();
+            }
+        }
+        let _ = std::fs::remove_file(&self.model_dosyasi);
+    }
 }
 
 /// Editörde açılmak üzere bekleyen içerik (kaydedilmemiş değişiklik onayı için).
@@ -218,10 +236,6 @@ impl Studyo {
         let Some(c) = self.calisma.as_mut() else {
             return (yenile, kokpit_log);
         };
-        let mut ilerlemeler = Vec::new();
-        while let Ok(i) = c.ilerleme_rx.try_recv() {
-            ilerlemeler.push(i);
-        }
         let mut olaylar = Vec::new();
         let mut koptu = false;
         loop {
@@ -234,54 +248,106 @@ impl Studyo {
                 }
             }
         }
-        yenile |= !ilerlemeler.is_empty() || !olaylar.is_empty();
-        for i in ilerlemeler {
-            self.ilerleme_isle(i);
-        }
-        let mut bitti = false;
+        yenile |= !olaylar.is_empty() || koptu;
+        let mut kapandi = None;
         for o in olaylar {
             match o {
-                StudyoOlay::Komut { satir, kaynak } => {
+                StudyoOlay::Isci(IsciOlay::Komut { satir, kaynak }) => {
                     self.aktif_satir = Some(satir);
                     self.cikti_ekle(CiktiTuru::Komut, format!("[{satir:>3}] {kaynak}"));
                 }
-                StudyoOlay::Sonuc(m) => self.cikti_ekle(CiktiTuru::Sonuc, m),
-                StudyoOlay::Yazdir(m) => self.cikti_ekle(CiktiTuru::Sonuc, m),
-                StudyoOlay::Bitti { sonuc, model } => {
-                    self.bitti_isle(sonuc, model, &mut kokpit_log);
-                    bitti = true;
+                StudyoOlay::Isci(IsciOlay::Sonuc { metin } | IsciOlay::Yazdir { metin })
+                | StudyoOlay::Metin(metin) => self.cikti_ekle(CiktiTuru::Sonuc, metin),
+                StudyoOlay::Isci(IsciOlay::Bitti {
+                    komut_sayisi,
+                    model_yazildi,
+                }) => {
+                    if let Some(c) = self.calisma.as_mut() {
+                        c.sonuc = Some((Ok(komut_sayisi), model_yazildi));
+                    }
                 }
+                StudyoOlay::Isci(IsciOlay::Hata {
+                    mesaj,
+                    model_yazildi,
+                }) => {
+                    if let Some(c) = self.calisma.as_mut() {
+                        c.sonuc = Some((Err(mesaj), model_yazildi));
+                    }
+                }
+                StudyoOlay::Isci(ilerleme) => self.ilerleme_isle(ilerleme),
+                StudyoOlay::Kapandi(kod) => kapandi = Some(kod),
             }
         }
-        if koptu && !bitti {
-            self.bitti_isle(
-                Err("Çalıştırma beklenmedik biçimde durdu (iş parçacığı çöktü).".into()),
-                None,
-                &mut kokpit_log,
-            );
-            yenile = true;
+        if kapandi.is_some() || koptu {
+            self.isci_bitti(kapandi.flatten(), &mut kokpit_log);
         }
         (yenile, kokpit_log)
     }
 
-    fn ilerleme_isle(&mut self, i: EgitimIlerleme) {
+    /// İşçi süreç kapandı: sonucu ve (varsa) modeli alır.
+    fn isci_bitti(&mut self, kod: Option<i32>, kokpit_log: &mut Vec<String>) {
+        let Some(c) = self.calisma.as_mut() else {
+            return;
+        };
+        let (sonuc, model_yazildi) = c.sonuc.take().unwrap_or_else(|| {
+            let mesaj = if c.durduruldu {
+                "Durduruldu.".to_string()
+            } else {
+                match kod {
+                    Some(k) => format!("Çalıştırma beklenmedik biçimde kapandı (çıkış kodu {k})."),
+                    None => "Çalıştırma beklenmedik biçimde kapandı.".to_string(),
+                }
+            };
+            (Err(mesaj), false)
+        });
+        let durduruldu = c.durduruldu && sonuc.is_err();
+        let dosya = c.model_dosyasi.clone();
+        let mut model = None;
+        if model_yazildi {
+            let mut m = Sequential::new();
+            match m.load(&dosya.to_string_lossy()) {
+                Ok(()) => model = Some(m),
+                Err(e) => self.cikti_ekle(CiktiTuru::Hata, format!("Model okunamadı: {e}")),
+            }
+        }
+        let _ = std::fs::remove_file(&dosya);
+        self.bitti_isle(sonuc, model, durduruldu, kokpit_log);
+    }
+
+    /// Kokpit kapanıyor: çalışan işçi süreç sonlandırılır.
+    pub fn kapanirken(&mut self) {
+        self.calisma = None;
+    }
+
+    /// Çalışan betiği durdurur (işçi süreç sonlandırılır).
+    pub fn durdur(&mut self) {
+        if let Some(c) = self.calisma.as_mut() {
+            c.durduruldu = true;
+            if let Ok(mut cocuk) = c.cocuk.lock() {
+                let _ = cocuk.kill();
+            }
+            self.durum = "Durduruluyor…".into();
+        }
+    }
+
+    fn ilerleme_isle(&mut self, i: IsciOlay) {
         match i {
-            EgitimIlerleme::Indeksleme { satir } => {
+            IsciOlay::Indeksleme { satir } => {
                 self.durum = if satir == 0 {
                     "Doğrulama verisi hazırlanıyor…".into()
                 } else {
                     format!("Veri indeksleniyor: {satir} satır")
                 };
             }
-            EgitimIlerleme::Durum { mesaj } => {
+            IsciOlay::Durum { mesaj } => {
                 self.cikti_ekle(CiktiTuru::Bilgi, mesaj.clone());
                 self.durum = mesaj;
             }
-            EgitimIlerleme::Epoch {
+            IsciOlay::Epoch {
                 epoch,
                 toplam,
-                train_loss,
-                val_loss,
+                kayip,
+                dogrulama,
             } => {
                 // Betikte ikinci bir egit() başladıysa eğri baştan çizilir
                 if epoch == 1 && !self.kayiplar.is_empty() {
@@ -290,37 +356,40 @@ impl Studyo {
                 }
                 self.guncel_epoch = epoch;
                 self.toplam_epoch = toplam;
-                self.kayiplar.push(train_loss);
-                if let Some(v) = val_loss {
+                self.kayiplar.push(kayip);
+                if let Some(v) = dogrulama {
                     self.dogrulama.push(v);
                 }
-                self.durum = format!("Epoch {epoch}/{toplam} · kayıp {train_loss:.4}");
+                self.durum = format!("Epoch {epoch}/{toplam} · kayıp {kayip:.4}");
             }
-            EgitimIlerleme::Tamamlandi {
+            IsciOlay::Tamamlandi {
                 epoch_sayisi,
-                en_iyi_train,
-                en_iyi_val,
+                en_iyi,
+                en_iyi_dogrulama,
             } => {
                 self.guncel_epoch = epoch_sayisi;
                 self.toplam_epoch = self.toplam_epoch.max(epoch_sayisi);
                 self.cikti_ekle(
                     CiktiTuru::Basari,
                     format!(
-                        "Eğitim bitti: {epoch_sayisi} epoch, en iyi kayıp {en_iyi_train:.6}{}",
-                        en_iyi_val
+                        "Eğitim bitti: {epoch_sayisi} epoch, en iyi kayıp {en_iyi:.6}{}",
+                        en_iyi_dogrulama
                             .map(|v| format!(", doğrulama {v:.6}"))
                             .unwrap_or_default()
                     ),
                 );
             }
-            EgitimIlerleme::Hata(e) => self.cikti_ekle(CiktiTuru::Hata, e),
+            IsciOlay::EgitimHatasi { mesaj } => self.cikti_ekle(CiktiTuru::Hata, mesaj),
+            // Komut, çıktı ve sonuç olayları `guncelle`de işlenir
+            _ => {}
         }
     }
 
     fn bitti_isle(
         &mut self,
         sonuc: Result<usize, String>,
-        model: Option<Box<Sequential>>,
+        model: Option<Sequential>,
+        durduruldu: bool,
         kokpit_log: &mut Vec<String>,
     ) {
         let Some(c) = self.calisma.take() else {
@@ -343,6 +412,11 @@ impl Studyo {
                 } else {
                     self.sekme = StudyoSekme::Cikti;
                 }
+            }
+            Err(_) if durduruldu => {
+                self.durum = format!("Durduruldu · {sure:.1} sn");
+                self.cikti_ekle(CiktiTuru::Bilgi, "■ Kullanıcı durdurdu.");
+                kokpit_log.push(format!("■ Stüdyo: {} durduruldu", c.betik));
             }
             Err(e) => {
                 self.durum = if c.kontrol {
@@ -367,7 +441,7 @@ impl Studyo {
         }
         if !c.kontrol {
             if let Some(m) = model {
-                self.model = Some(*m);
+                self.model = Some(m);
                 self.model_kaynagi = format!("{} çalıştırmasından", c.betik);
                 self.tahmin_sonucu = None;
             }
@@ -433,43 +507,24 @@ impl Studyo {
         };
         self.sekme = StudyoSekme::Cikti;
 
-        let (olay_tx, olay_rx) = mpsc::channel();
-        let (ilerleme_tx, ilerleme_rx) = mpsc::channel();
-        let kaynak = self.kaynak.clone();
-        let yol = self.yol.clone();
-        thread::spawn(move || {
-            let mut dil = TurkDil::new();
-            dil.egitim_kanali_ayarla(ilerleme_tx);
-            let tx = olay_tx.clone();
-            let mut gozlemci = |olay: turk::betik::BetikOlay| {
-                let o = match olay {
-                    turk::betik::BetikOlay::KomutBasliyor { satir, kaynak } => StudyoOlay::Komut {
-                        satir,
-                        kaynak: kaynak.trim().to_string(),
-                    },
-                    turk::betik::BetikOlay::KomutSonucu { deger, .. } => match deger_metni(deger) {
-                        Some(m) => StudyoOlay::Sonuc(m),
-                        None => return,
-                    },
-                    turk::betik::BetikOlay::Yazdir(m) => StudyoOlay::Yazdir(m.to_string()),
-                };
-                let _ = tx.send(o);
-            };
-            let sonuc = betik_isle(&mut dil, yol.as_deref(), &kaynak, kontrol, &mut gozlemci);
-            let model = if kontrol {
-                None
-            } else {
-                dil.model.take().map(Box::new)
-            };
-            let _ = olay_tx.send(StudyoOlay::Bitti { sonuc, model });
-        });
-        self.calisma = Some(Calisma {
-            olay_rx,
-            ilerleme_rx,
-            baslangic: Instant::now(),
-            kontrol,
-            betik,
-        });
+        match isci_baslat(&self.kaynak, self.yol.as_deref(), kontrol) {
+            Ok(isci) => {
+                self.calisma = Some(Calisma {
+                    olay_rx: isci.olay_rx,
+                    cocuk: isci.cocuk,
+                    model_dosyasi: isci.model_dosyasi,
+                    sonuc: None,
+                    durduruldu: false,
+                    baslangic: Instant::now(),
+                    kontrol,
+                    betik,
+                });
+            }
+            Err(e) => {
+                self.durum = "Başlatılamadı".into();
+                self.cikti_ekle(CiktiTuru::Hata, format!("✗ {e}"));
+            }
+        }
     }
 
     // ---------------------------------------------------------------- dosya
@@ -695,10 +750,176 @@ fn deger_metni(v: &Value) -> Option<String> {
     }
 }
 
-/// Betiği çalıştırır. Dosyası varsa çalışma dizini betiğin dizinine alınır:
-/// `veri_yukle("x.csv")` ve `kaydet("m.json")` gibi göreli yollar betiğin
-/// yanındaki dosyaları gösterir (`turk run` ile aynı davranış için dizinden
-/// çalıştırmak gerekir; Model Zoo eğitimi de böyle yapıyor).
+/// Başlatılmış işçi süreç.
+struct IsciSureci {
+    olay_rx: Receiver<StudyoOlay>,
+    cocuk: Arc<Mutex<Child>>,
+    model_dosyasi: PathBuf,
+}
+
+/// Betiği aynı programın işçi kipinde, ayrı bir süreçte başlatır. Dosyası olan
+/// betik kendi dizininde çalışır: `veri_yukle("x.csv")` ve `kaydet("m.json")` gibi
+/// göreli yollar betiğin yanını gösterir (`turk run` ile aynı). Çalışma dizini
+/// yalnızca işçinin olduğu için Kokpit'in geri kalanı etkilenmez.
+fn isci_baslat(kaynak: &str, yol: Option<&Path>, kontrol: bool) -> Result<IsciSureci, String> {
+    static SAYAC: AtomicUsize = AtomicUsize::new(0);
+    let program = std::env::current_exe().map_err(|e| format!("Program yolu bulunamadı: {e}"))?;
+    let model_dosyasi = std::env::temp_dir().join(format!(
+        "turk_studyo_model_{}_{}.json",
+        std::process::id(),
+        SAYAC.fetch_add(1, Ordering::Relaxed)
+    ));
+    let mut komut = Command::new(program);
+    komut.arg(ISCI_BAYRAGI).arg("--model").arg(&model_dosyasi);
+    if kontrol {
+        komut.arg("--kontrol");
+    }
+    if let Some(y) = yol {
+        let tam = std::fs::canonicalize(y).unwrap_or_else(|_| y.to_path_buf());
+        if let Some(d) = tam.parent().filter(|d| !d.as_os_str().is_empty()) {
+            komut.current_dir(d);
+        }
+        komut.arg("--yol").arg(&tam);
+    }
+    komut
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        // CREATE_NO_WINDOW: işçi için konsol penceresi açılmasın
+        komut.creation_flags(0x0800_0000);
+    }
+    let mut cocuk = komut
+        .spawn()
+        .map_err(|e| format!("Betik süreci başlatılamadı: {e}"))?;
+    let girdi = cocuk.stdin.take();
+    let cikti = cocuk.stdout.take();
+    let cocuk = Arc::new(Mutex::new(cocuk));
+    let (tx, rx) = mpsc::channel();
+
+    // Kaynak standart girdiden verilir (kaydedilmemiş değişiklikler de çalışsın)
+    let kaynak = kaynak.to_string();
+    thread::spawn(move || {
+        if let Some(mut g) = girdi {
+            let _ = g.write_all(kaynak.as_bytes());
+        }
+    });
+    let bekleyen = Arc::clone(&cocuk);
+    thread::spawn(move || {
+        if let Some(c) = cikti {
+            for satir in BufReader::new(c).lines() {
+                let Ok(satir) = satir else { break };
+                let olay = match IsciOlay::coz(&satir) {
+                    Some(o) => StudyoOlay::Isci(o),
+                    None => StudyoOlay::Metin(satir),
+                };
+                if tx.send(olay).is_err() {
+                    break;
+                }
+            }
+        }
+        let kod = bekleyen
+            .lock()
+            .ok()
+            .and_then(|mut c| c.wait().ok())
+            .and_then(|d| d.code());
+        let _ = tx.send(StudyoOlay::Kapandi(kod));
+    });
+    Ok(IsciSureci {
+        olay_rx: rx,
+        cocuk,
+        model_dosyasi,
+    })
+}
+
+/// İşçi kipi: `turk_sistem --studyo-isci --model <dosya> [--kontrol] [--yol <betik>]`.
+/// Kaynağı standart girdiden okur, olayları [`IsciOlay`] satırları olarak yazar,
+/// bitince modeli (varsa) `--model` dosyasına kaydeder. Çıkış kodunu döndürür.
+pub fn isci_ana(argumanlar: &[String]) -> i32 {
+    let mut kontrol = false;
+    let mut yol: Option<PathBuf> = None;
+    let mut model_dosyasi: Option<PathBuf> = None;
+    let mut it = argumanlar.iter();
+    while let Some(a) = it.next() {
+        match a.as_str() {
+            "--kontrol" => kontrol = true,
+            "--yol" => yol = it.next().map(PathBuf::from),
+            "--model" => model_dosyasi = it.next().map(PathBuf::from),
+            _ => {}
+        }
+    }
+    // Kokpit kapanmış (boru kopmuş) ise işçi de çıkar; arkada sahipsiz eğitim kalmaz
+    let yaz = |o: IsciOlay| {
+        let mut out = std::io::stdout().lock();
+        if writeln!(out, "{}", o.satira())
+            .and_then(|_| out.flush())
+            .is_err()
+        {
+            std::process::exit(3);
+        }
+    };
+    let mut kaynak = String::new();
+    if let Err(e) = std::io::Read::read_to_string(&mut std::io::stdin(), &mut kaynak) {
+        yaz(IsciOlay::Hata {
+            mesaj: format!("Betik okunamadı: {e}"),
+            model_yazildi: false,
+        });
+        return 2;
+    }
+
+    let (tx, rx) = mpsc::channel();
+    let mut dil = TurkDil::new();
+    dil.egitim_kanali_ayarla(tx);
+    let ilerleme = thread::spawn(move || {
+        for i in rx {
+            yaz(IsciOlay::ilerlemeden(i));
+        }
+    });
+    let mut gozlemci = |olay: turk::betik::BetikOlay| {
+        let o = match olay {
+            turk::betik::BetikOlay::KomutBasliyor { satir, kaynak } => IsciOlay::Komut {
+                satir,
+                kaynak: kaynak.trim().to_string(),
+            },
+            turk::betik::BetikOlay::KomutSonucu { deger, .. } => match deger_metni(deger) {
+                Some(metin) => IsciOlay::Sonuc { metin },
+                None => return,
+            },
+            turk::betik::BetikOlay::Yazdir(m) => IsciOlay::Yazdir {
+                metin: m.to_string(),
+            },
+        };
+        yaz(o);
+    };
+    let sonuc = betik_isle(&mut dil, yol.as_deref(), &kaynak, kontrol, &mut gozlemci);
+    let model_yazildi = match (&dil.model, &model_dosyasi, kontrol) {
+        (Some(m), Some(d), false) => m.save(&d.to_string_lossy()).is_ok(),
+        _ => false,
+    };
+    // Kanal kapansın ki ilerleme iş parçacığı bitsin; son olay ondan sonra yazılır
+    drop(dil);
+    let _ = ilerleme.join();
+    match sonuc {
+        Ok(komut_sayisi) => {
+            yaz(IsciOlay::Bitti {
+                komut_sayisi,
+                model_yazildi,
+            });
+            0
+        }
+        Err(mesaj) => {
+            yaz(IsciOlay::Hata {
+                mesaj,
+                model_yazildi,
+            });
+            1
+        }
+    }
+}
+
+/// Betiği bu süreçte çalıştırır (işçi kipinde).
 fn betik_isle(
     dil: &mut TurkDil,
     yol: Option<&Path>,
@@ -709,25 +930,9 @@ fn betik_isle(
     if kontrol {
         turk::betik::anlamsal_denetle(kaynak, yol).map_err(|e| e.to_string())?;
     }
-    // Çalışma dizini değişeceği için yol önce mutlak yapılır
-    let tam = yol.map(|y| std::fs::canonicalize(y).unwrap_or_else(|_| y.to_path_buf()));
-    let yol = tam.as_deref();
-    let onceki = std::env::current_dir().ok();
-    let dizin = yol
-        .and_then(Path::parent)
-        .filter(|d| !d.as_os_str().is_empty());
-    if let Some(d) = dizin {
-        std::env::set_current_dir(d)
-            .map_err(|e| format!("Betiğin dizinine geçilemedi ({}): {e}", d.display()))?;
-    }
     let sonuc = match yol {
         Some(y) => turk::betik::dosya_calistir(dil, y, kaynak, kontrol, gozlemci),
         None => turk::betik::calistir(dil, kaynak, kontrol, gozlemci),
     };
-    if dizin.is_some() {
-        if let Some(c) = onceki {
-            let _ = std::env::set_current_dir(c);
-        }
-    }
     sonuc.map(|o| o.komut_sayisi).map_err(|e| e.to_string())
 }

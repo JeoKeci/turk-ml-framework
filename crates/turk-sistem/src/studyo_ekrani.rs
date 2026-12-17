@@ -136,7 +136,18 @@ impl TurkSistemGui {
                 self.studyo.kaydet(true);
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if birincil_dugme(ui, &r, "▶ Çalıştır", !calisiyor)
+                if calisiyor {
+                    if ui
+                        .add(
+                            egui::Button::new(RichText::new("■ Durdur").strong().color(r.hata))
+                                .min_size(egui::vec2(0.0, 30.0)),
+                        )
+                        .on_hover_text("Çalışan betiği (ve eğitimi) durdurur")
+                        .clicked()
+                    {
+                        self.studyo.durdur();
+                    }
+                } else if birincil_dugme(ui, &r, "▶ Çalıştır", true)
                     .on_hover_text(
                         "Betiği çalıştırır, egit() varsa modeli eğitir · Ctrl+Enter / F5",
                     )

@@ -34,9 +34,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   açılışta yeniden yüklenir. Yazarken sözdizimi ve ad denetimi kendiliğinden yapılır;
   **hatalar kendi satırında** kırmızı vurgu ve satır sonundaki mesajla, ayrıca Sorunlar
   sekmesinde gösterilir (tıklanınca o satıra gidilir). **Denetle** (`Shift+F5`) `turk check`
-  ile aynı denetimi yapar; **▶ Çalıştır** (`Ctrl+Enter` / `F5`) betiği arka planda betiğin
-  dizininden çalıştırır (göreli `veri_yukle` / `kaydet` yolları betiğin yanını gösterir), çalışan
-  satırı vurgular, eğitim ve doğrulama **kayıp eğrisini** canlı çizer; konumsuz çalışma hatası
+  ile aynı denetimi yapar; **▶ Çalıştır** (`Ctrl+Enter` / `F5`) betiği ayrı bir işçi süreçte, betiğin
+  dizininde çalıştırır (göreli `veri_yukle` / `kaydet` yolları betiğin yanını gösterir; Kokpit'in
+  kendi çalışma dizini değişmez), **■ Durdur** ile eğitim yarıda kesilebilir, çalışan satırı
+  vurgular, eğitim ve doğrulama **kayıp eğrisini** canlı çizer; konumsuz çalışma hatası
   o sırada çalışan komutun satırına yazılır. **Veri** sekmesi betikteki ya da seçilen CSV'nin
   ilk 20 satırını gösterir (ayraç ve başlık satırı kendiliğinden bulunur) ve seçilen dosyayı
   betikteki `veri_yukle` yoluna yazabilir. **Model ve tahmin**: son çalıştırmanın modeli

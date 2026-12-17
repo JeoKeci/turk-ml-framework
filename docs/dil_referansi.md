@@ -611,12 +611,12 @@ hem çalıştırma sırasında açıklayıcı bir hatayla durur.
 | `conv2d` (`evrim`) | yükseklik, genişlik, kanal, filtre, çekirdek [, aktivasyon] | `conv2d(28, 28, 1, 8, 3, relu)` |
 | `maxpool` (`havuz`) | yükseklik, genişlik, kanal, havuz boyutu | `maxpool(26, 26, 8, 2)` |
 | `flatten` (`duzlestir`) | boyut | `flatten(400)` |
-| `gommeli` (`embedding`, `gomme`) | `kelime`, `boyut`, `sekans` | `gommeli(kelime=1000, boyut=32, sekans=20)` |
+| `gommeli` (`embedding`, `gomme`) | `kelime`, `boyut`, `sekans` [, `dolgu`] | `gommeli(kelime=1000, boyut=32, sekans=20, dolgu=evet)` |
 | `evrisim1d` (`conv1d`) | `giris`, `cikis`, `cekirdek`, `uzunluk` | `evrisim1d(giris=32, cikis=16, cekirdek=3, uzunluk=20)` |
 | `rnn` (`basit_rnn`) | `giris`, `gizli`, `sekans` [, `dizi_dondur`] | `rnn(giris=16, gizli=32, sekans=20)` |
 | `lstm` | `giris`, `gizli`, `sekans` [, `dizi_dondur`] | `lstm(giris=16, gizli=32, sekans=20)` |
 | `gru` | `giris`, `gizli`, `sekans` [, `dizi_dondur`] | `gru(giris=16, gizli=32, sekans=20, dizi_dondur=evet)` |
-| `dikkat` (`oz_dikkat`, `attention`) | `giris`, `sekans` [, `boyut`, `dizi_dondur`, `konum`] | `dikkat(giris=16, sekans=20, boyut=16)` |
+| `dikkat` (`oz_dikkat`, `attention`) | `giris`, `sekans` [, `boyut`, `baslik`, `maske`, `dizi_dondur`, `konum`] | `dikkat(giris=16, sekans=20, boyut=16, baslik=4, maske=evet)` |
 
 Dizi katmanları (`gommeli`, `evrisim1d`, `rnn`, `lstm`, `gru`, `dikkat`) girdiyi
 `(örnek, sekans × özellik)` biçiminde düz bir satır olarak alır: `t` adımının
@@ -626,10 +626,18 @@ Dizi katmanları (`gommeli`, `evrisim1d`, `rnn`, `lstm`, `gru`, `dikkat`) girdiy
 - `rnn` / `lstm` / `gru`: `dizi_dondur=hayır` (varsayılan) son gizli durumu `(örnek, gizli)`,
   `dizi_dondur=evet` tüm adımları `(örnek, sekans × gizli)` verir; üst üste koymak için
   alttaki katmanda `evet` kullanın. LSTM'in unutma kapısı bias'ı 1 ile başlar.
-- `dikkat`: tek başlıklı ölçekli nokta çarpımı öz-dikkat. Varsayılan çıktı zaman
+- `dikkat`: ölçekli nokta çarpımı öz-dikkat. Varsayılan çıktı zaman
   ortalamasıdır `(örnek, boyut)`; `dizi_dondur=evet` ile `(örnek, sekans × boyut)`.
   Girdiye sinüs/kosinüs konum kodlaması eklenir, böylece sözcük sırası sonucu etkiler
-  (`konum=hayır` ile kapatılır). Dolgu maskesi yoktur.
+  (`konum=hayır` ile kapatılır).
+  - `baslik=H`: çok başlıklı dikkat; `boyut` H'ye tam bölünmeli, her başlık `boyut/H`
+    sütunla ayrı dikkat hesaplar, çıktılar yan yana birleşir (ayrı çıkış projeksiyonu
+    yoktur, sonraki `yogun` katmanı başlıkları karıştırır). Varsayılan 1.
+  - `maske=evet`: dolgu maskesi. Girdisi tamamen sıfır olan adımlar dolgu sayılır: hiçbir
+    adım onlara bakmaz, ortalama çıkışa katılmaz, `dizi_dondur=evet` çıktısında sıfır kalır
+    (üstteki maskeli `dikkat` de onları tanır). Sıfır vektörü `gommeli(..., dolgu=evet)`
+    üretir: `<dolgu>` belirteci (kimlik 0) sıfır vektör olur ve öğrenilmez.
+  - Örnek: `examples/transformer_siniflandirici.turk` (iki katman, 4 başlık, maskeli).
 
 ## Türkçe metin ve dizi modelleri
 
@@ -728,4 +736,4 @@ yapılarla yazılmıştır ve yol haritasının hedefidir.
 | Yapı | Örnek | Hedef |
 |------|-------|-------|
 | Blok model tanımı | `Model Ad { Katman(...) }` | Faz 2 sonrası |
-| Çok başlıklı dikkat, dolgu maskesi, öğrenilen konum gömmeleri | `dikkat(..., baslik=4)` | Sonraki sürüm |
+| Öğrenilen konum gömmeleri, tam Transformer bloğu (katman normu, ileri besleme) | `TransformerEncoder(...)` | Sonraki sürüm |

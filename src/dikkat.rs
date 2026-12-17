@@ -17,8 +17,20 @@
 //! Ağırlıklar tek matriste tutulur: `(giris, 3 * boyut)` = `[Wq | Wk | Wv]`.
 //! Varsayılan olarak girdiye sinüs/kosinüs konum kodlaması eklenir (`konum=hayır`
 //! ile kapatılır); böylece sözcük sırası çıktıyı etkiler.
-//! Tek başlıklıdır ve dolgu maskesi uygulamaz; dolgu belirteçleri de dikkate
-//! katılır (gömme katmanı onlar için de bir vektör öğrenir).
+//!
+//! **Çok başlıklı dikkat** (`baslik=H`): `boyut` H eşit parçaya bölünür; her
+//! başlık kendi `Q, K, V` dilimiyle `√(boyut/H)` ölçeğinde ayrı dikkat hesaplar,
+//! çıktılar yan yana birleştirilir. Ağırlık düzeni başlık sayısından bağımsızdır
+//! (`baslik=1` önceki tek başlıklı katmanla aynıdır). Ayrı bir çıkış projeksiyonu
+//! (`Wo`) yoktur; sonraki `yogun` katmanı başlıkları karıştırır.
+//!
+//! **Dolgu maskesi** (`maske=evet`): girdisi tamamen sıfır olan zaman adımları
+//! dolgu sayılır; hiçbir adım onlara dikkat etmez ve ortalama çıkışta yalnız
+//! gerçek adımlar ortalanır. Sıfır vektörü `gommeli(..., dolgu=evet)` üretir
+//! (kimlik 0, `<dolgu>`), bu yüzden maske `gommeli`den hemen sonra kullanılır.
+//! `dizi_dondur=evet` ile dolgu adımlarının çıktısı sıfır kalır; böylece üst
+//! üste konan maskeli dikkat katmanları da dolguyu tanır. Bütün adımları dolgu
+//! olan bir örnekte maske uygulanmaz.
 
 use crate::aktivasyon::Activation;
 use crate::dtype::Float;
@@ -35,11 +47,14 @@ struct Onbellek {
     x: Array2<Float>,
     /// `(batch * sekans, 3 * boyut)` = `[Q | K | V]`
     qkv: Array2<Float>,
-    /// Her örnek için `(sekans, sekans)` dikkat ağırlıkları
+    /// Her örnek ve başlık için `(sekans, sekans)` dikkat ağırlıkları
+    /// (sıra: örnek 0 başlık 0, örnek 0 başlık 1, …)
     agirliklar: Vec<Array2<Float>>,
+    /// Her örnek için gerçek (dolgu olmayan) adımlar; maske kapalıysa hepsi.
+    gecerli: Vec<Vec<bool>>,
 }
 
-/// Tek başlıklı öz-dikkat katmanı.
+/// Öz-dikkat katmanı (tek ya da çok başlıklı, isteğe bağlı dolgu maskesi).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct OzDikkat {
     pub giris: usize,
@@ -50,6 +65,12 @@ pub struct OzDikkat {
     /// Kapalıyken ortalama alınan çıktı belirteç sırasından bağımsızdır.
     #[serde(default = "varsayilan_konum")]
     pub konum: bool,
+    /// Başlık sayısı (`boyut`u tam bölmeli). Eski kayıtlarda yoktur → 1.
+    #[serde(default = "varsayilan_baslik")]
+    pub baslik: usize,
+    /// Tamamen sıfır girdi adımlarını dolgu sayıp maskeler.
+    #[serde(default)]
+    pub maske: bool,
     /// `(giris, 3 * boyut)`
     pub weights: Array2<Float>,
     /// `(1, 3 * boyut)`
@@ -72,6 +93,8 @@ impl OzDikkat {
             sekans,
             dizi_dondur,
             konum: true,
+            baslik: 1,
+            maske: false,
             weights: GlorotUniform::new().initialize((giris, 3 * boyut))?,
             biases: Array2::zeros((1, 3 * boyut)),
             trainable: true,
@@ -87,12 +110,30 @@ impl OzDikkat {
         }
     }
 
-    fn olcek(&self) -> Float {
-        1.0 / (self.boyut as Float).sqrt()
+    /// Başlık sayısını ayarlar; `boyut` başlık sayısına tam bölünmelidir.
+    pub fn baslik_ile(mut self, baslik: usize) -> Result<Self> {
+        if baslik == 0 || !self.boyut.is_multiple_of(baslik) {
+            return Err(TurkError::LayerError(format!(
+                "dikkat: boyut ({}) başlık sayısına ({baslik}) tam bölünmeli",
+                self.boyut
+            )));
+        }
+        self.baslik = baslik;
+        Ok(self)
     }
 
-    /// Son ileri geçişteki dikkat ağırlıkları (örnek başına `sekans × sekans`).
-    /// Modelin hangi belirtece baktığını görselleştirmek için.
+    /// Başlık başına boyut.
+    fn bas_boyut(&self) -> usize {
+        self.boyut / self.baslik.max(1)
+    }
+
+    fn olcek(&self) -> Float {
+        1.0 / (self.bas_boyut() as Float).sqrt()
+    }
+
+    /// Son ileri geçişteki dikkat ağırlıkları, `sekans × sekans`. Sıra: her
+    /// örnek için başlıklar art arda (`örnek * baslik + başlık`). Modelin hangi
+    /// belirtece baktığını görselleştirmek için.
     pub fn son_dikkat_agirliklari(&self) -> Option<&[Array2<Float>]> {
         self.onbellek.as_ref().map(|o| o.agirliklar.as_slice())
     }
@@ -100,6 +141,10 @@ impl OzDikkat {
 
 fn varsayilan_konum() -> bool {
     true
+}
+
+fn varsayilan_baslik() -> usize {
+    1
 }
 
 /// Vaswani vd. (2017) sinüs/kosinüs konum kodlaması, `(sekans, boyut)`.
@@ -137,10 +182,24 @@ impl Layer for OzDikkat {
             )));
         }
         let (batch, t, h) = (input.nrows(), self.sekans, self.boyut);
+        let (nb, dh) = (self.baslik.max(1), self.bas_boyut());
         let mut x = input
             .to_owned()
             .into_shape((batch * t, self.giris))
             .map_err(|e| TurkError::ShapeMismatch(format!("Dikkat: {e}")))?;
+        // Dolgu adımları konum kodlaması eklenmeden önce belirlenir.
+        let gecerli: Vec<Vec<bool>> = (0..batch)
+            .map(|b| {
+                let adimlar: Vec<bool> = (0..t)
+                    .map(|ti| !self.maske || x.row(b * t + ti).iter().any(|&v| v != 0.0))
+                    .collect();
+                if adimlar.iter().any(|&g| g) {
+                    adimlar
+                } else {
+                    vec![true; t]
+                }
+            })
+            .collect();
         if self.konum {
             let pe = konum_kodlamasi(t, self.giris);
             for b in 0..batch {
@@ -152,28 +211,47 @@ impl Layer for OzDikkat {
         let olcek = self.olcek();
 
         let mut cikti = Array2::zeros((batch, self.cikti_boyutu()));
-        let mut agirliklar = Vec::with_capacity(batch);
-        for b in 0..batch {
+        let mut agirliklar = Vec::with_capacity(batch * nb);
+        for (b, gecerli_b) in gecerli.iter().enumerate() {
             let blok = qkv.slice(s![b * t..(b + 1) * t, ..]);
-            let q = blok.slice(s![.., ..h]);
-            let k = blok.slice(s![.., h..2 * h]);
-            let v = blok.slice(s![.., 2 * h..]);
-            let a = satir_softmax(q.dot(&k.t()) * olcek);
-            let y = a.dot(&v);
+            let mut y = Array2::<Float>::zeros((t, h));
+            for bas in 0..nb {
+                let (o, son) = (bas * dh, (bas + 1) * dh);
+                let q = blok.slice(s![.., o..son]);
+                let k = blok.slice(s![.., h + o..h + son]);
+                let v = blok.slice(s![.., 2 * h + o..2 * h + son]);
+                let mut puan = q.dot(&k.t()) * olcek;
+                for (j, &g) in gecerli_b.iter().enumerate() {
+                    if !g {
+                        puan.column_mut(j).fill(Float::NEG_INFINITY);
+                    }
+                }
+                let a = satir_softmax(puan);
+                y.slice_mut(s![.., o..son]).assign(&a.dot(&v));
+                agirliklar.push(a);
+            }
             if self.dizi_dondur {
-                for ti in 0..t {
+                // Dolgu adımlarının çıktısı sıfır kalır: üstteki maskeli
+                // dikkat katmanı da onları dolgu olarak tanır.
+                for ti in (0..t).filter(|&ti| gecerli_b[ti]) {
                     cikti
                         .slice_mut(s![b, ti * h..(ti + 1) * h])
                         .assign(&y.row(ti));
                 }
             } else {
-                cikti
-                    .row_mut(b)
-                    .assign(&y.mean_axis(Axis(0)).expect("sekans > 0"));
+                let n = gecerli_b.iter().filter(|&&g| g).count() as Float;
+                let mut satir = cikti.row_mut(b);
+                for (ti, _) in gecerli_b.iter().enumerate().filter(|(_, &g)| g) {
+                    satir.scaled_add(1.0 / n, &y.row(ti));
+                }
             }
-            agirliklar.push(a);
         }
-        self.onbellek = Some(Onbellek { x, qkv, agirliklar });
+        self.onbellek = Some(Onbellek {
+            x,
+            qkv,
+            agirliklar,
+            gecerli,
+        });
         Ok(cikti)
     }
 
@@ -193,40 +271,56 @@ impl Layer for OzDikkat {
             )));
         }
         let (batch, t, h) = (input.nrows(), self.sekans, self.boyut);
+        let (nb, dh) = (self.baslik.max(1), self.bas_boyut());
         let olcek = self.olcek();
         let mut d_qkv = Array2::<Float>::zeros((batch * t, 3 * h));
 
         for b in 0..batch {
             let blok = ob.qkv.slice(s![b * t..(b + 1) * t, ..]);
-            let q = blok.slice(s![.., ..h]);
-            let k = blok.slice(s![.., h..2 * h]);
-            let v = blok.slice(s![.., 2 * h..]);
-            let a = &ob.agirliklar[b];
+            let gecerli = &ob.gecerli[b];
 
             // dY: (t, h)
             let dy = if self.dizi_dondur {
-                grad_output
+                let mut dy = grad_output
                     .row(b)
                     .to_owned()
                     .into_shape((t, h))
-                    .map_err(|e| TurkError::ShapeMismatch(format!("Dikkat: {e}")))?
+                    .map_err(|e| TurkError::ShapeMismatch(format!("Dikkat: {e}")))?;
+                for ti in (0..t).filter(|&ti| !gecerli[ti]) {
+                    dy.row_mut(ti).fill(0.0);
+                }
+                dy
             } else {
-                let g = grad_output.row(b).mapv(|v| v / t as Float);
-                g.broadcast((t, h)).expect("yayın").to_owned()
+                let n = gecerli.iter().filter(|&&g| g).count() as Float;
+                let g = grad_output.row(b).mapv(|v| v / n);
+                let mut dy = Array2::zeros((t, h));
+                for (ti, _) in gecerli.iter().enumerate().filter(|(_, &g)| g) {
+                    dy.row_mut(ti).assign(&g);
+                }
+                dy
             };
 
-            let dv = a.t().dot(&dy);
-            let da = dy.dot(&v.t());
-            // softmax geri yayılımı: dS = A ⊙ (dA − Σ_j dA⊙A)
-            let satir_toplam = (&da * a).sum_axis(Axis(1)).insert_axis(Axis(1));
-            let ds = a * &(&da - &satir_toplam) * olcek;
-            let dq = ds.dot(&k);
-            let dk = ds.t().dot(&q);
-
             let mut hedef = d_qkv.slice_mut(s![b * t..(b + 1) * t, ..]);
-            hedef.slice_mut(s![.., ..h]).assign(&dq);
-            hedef.slice_mut(s![.., h..2 * h]).assign(&dk);
-            hedef.slice_mut(s![.., 2 * h..]).assign(&dv);
+            for bas in 0..nb {
+                let (o, son) = (bas * dh, (bas + 1) * dh);
+                let q = blok.slice(s![.., o..son]);
+                let k = blok.slice(s![.., h + o..h + son]);
+                let v = blok.slice(s![.., 2 * h + o..2 * h + son]);
+                let a = &ob.agirliklar[b * nb + bas];
+                let dy_bas = dy.slice(s![.., o..son]);
+
+                let dv = a.t().dot(&dy_bas);
+                let da = dy_bas.dot(&v.t());
+                // softmax geri yayılımı: dS = A ⊙ (dA − Σ_j dA⊙A); maskeli
+                // sütunlarda A = 0 olduğundan gradyan da sıfırdır.
+                let satir_toplam = (&da * a).sum_axis(Axis(1)).insert_axis(Axis(1));
+                let ds = a * &(&da - &satir_toplam) * olcek;
+                hedef.slice_mut(s![.., o..son]).assign(&ds.dot(&k));
+                hedef
+                    .slice_mut(s![.., h + o..h + son])
+                    .assign(&ds.t().dot(&q));
+                hedef.slice_mut(s![.., 2 * h + o..2 * h + son]).assign(&dv);
+            }
         }
 
         let dw = crate::hesap::carp(&ob.x.t(), &d_qkv.view())?;
@@ -327,6 +421,8 @@ impl Layer for OzDikkat {
             if self.dizi_dondur { 1.0 } else { 0.0 },
         );
         m.insert("konum".into(), if self.konum { 1.0 } else { 0.0 });
+        m.insert("baslik".into(), self.baslik as Float);
+        m.insert("maske".into(), if self.maske { 1.0 } else { 0.0 });
         m
     }
 }
@@ -342,11 +438,20 @@ mod tests {
     }
 
     #[cfg(not(feature = "f32"))]
-    fn gradyan_kontrolu(dizi_dondur: bool) {
+    fn gradyan_kontrolu(dizi_dondur: bool, baslik: usize, maske: bool) {
         let (giris, boyut, sekans, batch) = (3, 4, 5, 2);
-        let mut katman = OzDikkat::new(giris, boyut, sekans, dizi_dondur).unwrap();
+        let mut katman = OzDikkat::new(giris, boyut, sekans, dizi_dondur)
+            .unwrap()
+            .baslik_ile(baslik)
+            .unwrap();
+        katman.maske = maske;
         katman.biases = rastgele(1, 3 * boyut, 2) * 0.1;
-        let x = rastgele(batch, sekans * giris, 3);
+        let mut x = rastgele(batch, sekans * giris, 3);
+        if maske {
+            // 0. örnekte ilk iki adım, 1. örnekte ilk adım dolgu
+            x.slice_mut(s![0, ..2 * giris]).fill(0.0);
+            x.slice_mut(s![1, ..giris]).fill(0.0);
+        }
         let r = rastgele(batch, katman.output_size(), 4);
         let kayip =
             |k: &mut OzDikkat, x: &Array2<Float>| (k.forward(&x.view()).unwrap() * &r).sum();
@@ -383,7 +488,8 @@ mod tests {
             let eksi = kayip(&mut k, &x);
             kontrol(gb[[0, j]], (arti - eksi) / (2.0 * eps), format!("db[{j}]"));
         }
-        for idx in [(0, 0), (1, 7), (0, sekans * giris - 1)] {
+        // Dolgu adımlarında girdi değişirse maske de değişir; gerçek adımlar denenir.
+        for idx in [(0, 2 * giris), (1, 7), (0, sekans * giris - 1)] {
             let mut xp = x.clone();
             xp[idx] += eps;
             let arti = kayip(&mut katman.clone(), &xp);
@@ -396,13 +502,129 @@ mod tests {
     #[test]
     #[cfg(not(feature = "f32"))]
     fn dikkat_gradyan_ortalama() {
-        gradyan_kontrolu(false);
+        gradyan_kontrolu(false, 1, false);
+    }
+
+    #[test]
+    #[cfg(not(feature = "f32"))]
+    fn dikkat_gradyan_cok_baslik_ve_maske() {
+        for dizi in [false, true] {
+            gradyan_kontrolu(dizi, 2, false);
+            gradyan_kontrolu(dizi, 1, true);
+            gradyan_kontrolu(dizi, 4, true);
+        }
     }
 
     #[test]
     #[cfg(not(feature = "f32"))]
     fn dikkat_gradyan_dizi() {
-        gradyan_kontrolu(true);
+        gradyan_kontrolu(true, 1, false);
+    }
+
+    #[test]
+    fn cok_baslik_ayri_tek_basliklarin_birlesimi() {
+        // baslik=2, boyut=4 → her başlık kendi 2 sütunluk Q/K/V dilimiyle tek
+        // başlıklı (boyut=2) bir katman gibi çalışır.
+        let (giris, sekans) = (3, 4);
+        let mut cok = OzDikkat::new(giris, 4, sekans, true)
+            .unwrap()
+            .baslik_ile(2)
+            .unwrap();
+        cok.weights = rastgele(giris, 12, 5);
+        cok.biases = rastgele(1, 12, 6);
+        let x = rastgele(2, sekans * giris, 7);
+        let y = cok.forward(&x.view()).unwrap();
+        for bas in 0..2 {
+            let mut tek = OzDikkat::new(giris, 2, sekans, true).unwrap();
+            for parca in 0..3 {
+                let kaynak = s![.., parca * 4 + bas * 2..parca * 4 + bas * 2 + 2];
+                let hedef = s![.., parca * 2..parca * 2 + 2];
+                tek.weights
+                    .slice_mut(hedef)
+                    .assign(&cok.weights.slice(kaynak));
+                tek.biases
+                    .slice_mut(hedef)
+                    .assign(&cok.biases.slice(kaynak));
+            }
+            let yt = tek.forward(&x.view()).unwrap();
+            for b in 0..2 {
+                for ti in 0..sekans {
+                    for d in 0..2 {
+                        let a = y[[b, ti * 4 + bas * 2 + d]];
+                        let e = yt[[b, ti * 2 + d]];
+                        assert!((a - e).abs() < 1e-5, "başlık {bas}: {a} ≠ {e}");
+                    }
+                }
+            }
+        }
+        assert_eq!(cok.son_dikkat_agirliklari().unwrap().len(), 2 * 2);
+        assert!(OzDikkat::new(3, 4, 2, false)
+            .unwrap()
+            .baslik_ile(3)
+            .is_err());
+    }
+
+    #[test]
+    fn maske_dolguyu_yok_sayar() {
+        // Konumsuz, maskeli katman: [dolgu, dolgu, a, b, c] çıktısı, aynı
+        // ağırlıklarla dolgusuz [a, b, c] çıktısına eşit olmalı.
+        let giris = 3;
+        let mut uzun = OzDikkat::new(giris, 4, 5, false)
+            .unwrap()
+            .baslik_ile(2)
+            .unwrap();
+        uzun.konum = false;
+        uzun.maske = true;
+        uzun.biases = rastgele(1, 12, 8);
+        let mut kisa = uzun.clone();
+        kisa.sekans = 3;
+        let gercek = rastgele(1, 3 * giris, 9);
+        let mut dolgulu = Array2::zeros((1, 5 * giris));
+        dolgulu.slice_mut(s![.., 2 * giris..]).assign(&gercek);
+        let a = uzun.forward(&dolgulu.view()).unwrap();
+        let b = kisa.forward(&gercek.view()).unwrap();
+        for (x, y) in a.iter().zip(b.iter()) {
+            assert!((x - y).abs() < 1e-6, "{x} ≠ {y}");
+        }
+        // Dolgu sütunlarına dikkat ağırlığı sıfır
+        for m in uzun.son_dikkat_agirliklari().unwrap() {
+            assert!(m
+                .column(0)
+                .iter()
+                .chain(m.column(1).iter())
+                .all(|&v| v == 0.0));
+        }
+        // Maskesiz katman dolguyu dikkate alır → farklı sonuç
+        uzun.maske = false;
+        let c = uzun.forward(&dolgulu.view()).unwrap();
+        assert!(a.iter().zip(c.iter()).any(|(x, y)| (x - y).abs() > 1e-6));
+        // Dizi çıkışında dolgu adımları sıfır kalır (üst katman maskesi için)
+        let mut dizi = uzun.clone();
+        dizi.maske = true;
+        dizi.dizi_dondur = true;
+        let d = dizi.forward(&dolgulu.view()).unwrap();
+        assert!(d.slice(s![0, ..8]).iter().all(|&v| v == 0.0));
+        assert!(d.slice(s![0, 8..]).iter().any(|&v| v != 0.0));
+        // Tamamen dolgu örnek NaN üretmez
+        uzun.maske = true;
+        let bos = uzun.forward(&Array2::zeros((1, 5 * giris)).view()).unwrap();
+        assert!(bos.iter().all(|v| v.is_finite()));
+    }
+
+    #[test]
+    fn gomme_dolgu_sifir_ve_ogrenilmez() {
+        use crate::layer::Embedding;
+        let mut g = Embedding::new(5, 3, 4).unwrap();
+        g.dolgu = true;
+        let x = Array2::from_shape_vec((1, 4), vec![0.0, 0.0, 2.0, 3.0]).unwrap();
+        let y = g.forward(&x.view()).unwrap();
+        assert!(y.slice(s![0, ..6]).iter().all(|&v| v == 0.0));
+        assert!(y.slice(s![0, 6..]).iter().any(|&v| v != 0.0));
+        let (_, gw, _) = g
+            .backward(&x.view(), &Array2::ones((1, 12)).view())
+            .unwrap();
+        assert!(gw.row(0).iter().all(|&v| v == 0.0));
+        assert!(gw.row(2).iter().all(|&v| v == 1.0));
     }
 
     #[test]
@@ -463,12 +685,12 @@ mod tests {
         model
             .add_boxed(
                 kayit
-                    .dsl_olustur_tamam("gommeli(kelime=10, boyut=4, sekans=6)")
+                    .dsl_olustur_tamam("gommeli(kelime=10, boyut=4, sekans=6, dolgu=evet)")
                     .unwrap(),
             )
             .add_boxed(
                 kayit
-                    .dsl_olustur_tamam("dikkat(giris=4, boyut=8, sekans=6)")
+                    .dsl_olustur_tamam("dikkat(giris=4, boyut=8, sekans=6, baslik=4, maske=evet)")
                     .unwrap(),
             )
             .add_boxed(kayit.dsl_olustur_tamam("yogun(8, 1, \"sigmoid\")").unwrap())
@@ -480,6 +702,18 @@ mod tests {
             .unwrap();
         let sonra = yeni.predict(&x.view()).unwrap();
         for (a, b) in once.iter().zip(sonra.iter()) {
+            assert!((a - b).abs() < 1e-6);
+        }
+        let ozet = yeni.layers[1].layer_metadata();
+        assert_eq!((ozet["baslik"], ozet["maske"]), (4.0, 1.0));
+        assert_eq!(yeni.layers[0].layer_metadata()["dolgu"], 1.0);
+        // Aynı model ikili biçimle de aynı tahmini verir
+        let mut ikili = Sequential::new();
+        ikili
+            .load_from_ikili_bytes(&model.to_ikili_bytes().unwrap())
+            .unwrap();
+        let ikili_tahmin = ikili.predict(&x.view()).unwrap();
+        for (a, b) in once.iter().zip(ikili_tahmin.iter()) {
             assert!((a - b).abs() < 1e-6);
         }
     }

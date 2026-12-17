@@ -983,6 +983,10 @@ pub struct Embedding {
     pub sekans: usize,
     pub weights: Array2<Float>,
     pub trainable: bool,
+    /// Kimlik 0 (`<dolgu>`) her zaman sıfır vektör verir ve öğrenilmez.
+    /// Böylece sonraki `dikkat(..., maske=evet)` dolgu adımlarını tanır.
+    #[serde(default)]
+    pub dolgu: bool,
     #[serde(skip)]
     last_indices: Option<Array2<usize>>,
 }
@@ -1002,6 +1006,7 @@ impl Embedding {
             sekans,
             weights,
             trainable: true,
+            dolgu: false,
             last_indices: None,
         })
     }
@@ -1040,6 +1045,9 @@ impl Layer for Embedding {
             for t in 0..self.sekans {
                 let idx = self.kimlik(input[[n, t]])?;
                 indices[[n, t]] = idx;
+                if self.dolgu && idx == 0 {
+                    continue; // sıfır vektör
+                }
                 for d in 0..self.boyut {
                     out[[n, t * self.boyut + d]] = self.weights[[idx, d]];
                 }
@@ -1071,6 +1079,9 @@ impl Layer for Embedding {
         for n in 0..batch {
             for t in 0..self.sekans {
                 let idx = indices[[n, t]];
+                if self.dolgu && idx == 0 {
+                    continue;
+                }
                 for d in 0..self.boyut {
                     grad_weights[[idx, d]] += grad_output[[n, t * self.boyut + d]];
                 }
@@ -1160,6 +1171,9 @@ impl Layer for Embedding {
         m.insert("kelime_sayisi".into(), self.kelime_sayisi as Float);
         m.insert("boyut".into(), self.boyut as Float);
         m.insert("sekans".into(), self.sekans as Float);
+        if self.dolgu {
+            m.insert("dolgu".into(), 1.0);
+        }
         m
     }
 }

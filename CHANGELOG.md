@@ -24,6 +24,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   yazılır; bozuk ya da eski dosya varsayılanlarla açılır. Komut kutusunda Enter gönderir,
   Shift+Enter yeni satır açar; ↑/↓ geçmiş ve Tab tamamlama yalnızca kutu odaktayken çalışır.
   Windows'ta kod ve günlükler artık Segoe UI yerine Consolas ile (eş aralıklı) yazılır.
+  Notlarda arama (ekran ve `hafiza_tara` aracı) Türkçe harflere duyarsız: «ışık» «IŞIK»ı,
+  «egitim» «Eğitim»i bulur. Ölçülemeyen disk değeri ana sayfada 0% yerine «—» gösterilir.
 - **Kokpit Rehberi** — masaüstü Kokpit'i ilk kez açan birine neler yapabildiğini gösterir.
   İlk açılışta 5 adımlık bir tanıtım turu (ekranın bölümlerini sırayla vurgular, geçilebilir;
   bir kez gösterilir). Rehber ekranı ya da `rehber` / `yardım` komutu üç sekme açar: 12 aracın her biri için açıklama, örnek komut, "onay ister / anında" etiketi ve

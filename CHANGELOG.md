@@ -9,10 +9,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Kokpit: çalışma alanları ve tasarım dili** — masaüstü Kokpit tek ekrana sıkışmış üç panel
+  yerine solda gezinme çubuğu olan yedi ekrana ayrıldı: Ana sayfa (kaynak kartları, hızlı
+  eylemler, son etkinlik, son eğitim ve notlar), Eğitim Stüdyosu, Asistan, Sistem (kaynaklar,
+  Vekil, filtreli günlük), Notlar ve hafıza (not listesi, notlarda arama, semantik bellek),
+  Rehber ve Ayarlar. Asistan sağda her ekrandan açılan bir panel (`Ctrl+J`) ya da tam ekran.
+  **Komut paleti** (`Ctrl+K`): ekranlara gider, 12 aracın örnek komutunu hazırlar, model seçer,
+  eğitimi başlatır, temayı değiştirir; arama Türkçe harflere duyarsız, eşleşme yoksa yazılanı
+  asistana gönderir. Ekranlar arasında `Ctrl+1` … `Ctrl+7`. Renk, yazı boyutu ve boşluklar tek
+  yerde (`turk_sistem::arayuz::tasarim`); **açık ve koyu tema** aynı kodla çizilir ve testler
+  her metin renginin zeminde okunur kaldığını (WCAG karşıtlık oranı) denetler. **Ayarlar**
+  ekranı: tema, ölçek (`Ctrl +/−` de kaydedilir), asistan paneli, yazılabilen klasörler ve
+  Whisper yolları (salt okunur). Seçimler ve son açık ekran `~/.turk/sistem/ayarlar.json`'a
+  yazılır; bozuk ya da eski dosya varsayılanlarla açılır. Komut kutusunda Enter gönderir,
+  Shift+Enter yeni satır açar; ↑/↓ geçmiş ve Tab tamamlama yalnızca kutu odaktayken çalışır.
+  Windows'ta kod ve günlükler artık Segoe UI yerine Consolas ile (eş aralıklı) yazılır.
 - **Kokpit Rehberi** — masaüstü Kokpit'i ilk kez açan birine neler yapabildiğini gösterir.
-  İlk açılışta 5 adımlık bir tanıtım turu (panelleri sırayla vurgular, geçilebilir; bir kez
-  gösterilir). Başlıktaki **? REHBER** düğmesi ya da `rehber` / `yardım` komutu üç sekmeli bir
-  pencere açar: 12 aracın her biri için açıklama, örnek komut, "onay ister / anında" etiketi ve
+  İlk açılışta 5 adımlık bir tanıtım turu (ekranın bölümlerini sırayla vurgular, geçilebilir;
+  bir kez gösterilir). Rehber ekranı ya da `rehber` / `yardım` komutu üç sekme açar: 12 aracın her biri için açıklama, örnek komut, "onay ister / anında" etiketi ve
   örneği komut satırına koyan «Dene» düğmesi; hazır modeller («Seç» ile seçilir); paneller ve
   özellikler. Testler her aracın bir kartı olduğunu ve her örnek komutun gerçekten o araca
   gittiğini doğrular; yeni araç kartsız eklenemez.

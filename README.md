@@ -68,7 +68,7 @@ Bu vizyon doğrultusunda, TÜRK projesi yalnızca bir dil veya kütüphane deği
 | Türkçe DSL (`TurkDil`) | `model_olustur`, `katman_ekle`, `egit`, `tahmin` — `.turk` dosyaları |
 | WASM / Playground | Tarayıcıda canlı eğitim ve tahmin (`--features wasm`) |
 | ALPER Kokpit | TF-IDF (uni+bigram) → MLP niyet beyni; harici LLM yok |
-| `turk_gui` · `crates/turk-sistem` | egui masaüstü panel; Göktürk Kokpit sistem otomasyonu ayrı crate'te (`cargo run -p turk-sistem`). İlk açılışta kısa bir tanıtım turu çıkar; tüm komutlar örnekleriyle **? REHBER** düğmesinde ya da `rehber` komutunda |
+| `turk_gui` · `crates/turk-sistem` | egui masaüstü panel; Göktürk Kokpit sistem otomasyonu ayrı crate'te (`cargo run -p turk-sistem`). Solda yedi çalışma alanı (Ana sayfa, Eğitim Stüdyosu, Asistan, Sistem, Notlar, Rehber, Ayarlar), `Ctrl+K` komut paleti, açık/koyu tema. İlk açılışta kısa bir tanıtım turu çıkar; tüm komutlar örnekleriyle Rehber ekranında ya da `rehber` komutunda |
 
 Ağır modeller ve kullanıcı önbelleği `~/.turk/` altında tutulur (repoya commit edilmez).
 

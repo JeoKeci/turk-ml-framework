@@ -24,7 +24,7 @@ pub use kod_ustasi::{
     dosya_oku as kod_dosya_oku, dosya_yaz as kod_dosya_yaz, kod_enjekte_et, kod_yaz_uygula,
     MERHABA_DUNYA_RS,
 };
-pub use notlar::{hafiza_tara, hafiza_tara_ozet, HafizaEslesme, HafizaMerkezi};
+pub use notlar::{hafiza_tara, hafiza_tara_ozet, notlari_listele, HafizaEslesme, HafizaMerkezi};
 pub use refaktor::{
     proje_geneli_tara, proje_refaktor_yurut, REFAKTOR_BAGIMLI_TARAMA, REFAKTOR_BASARI,
     REFAKTOR_BASLANGIC,

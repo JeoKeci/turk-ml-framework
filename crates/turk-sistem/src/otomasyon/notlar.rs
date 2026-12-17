@@ -97,6 +97,49 @@ pub fn hafiza_tara(anahtar_kelime: &str) -> Vec<HafizaEslesme> {
     sonuclar
 }
 
+/// Not dizinindeki tüm notlar, en yenisi başta (en çok `limit` tane).
+/// Önizleme notun ilk dolu satırıdır.
+pub fn notlari_listele(limit: usize) -> Vec<HafizaEslesme> {
+    notlari_listele_dizinden(&HafizaMerkezi::notlar_dizini(), limit)
+}
+
+fn notlari_listele_dizinden(dizin: &Path, limit: usize) -> Vec<HafizaEslesme> {
+    let Ok(girdiler) = fs::read_dir(dizin) else {
+        return Vec::new();
+    };
+    let mut notlar: Vec<HafizaEslesme> = girdiler
+        .flatten()
+        .map(|g| g.path())
+        .filter(|y| y.is_file() && y.extension().and_then(|e| e.to_str()) == Some("txt"))
+        .map(|yol| {
+            let zaman_unix = dosya_zaman_damgasi(&yol);
+            let onizleme = fs::read_to_string(&yol)
+                .unwrap_or_default()
+                .lines()
+                .map(str::trim)
+                .find(|l| !l.is_empty())
+                .unwrap_or("")
+                .chars()
+                .take(160)
+                .collect();
+            HafizaEslesme {
+                dosya_adi: yol
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .unwrap_or("not.txt")
+                    .to_string(),
+                olusturulma: insan_okunur_tarih(zaman_unix),
+                onizleme,
+                zaman_unix,
+                yol,
+            }
+        })
+        .collect();
+    notlar.sort_by_key(|a| std::cmp::Reverse(a.zaman_unix));
+    notlar.truncate(limit);
+    notlar
+}
+
 /// Araç çıktısı için biçimlendirilmiş özet metin.
 pub fn hafiza_tara_ozet(anahtar_kelime: &str) -> String {
     let eslesmeler = hafiza_tara(anahtar_kelime);
@@ -212,6 +255,24 @@ mod tests {
         // 21 Haziran 2026 UTC civarı
         let metin = insan_okunur_tarih(1_750_502_400);
         assert!(metin.contains("tarihli notunuz"));
+    }
+
+    #[test]
+    fn notlar_yeniden_eskiye_listelenir() {
+        let d = std::env::temp_dir().join(format!("turk_not_liste_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&d);
+        fs::create_dir_all(&d).unwrap();
+        fs::write(d.join("not_100.txt"), "\n  eski not\nikinci").unwrap();
+        fs::write(d.join("not_300.txt"), "en yeni").unwrap();
+        fs::write(d.join("not_200.txt"), "orta").unwrap();
+        fs::write(d.join("resim.png"), "x").unwrap();
+        let n = notlari_listele_dizinden(&d, 10);
+        let adlar: Vec<&str> = n.iter().map(|e| e.dosya_adi.as_str()).collect();
+        assert_eq!(adlar, ["not_300.txt", "not_200.txt", "not_100.txt"]);
+        assert_eq!(n[2].onizleme, "eski not");
+        assert_eq!(notlari_listele_dizinden(&d, 2).len(), 2);
+        assert!(notlari_listele_dizinden(&d.join("yok"), 5).is_empty());
+        let _ = fs::remove_dir_all(&d);
     }
 
     #[test]

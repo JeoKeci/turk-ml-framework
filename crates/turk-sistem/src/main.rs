@@ -9,6 +9,8 @@
 mod ekranlar;
 #[path = "../../../src/kokpit_ui.rs"]
 mod kokpit_ui;
+mod studyo;
+mod studyo_ekrani;
 
 use chrono::Local;
 use eframe::egui;
@@ -19,7 +21,6 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 use sysinfo::{Disks, MemoryRefreshKind, ProcessRefreshKind, RefreshKind, System};
-use turk::{EgitimIlerleme, TurkDil};
 use turk_sistem::arayuz::{palet, tasarim, Alan, Ayarlar, PaletOgesi, Renkler};
 use turk_sistem::otomasyon::notlar::{self, HafizaEslesme};
 use turk_sistem::rehber::{self, TurHedefi};
@@ -55,6 +56,11 @@ impl Default for DiskIoOlcum {
 }
 
 fn main() -> Result<(), eframe::Error> {
+    // Eğitim Stüdyosu betikleri bu programın işçi kipinde, ayrı süreçte çalışır
+    let argumanlar: Vec<String> = std::env::args().skip(1).collect();
+    if argumanlar.first().map(String::as_str) == Some(studyo::ISCI_BAYRAGI) {
+        std::process::exit(studyo::isci_ana(&argumanlar[1..]));
+    }
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info")).init();
 
     let options = eframe::NativeOptions {
@@ -255,19 +261,12 @@ enum TurkSinyal {
 }
 
 struct TurkSistemGui {
-    secili_model: String,
-    csv_yolu: String,
-    egitim_calisiyor: bool,
-    toplam_epoch: usize,
-    guncel_epoch: usize,
-    epoch_ilerleme: f32,
-    indeksleme_satir: usize,
-    egitim_asamasi: bool,
-    loss_gecmisi: Vec<f64>,
-    val_loss_gecmisi: Vec<f64>,
-    durum_mesaji: String,
-    hata: Option<String>,
-    egitim_rx: Option<Receiver<EgitimIlerleme>>,
+    /// Eğitim Stüdyosu: betik editörü, çalıştırma, model ve tahmin.
+    studyo: studyo::Studyo,
+    /// Kaydedilmemiş betikle kapatılmak istendi: onay penceresi açık.
+    kapanis_onayi: bool,
+    /// Kullanıcı kaydetmeden çıkmayı seçti; bir sonraki kapanış isteği engellenmez.
+    kapanisa_izin: bool,
     loglar: Vec<String>,
 
     sohbet: Arc<Mutex<Vec<(String, String)>>>,
@@ -407,19 +406,9 @@ impl TurkSistemGui {
             .unwrap_or_default();
 
         Self {
-            secili_model: "xor".into(),
-            csv_yolu: String::new(),
-            egitim_calisiyor: false,
-            toplam_epoch: 200,
-            guncel_epoch: 0,
-            epoch_ilerleme: 0.0,
-            indeksleme_satir: 0,
-            egitim_asamasi: false,
-            loss_gecmisi: Vec::new(),
-            val_loss_gecmisi: Vec::new(),
-            durum_mesaji: "TÜRK Model Zoo hazır.".into(),
-            hata: None,
-            egitim_rx: None,
+            studyo: studyo::Studyo::yeni(ayarlar.son_betik.as_deref()),
+            kapanis_onayi: false,
+            kapanisa_izin: false,
             loglar,
             sohbet,
             girdi: String::new(),
@@ -538,48 +527,6 @@ impl TurkSistemGui {
         (VEKIL_TARAMA_SURE.as_secs_f32() - gecen).max(0.0)
     }
 
-    fn mnist_modeli_mi(&self) -> bool {
-        self.secili_model.starts_with("mnist")
-    }
-
-    fn egitimi_baslat(&mut self) {
-        if self.egitim_calisiyor {
-            return;
-        }
-        if self.mnist_modeli_mi() && self.csv_yolu.trim().is_empty() {
-            self.hata = Some("MNIST için mnist_train.csv gerekli.".into());
-            return;
-        }
-
-        self.hata = None;
-        self.egitim_calisiyor = true;
-        self.epoch_ilerleme = 0.0;
-        self.guncel_epoch = 0;
-        self.indeksleme_satir = 0;
-        self.egitim_asamasi = false;
-        self.loss_gecmisi.clear();
-        self.val_loss_gecmisi.clear();
-        self.durum_mesaji = format!("Eğitim: {}...", self.secili_model);
-        self.log_ekle(format!("▸ Eğitim başlatıldı: {}", self.secili_model));
-
-        let (tx, rx) = mpsc::channel();
-        self.egitim_rx = Some(rx);
-        let model_id = self.secili_model.clone();
-        let csv = if self.mnist_modeli_mi() {
-            Some(self.csv_yolu.clone())
-        } else {
-            None
-        };
-
-        thread::spawn(move || {
-            let mut dil = TurkDil::new();
-            dil.egitim_kanali_ayarla(tx.clone());
-            if let Err(e) = dil.zoo_betik_calistir(&model_id, csv.as_deref()) {
-                let _ = tx.send(EgitimIlerleme::Hata(e.to_string()));
-            }
-        });
-    }
-
     fn dalga_hiz_carpani(&self) -> f32 {
         let yuk = self.sistem_yuku_ortalama();
         let yuk_carp = 1.0 + yuk * 2.2;
@@ -591,7 +538,7 @@ impl TurkSistemGui {
             2.6
         } else if self.turk_dusunuyor {
             3.2
-        } else if self.egitim_calisiyor {
+        } else if self.studyo.egitim_suruyor() {
             1.6
         } else {
             1.0
@@ -970,85 +917,36 @@ impl TurkSistemGui {
     }
 
     fn egitim_guncelle(&mut self, ctx: &egui::Context) {
-        let mut bitti = false;
-        let mut yenile = false;
-        let mut log_satirlari: Vec<String> = Vec::new();
-
-        if let Some(rx) = self.egitim_rx.as_ref() {
-            while let Ok(msg) = rx.try_recv() {
-                match msg {
-                    EgitimIlerleme::Indeksleme { satir } => {
-                        self.indeksleme_satir = satir;
-                        self.durum_mesaji = if satir == 0 {
-                            "Doğrulama seti yükleniyor...".into()
-                        } else {
-                            format!("CSV indeksleniyor: {satir} satır")
-                        };
-                        yenile = true;
-                    }
-                    EgitimIlerleme::Durum { mesaj } => {
-                        self.durum_mesaji = mesaj.clone();
-                        log_satirlari.push(mesaj);
-                        yenile = true;
-                    }
-                    EgitimIlerleme::Epoch {
-                        epoch,
-                        toplam,
-                        train_loss,
-                        val_loss,
-                    } => {
-                        self.egitim_asamasi = true;
-                        self.toplam_epoch = toplam;
-                        self.guncel_epoch = epoch;
-                        self.epoch_ilerleme = epoch as f32 / toplam.max(1) as f32;
-                        self.loss_gecmisi.push(train_loss);
-                        if let Some(v) = val_loss {
-                            self.val_loss_gecmisi.push(v);
-                        }
-                        let satir = format!("Epoch {epoch}/{toplam} loss={train_loss:.4}");
-                        self.durum_mesaji = satir.clone();
-                        log_satirlari.push(satir);
-                        yenile = true;
-                    }
-                    EgitimIlerleme::Tamamlandi {
-                        epoch_sayisi,
-                        en_iyi_train,
-                        en_iyi_val,
-                    } => {
-                        self.durum_mesaji = format!("Tamamlandı — {epoch_sayisi} epoch");
-                        log_satirlari.push(format!(
-                            "En iyi: loss={en_iyi_train:.6}{}",
-                            en_iyi_val
-                                .map(|v| format!(", val={v:.6}"))
-                                .unwrap_or_default()
-                        ));
-                        self.epoch_ilerleme = 1.0;
-                        self.guncel_epoch = epoch_sayisi;
-                        bitti = true;
-                        yenile = true;
-                    }
-                    EgitimIlerleme::Hata(e) => {
-                        self.hata = Some(e.clone());
-                        log_satirlari.push(format!("HATA: {e}"));
-                        bitti = true;
-                    }
-                }
-            }
-        }
-
-        for satir in log_satirlari {
+        let (yenile, loglar) = self.studyo.guncelle();
+        for satir in loglar {
             self.log_ekle(satir);
         }
-
-        if bitti {
-            self.egitim_calisiyor = false;
-            self.egitim_rx = None;
-        }
+        self.son_betigi_hatirla();
         if yenile {
             ctx.request_repaint();
         }
-        if self.egitim_calisiyor {
-            ctx.request_repaint_after(ANIMASYON_ARALIGI);
+    }
+
+    /// Stüdyoda açık betiğin yolu değiştiyse bir sonraki açılış için hatırlanır.
+    fn son_betigi_hatirla(&mut self) {
+        if self.ayarlar.son_betik != self.studyo.yol {
+            self.ayarlar.son_betik = self.studyo.yol.clone();
+            self.ayarlari_kaydet();
+        }
+    }
+
+    /// Pencere kapatılmak istendiğinde kaydedilmemiş betik varsa sorar.
+    fn kapanisi_denetle(&mut self, ctx: &egui::Context) {
+        if !ctx.input(|i| i.viewport().close_requested()) {
+            return;
+        }
+        if self.studyo.degisti() && !self.kapanisa_izin {
+            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+            self.kapanis_onayi = true;
+            self.alana_git(Alan::Egitim);
+        } else {
+            // Pencere kapanıyor: arka planda eğitim süreci kalmasın
+            self.studyo.kapanirken();
         }
     }
 
@@ -1224,14 +1122,6 @@ impl TurkSistemGui {
         }
     }
 
-    fn model_sec(&mut self, id: &str) {
-        if self.egitim_calisiyor {
-            return;
-        }
-        self.secili_model = id.to_string();
-        self.hata = None;
-    }
-
     fn palet_ac(&mut self) {
         self.palet_acik = true;
         self.palet_sorgu.clear();
@@ -1245,12 +1135,12 @@ impl TurkSistemGui {
             E::AlanaGit(a) => self.alana_git(a),
             E::KomutDoldur(k) => self.komut_hazirla(k),
             E::ModelSec(id) => {
-                self.model_sec(id);
+                self.studyo.zoo_ac(id);
                 self.alana_git(Alan::Egitim);
             }
             E::EgitimBaslat => {
                 self.alana_git(Alan::Egitim);
-                self.egitimi_baslat();
+                self.studyo.calistir(false);
             }
             E::TemaDegistir => self.tema_ayarla(ctx, self.ayarlar.tema.diger()),
             E::AsistanPaneli => self.asistan_paneli_degistir(),
@@ -1287,6 +1177,28 @@ impl TurkSistemGui {
                 if let Some(a) = Alan::siradan(i + 1) {
                     self.alana_git(a);
                 }
+            }
+        }
+
+        // Eğitim Stüdyosu: Ctrl+S kaydet, Ctrl+Shift+S farklı kaydet, Ctrl+O aç,
+        // Ctrl+Enter ya da F5 çalıştır, Shift+F5 denetle
+        if self.alan == Alan::Egitim && !self.palet_acik {
+            let kisayol = |m, k| ctx.input_mut(|i| i.consume_key(m, k));
+            if kisayol(Modifiers::COMMAND | Modifiers::SHIFT, Key::S) {
+                self.studyo.kaydet(true);
+                self.son_betigi_hatirla();
+            } else if kisayol(Modifiers::COMMAND, Key::S) {
+                self.studyo.kaydet(false);
+                self.son_betigi_hatirla();
+            }
+            if kisayol(Modifiers::COMMAND, Key::O) {
+                self.studyo.dosya_ac_diyalogu();
+                self.son_betigi_hatirla();
+            }
+            if kisayol(Modifiers::SHIFT, Key::F5) {
+                self.studyo.calistir(true);
+            } else if kisayol(Modifiers::COMMAND, Key::Enter) || kisayol(Modifiers::NONE, Key::F5) {
+                self.studyo.calistir(false);
             }
         }
     }
@@ -1360,6 +1272,7 @@ impl eframe::App for TurkSistemGui {
         }
         self.kisayollar(ctx);
         self.olcek_esitle(ctx);
+        self.kapanisi_denetle(ctx);
 
         ctx.request_repaint_after(ANIMASYON_ARALIGI);
 

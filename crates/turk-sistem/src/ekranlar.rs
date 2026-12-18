@@ -21,7 +21,11 @@ const KOMUT_GIRDI_ID: &str = "turk_komut_kutusu";
 // ── Küçük yapı taşları ─────────────────────────────────────────────────────────
 
 /// Standart kart: yüzey rengi, ince kenar, yuvarlak köşe.
-fn kart<R>(ui: &mut egui::Ui, r: &Renkler, icerik: impl FnOnce(&mut egui::Ui) -> R) -> R {
+pub(super) fn kart<R>(
+    ui: &mut egui::Ui,
+    r: &Renkler,
+    icerik: impl FnOnce(&mut egui::Ui) -> R,
+) -> R {
     egui::Frame::NONE
         .fill(r.yuzey)
         .stroke(Stroke::new(1.0, r.kenar))
@@ -82,7 +86,7 @@ fn tiklanir_kart(
     yanit
 }
 
-fn bolum_basligi(ui: &mut egui::Ui, r: &Renkler, metin: &str) {
+pub(super) fn bolum_basligi(ui: &mut egui::Ui, r: &Renkler, metin: &str) {
     ui.label(
         RichText::new(metin)
             .size(yazi::BOLUM_BASLIGI)
@@ -91,15 +95,20 @@ fn bolum_basligi(ui: &mut egui::Ui, r: &Renkler, metin: &str) {
     );
 }
 
-fn ikincil(ui: &mut egui::Ui, r: &Renkler, metin: impl Into<String>) {
+pub(super) fn ikincil(ui: &mut egui::Ui, r: &Renkler, metin: impl Into<String>) {
     ui.add(egui::Label::new(RichText::new(metin).color(r.metin_ikincil)).wrap());
 }
 
-fn soluk(ui: &mut egui::Ui, r: &Renkler, metin: impl Into<String>) {
+pub(super) fn soluk(ui: &mut egui::Ui, r: &Renkler, metin: impl Into<String>) {
     ui.add(egui::Label::new(RichText::new(metin).small().color(r.metin_soluk)).wrap());
 }
 
-fn birincil_dugme(ui: &mut egui::Ui, r: &Renkler, metin: &str, etkin: bool) -> egui::Response {
+pub(super) fn birincil_dugme(
+    ui: &mut egui::Ui,
+    r: &Renkler,
+    metin: &str,
+    etkin: bool,
+) -> egui::Response {
     ui.add_enabled(
         etkin,
         egui::Button::new(RichText::new(metin).strong().color(r.vurgu_ustu))
@@ -124,7 +133,7 @@ fn oran_cubugu(ui: &mut egui::Ui, r: &Renkler, oran: f32, renk: Color32, yuksekl
 
 /// Küçük renkli etiket (durum çipi). Elle çizilir: çevresindeki düzen ne olursa
 /// olsun yüksekliği sabit kalır.
-fn cip(ui: &mut egui::Ui, r: &Renkler, metin: &str, renk: Color32) {
+pub(super) fn cip(ui: &mut egui::Ui, r: &Renkler, metin: &str, renk: Color32) {
     let galley = ui.painter().layout_no_wrap(
         metin.to_string(),
         egui::FontId::proportional(yazi::KUCUK),
@@ -138,7 +147,7 @@ fn cip(ui: &mut egui::Ui, r: &Renkler, metin: &str, renk: Color32) {
         .galley(rect.center() - galley.size() / 2.0, galley, renk);
 }
 
-fn durum_noktasi(ui: &mut egui::Ui, renk: Color32) {
+pub(super) fn durum_noktasi(ui: &mut egui::Ui, renk: Color32) {
     let (rect, _) = ui.allocate_exact_size(egui::vec2(8.0, 8.0), Sense::hover());
     ui.painter().circle_filled(rect.center(), 4.0, renk);
 }
@@ -501,13 +510,10 @@ impl TurkSistemGui {
                     String::new()
                 };
                 (r.uyari, format!("TÜRK düşünüyor{ek}"))
-            } else if self.egitim_calisiyor {
+            } else if self.studyo.calisiyor() {
                 (
                     r.bilgi,
-                    format!(
-                        "Eğitim: {} · epoch {}/{}",
-                        self.secili_model, self.guncel_epoch, self.toplam_epoch
-                    ),
+                    format!("Stüdyo: {} · {}", self.studyo.ad(), self.studyo.durum),
                 )
             } else if self.ses_dinliyor {
                 (r.uyari, "Dinleniyor…".to_string())
@@ -906,12 +912,17 @@ impl TurkSistemGui {
         if self.alan == Alan::Asistan {
             return self.sohbet_ve_kutu(ui, ctx);
         }
+        if self.alan == Alan::Egitim {
+            // Stüdyo kendi kaydırma alanlarını yönetir (editör, sekmeler)
+            self.egitim_alani(ui, ctx);
+            return None;
+        }
         egui::ScrollArea::vertical()
             .id_salt(("turk_alan", self.alan.sira()))
             .auto_shrink([false, false])
             .show(ui, |ui| match self.alan {
                 Alan::AnaSayfa => self.ana_sayfa(ui),
-                Alan::Egitim => self.egitim_alani(ui),
+                Alan::Egitim => {}
                 Alan::Sistem => self.sistem_alani(ui),
                 Alan::Notlar => self.notlar_alani(ui),
                 Alan::Rehber => self.rehber_alani(ui),
@@ -1062,25 +1073,40 @@ impl TurkSistemGui {
         ui.columns(2, |s| {
             kart(&mut s[0], &r, |ui| {
                 bolum_basligi(ui, &r, "Son eğitim");
-                if self.loss_gecmisi.is_empty() {
-                    soluk(
-                        ui,
-                        &r,
-                        "Henüz eğitim yok. Eğitim Stüdyosu'nda bir model seçip ▶ Eğit'e bas.",
-                    );
+                if self.studyo.kayiplar.is_empty() {
+                    match self.studyo.gecmis.kayitlar.first() {
+                        Some(k) => soluk(
+                            ui,
+                            &r,
+                            format!(
+                                "Son çalıştırma: {} · {} · {} epoch{}",
+                                k.zaman,
+                                k.betik,
+                                k.epoch,
+                                k.en_iyi_kayip
+                                    .map(|v| format!(" · en iyi kayıp {v:.4}"))
+                                    .unwrap_or_default()
+                            ),
+                        ),
+                        None => soluk(
+                            ui,
+                            &r,
+                            "Henüz eğitim yok. Eğitim Stüdyosu'nda bir betik açıp ▶ Çalıştır'a bas.",
+                        ),
+                    }
                 } else {
                     ikincil(
                         ui,
                         &r,
                         format!(
                             "{} · epoch {}/{} · son kayıp {:.4}",
-                            self.secili_model,
-                            self.guncel_epoch,
-                            self.toplam_epoch,
-                            self.loss_gecmisi.last().copied().unwrap_or_default()
+                            self.studyo.ad(),
+                            self.studyo.guncel_epoch,
+                            self.studyo.toplam_epoch,
+                            self.studyo.kayiplar.last().copied().unwrap_or_default()
                         ),
                     );
-                    self.kayip_grafigi(ui, 120.0, false);
+                    kayip_grafigi(ui, &r, &self.studyo.kayiplar, &self.studyo.dogrulama, 120.0, false);
                 }
                 if ui.button("Eğitim Stüdyosu'nu aç").clicked() {
                     eylem = Some(0);
@@ -1149,7 +1175,7 @@ impl TurkSistemGui {
             format!("Çalışıyor {arac}")
         } else if self.turk_dusunuyor {
             "Asistan çalışıyor".into()
-        } else if self.egitim_calisiyor {
+        } else if self.studyo.egitim_suruyor() {
             "Eğitim sürüyor".into()
         } else {
             "Beklemede".into()
@@ -1160,157 +1186,6 @@ impl TurkSistemGui {
             durum,
             egui::FontId::proportional(yazi::KUCUK),
             r.metin_ikincil,
-        );
-    }
-
-    fn kayip_grafigi(&self, ui: &mut egui::Ui, yukseklik: f32, eksenler: bool) {
-        let r = self.renk;
-        let pts: PlotPoints = self
-            .loss_gecmisi
-            .iter()
-            .enumerate()
-            .map(|(i, &y)| [i as f64 + 1.0, y])
-            .collect();
-        let mut plot = Plot::new(("turk_kayip", eksenler))
-            .height(yukseklik)
-            .allow_zoom(false)
-            .allow_drag(false)
-            .allow_scroll(false)
-            .show_axes([eksenler, eksenler]);
-        if eksenler {
-            plot = plot
-                .legend(Legend::default())
-                .x_axis_label("epoch")
-                .y_axis_label("kayıp");
-        }
-        plot.show(ui, |p| {
-            p.line(Line::new("eğitim kaybı", pts).color(r.vurgu).width(2.0_f32));
-            if !self.val_loss_gecmisi.is_empty() {
-                let v: PlotPoints = self
-                    .val_loss_gecmisi
-                    .iter()
-                    .enumerate()
-                    .map(|(i, &y)| [i as f64 + 1.0, y])
-                    .collect();
-                p.line(Line::new("doğrulama kaybı", v).color(r.tunc).width(2.0_f32));
-            }
-        });
-    }
-
-    fn egitim_alani(&mut self, ui: &mut egui::Ui) {
-        let r = self.renk;
-        bolum_basligi(ui, &r, "1. Model seç");
-        ui.add_space(bosluk::XS);
-        let mut secilen = None;
-        ui.columns(rehber::ZOO_MODELLERI.len(), |s| {
-            for (i, m) in rehber::ZOO_MODELLERI.iter().enumerate() {
-                let secili = self.secili_model == m.id;
-                let y = tiklanir_kart(&mut s[i], &r, secili, |ui| {
-                    ui.horizontal(|ui| {
-                        ui.label(RichText::new(m.baslik).strong().color(r.metin));
-                        if secili {
-                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                ui.label(RichText::new("✔ seçili").small().color(r.vurgu));
-                            });
-                        }
-                    });
-                    ui.add(
-                        egui::Label::new(RichText::new(m.aciklama).color(r.metin_ikincil)).wrap(),
-                    );
-                    ui.add(
-                        egui::Label::new(RichText::new(m.veri).small().color(r.metin_soluk)).wrap(),
-                    );
-                });
-                if y.clicked() {
-                    secilen = Some(m.id);
-                }
-            }
-        });
-        if let Some(id) = secilen {
-            self.model_sec(id);
-        }
-        ui.add_space(bosluk::L);
-
-        let mut adim = 2;
-        if self.mnist_modeli_mi() {
-            bolum_basligi(ui, &r, "2. Veri");
-            ui.horizontal(|ui| {
-                let w = (ui.available_width() - 110.0).max(200.0);
-                ui.add(
-                    egui::TextEdit::singleline(&mut self.csv_yolu)
-                        .hint_text("mnist_train.csv dosyasının yolu")
-                        .desired_width(w),
-                );
-                if ui.button("Gözat…").clicked() {
-                    if let Some(p) = rfd::FileDialog::new()
-                        .add_filter("CSV", &["csv"])
-                        .pick_file()
-                    {
-                        self.csv_yolu = p.display().to_string();
-                    }
-                }
-            });
-            soluk(ui, &r, "785 sütun: önce etiket, sonra 784 piksel.");
-            ui.add_space(bosluk::L);
-            adim = 3;
-        }
-
-        bolum_basligi(ui, &r, &format!("{adim}. Eğit"));
-        ui.horizontal(|ui| {
-            if birincil_dugme(ui, &r, "▶ Eğit", !self.egitim_calisiyor).clicked() {
-                self.egitimi_baslat();
-            }
-            ui.label(RichText::new(&self.durum_mesaji).color(r.metin_ikincil));
-        });
-        if self.egitim_calisiyor && !self.egitim_asamasi {
-            let t = if self.indeksleme_satir == 0 {
-                "Veri hazırlanıyor…".to_string()
-            } else {
-                format!("İndeks: {} satır", self.indeksleme_satir)
-            };
-            ui.add(egui::ProgressBar::new(0.0).animate(true).text(t));
-        }
-        if self.egitim_asamasi || self.guncel_epoch > 0 {
-            // Erken durdurma varsa eğitim üst sınırdan önce biter: bitince yalnızca
-            // tamamlanan epoch sayısı yazılır.
-            let metin = if self.egitim_calisiyor {
-                format!("Epoch {}/{}", self.guncel_epoch, self.toplam_epoch)
-            } else {
-                format!("Tamamlandı · {} epoch", self.guncel_epoch)
-            };
-            ui.add(
-                egui::ProgressBar::new(self.epoch_ilerleme)
-                    .fill(karistir(r.yuzey_ust, r.vurgu, 0.55))
-                    .text(RichText::new(metin).color(r.metin)),
-            );
-        }
-        if let Some(h) = &self.hata {
-            ui.label(RichText::new(format!("✗ {h}")).color(r.hata));
-        }
-        ui.add_space(bosluk::L);
-
-        kart(ui, &r, |ui| {
-            bolum_basligi(ui, &r, "Kayıp eğrisi");
-            if self.loss_gecmisi.is_empty() {
-                let (rect, _) =
-                    ui.allocate_exact_size(egui::vec2(ui.available_width(), 220.0), Sense::hover());
-                ui.painter().text(
-                    rect.center(),
-                    egui::Align2::CENTER_CENTER,
-                    "Eğitim başlayınca kayıp (loss) eğrisi burada çizilir.\nEğri düştükçe model öğreniyor demektir.",
-                    egui::FontId::proportional(yazi::GOVDE),
-                    r.metin_soluk,
-                );
-            } else {
-                self.kayip_grafigi(ui, 280.0, true);
-            }
-        });
-        ui.add_space(bosluk::M);
-        soluk(
-            ui,
-            &r,
-            "Kendi modelini TÜRK dilinde yazmak için examples/ klasöründeki .turk dosyalarına bak; \
-             PowerShell'de «cargo run -- calistir examples/basit_model.turk» ile çalıştırabilirsin.",
         );
     }
 
@@ -1638,22 +1513,22 @@ impl TurkSistemGui {
                 ikincil(
                     ui,
                     &r,
-                    "Eğitim Stüdyosu'nda bir model seçip ▶ Eğit'e bas. Kayıp (loss) eğrisi \
-                     düştükçe model öğreniyor demektir. İlk deneme için XOR'u seç.",
+                    "Eğitim Stüdyosu bir TÜRK betiği editörüdür: betiği aç ya da yaz, ▶ Çalıştır'a \
+                     bas. Kayıp (loss) eğrisi düştükçe model öğreniyor demektir. «Aç» bir hazır \
+                     modelin betiğini editöre koyar; ilk deneme için XOR'u aç.",
                 );
                 ui.add_space(bosluk::S);
                 for m in rehber::ZOO_MODELLERI {
                     let aciklama = format!("{}\nVeri: {}", m.aciklama, m.veri);
-                    if rehber_karti(ui, &r, m.baslik, &aciklama, None, None, Some("Seç")) {
+                    if rehber_karti(ui, &r, m.baslik, &aciklama, None, None, Some("Aç")) {
                         model_sec = Some(m.id);
                     }
                 }
                 soluk(
                     ui,
                     &r,
-                    "Kendi modelini TÜRK dilinde yazmak için examples/ klasöründeki .turk \
-                     dosyalarına bak; PowerShell'de «cargo run -- calistir \
-                     examples/basit_model.turk» ile çalıştırabilirsin.",
+                    "Stüdyoda Ctrl+S kaydeder, Ctrl+Enter (ya da F5) çalıştırır, Shift+F5 \
+                     eğitim yapmadan denetler (turk check). Hatalar kendi satırında gösterilir.",
                 );
             }
             RehberSekme::Ozellikler => {
@@ -1667,8 +1542,8 @@ impl TurkSistemGui {
             self.komut_hazirla(ornek);
         }
         if let Some(id) = model_sec {
-            self.model_sec(id);
-            self.log_ekle(format!("▸ Rehber: model seçildi — {id}"));
+            self.studyo.zoo_ac(id);
+            self.log_ekle(format!("▸ Rehber: model betiği açıldı — {id}"));
             self.alana_git(Alan::Egitim);
         }
         if turu_baslat {
@@ -2189,4 +2064,48 @@ impl TurkSistemGui {
             }
         }
     }
+}
+
+/// Eğitim (ve varsa doğrulama) kaybı eğrisi.
+pub(super) fn kayip_grafigi(
+    ui: &mut egui::Ui,
+    r: &Renkler,
+    kayiplar: &[f64],
+    dogrulama: &[f64],
+    yukseklik: f32,
+    eksenler: bool,
+) {
+    let noktalar = |v: &[f64]| -> PlotPoints {
+        v.iter()
+            .enumerate()
+            .map(|(i, &y)| [i as f64 + 1.0, y])
+            .collect()
+    };
+    let mut plot = Plot::new(("turk_kayip", eksenler))
+        .height(yukseklik)
+        .allow_zoom(false)
+        .allow_drag(false)
+        .allow_scroll(false)
+        .show_grid([eksenler, eksenler])
+        .show_axes([eksenler, eksenler]);
+    if eksenler {
+        plot = plot
+            .legend(Legend::default())
+            .x_axis_label("epoch")
+            .y_axis_label("kayıp");
+    }
+    plot.show(ui, |p| {
+        p.line(
+            Line::new("eğitim kaybı", noktalar(kayiplar))
+                .color(r.vurgu)
+                .width(2.0_f32),
+        );
+        if !dogrulama.is_empty() {
+            p.line(
+                Line::new("doğrulama kaybı", noktalar(dogrulama))
+                    .color(r.tunc)
+                    .width(2.0_f32),
+            );
+        }
+    });
 }

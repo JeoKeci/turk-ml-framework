@@ -57,7 +57,7 @@ impl Alan {
     pub fn aciklama(self) -> &'static str {
         match self {
             Alan::AnaSayfa => "Sistemin özeti, son etkinlik ve hızlı eylemler.",
-            Alan::Egitim => "Hazır bir model seç, eğit ve kayıp eğrisini canlı izle.",
+            Alan::Egitim => "TÜRK betiğini yaz ya da aç, denetle, eğit; modeli kaydet ve tahmin dene.",
             Alan::Asistan => {
                 "TÜRK'le Türkçe konuş; dosya yazan ya da komut çalıştıran her işlem önce onayını ister."
             }

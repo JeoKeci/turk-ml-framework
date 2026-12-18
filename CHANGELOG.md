@@ -14,8 +14,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   eylemler, son etkinlik, son eğitim ve notlar), Eğitim Stüdyosu, Asistan, Sistem (kaynaklar,
   Vekil, filtreli günlük), Notlar ve hafıza (not listesi, notlarda arama, semantik bellek),
   Rehber ve Ayarlar. Asistan sağda her ekrandan açılan bir panel (`Ctrl+J`) ya da tam ekran.
-  **Komut paleti** (`Ctrl+K`): ekranlara gider, 12 aracın örnek komutunu hazırlar, model seçer,
-  eğitimi başlatır, temayı değiştirir; arama Türkçe harflere duyarsız, eşleşme yoksa yazılanı
+  **Komut paleti** (`Ctrl+K`): ekranlara gider, 12 aracın örnek komutunu hazırlar, model
+  betiğini açar, eğitimi başlatır, temayı değiştirir; arama Türkçe harflere duyarsız, eşleşme yoksa yazılanı
   asistana gönderir. Ekranlar arasında `Ctrl+1` … `Ctrl+7`. Renk, yazı boyutu ve boşluklar tek
   yerde (`turk_sistem::arayuz::tasarim`); **açık ve koyu tema** aynı kodla çizilir ve testler
   her metin renginin zeminde okunur kaldığını (WCAG karşıtlık oranı) denetler. **Ayarlar**
@@ -26,6 +26,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Windows'ta kod ve günlükler artık Segoe UI yerine Consolas ile (eş aralıklı) yazılır.
   Notlarda arama (ekran ve `hafiza_tara` aracı) Türkçe harflere duyarsız: «ışık» «IŞIK»ı,
   «egitim» «Eğitim»i bulur. Ölçülemeyen disk değeri ana sayfada 0% yerine «—» gösterilir.
+- **Kokpit: Eğitim Stüdyosu** — Kokpit'in Eğitim ekranı üç hazır model arasından seçim yapan
+  bir düğmeden, terminal açmadan TÜRK betiği yazılıp eğitilen bir stüdyoya dönüştü. Satır
+  numaralı ve renklendirilmiş **betik editörü**: Yeni, Aç (`Ctrl+O`), Kaydet (`Ctrl+S`), Farklı
+  kaydet (`Ctrl+Shift+S`); veri gerektirmeyen örnekler ve Model Zoo betikleri (zoo önbelleğinin
+  üzerine yazılmasın diye adsız kopya olarak) tek tıkla açılır, son açık betik bir sonraki
+  açılışta yeniden yüklenir. Yazarken sözdizimi ve ad denetimi kendiliğinden yapılır;
+  **hatalar kendi satırında** kırmızı vurgu ve satır sonundaki mesajla, ayrıca Sorunlar
+  sekmesinde gösterilir (tıklanınca o satıra gidilir). **Denetle** (`Shift+F5`) `turk check`
+  ile aynı denetimi yapar; **▶ Çalıştır** (`Ctrl+Enter` / `F5`) betiği ayrı bir işçi süreçte, betiğin
+  dizininde çalıştırır (göreli `veri_yukle` / `kaydet` yolları betiğin yanını gösterir; Kokpit'in
+  kendi çalışma dizini değişmez), **■ Durdur** ile eğitim yarıda kesilebilir, çalışan satırı
+  vurgular, eğitim ve doğrulama **kayıp eğrisini** canlı çizer; konumsuz çalışma hatası
+  o sırada çalışan komutun satırına yazılır. **Veri** sekmesi betikteki ya da seçilen CSV'nin
+  ilk 20 satırını gösterir (ayraç ve başlık satırı kendiliğinden bulunur) ve seçilen dosyayı
+  betikteki `veri_yukle` yoluna yazabilir. **Model ve tahmin**: son çalıştırmanın modeli
+  kaydedilir ya da kaydedilmiş bir model yüklenir, mimarisi görülür, `0 1; 1 0` gibi yazılan
+  örneklerle tahmin denenir. **Geçmiş**: her çalıştırmanın epoch, son ve en iyi kayıp, doğrulama
+  ve süre özeti `~/.turk/sistem/egitim_gecmisi.json`'da (son 50) tutulur. Kaydedilmemiş betikle
+  başka betik açarken ya da pencereyi kapatırken onay sorulur.
 - **Kokpit Rehberi** — masaüstü Kokpit'i ilk kez açan birine neler yapabildiğini gösterir.
   İlk açılışta 5 adımlık bir tanıtım turu (ekranın bölümlerini sırayla vurgular, geçilebilir;
   bir kez gösterilir). Rehber ekranı ya da `rehber` / `yardım` komutu üç sekme açar: 12 aracın her biri için açıklama, örnek komut, "onay ister / anında" etiketi ve

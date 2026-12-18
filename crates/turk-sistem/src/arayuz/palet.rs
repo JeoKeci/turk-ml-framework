@@ -13,7 +13,7 @@ pub enum PaletEylemi {
     AlanaGit(Alan),
     /// Örnek komutu asistanın komut kutusuna koyar (Enter'la çalışır).
     KomutDoldur(&'static str),
-    /// Modeli seçer ve Eğitim Stüdyosu'nu açar.
+    /// Model Zoo betiğini Eğitim Stüdyosu'nda açar.
     ModelSec(&'static str),
     EgitimBaslat,
     TemaDegistir,
@@ -75,10 +75,10 @@ pub fn tum_ogeler() -> Vec<PaletOgesi> {
         ));
     }
     v.push(PaletOgesi::yeni(
-        "Eğitimi başlat",
-        "Seçili hazır modeli eğitir.",
+        "Betiği çalıştır",
+        "Eğitim Stüdyosu'ndaki betiği çalıştırır (egit varsa eğitir).",
         "eylem",
-        "egit calistir train",
+        "egitim baslat calistir train",
         PaletEylemi::EgitimBaslat,
     ));
     v.push(PaletOgesi::yeni(

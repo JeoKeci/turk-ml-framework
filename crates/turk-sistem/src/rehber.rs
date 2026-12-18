@@ -117,9 +117,9 @@ pub struct Ozellik {
 
 pub const OZELLIKLER: &[Ozellik] = &[
     Ozellik {
-        baslik: "Model eğitimi",
-        aciklama: "Hazır modellerden birini seçip eğitir; kayıp (loss) grafiği canlı çizilir.",
-        nasil: "Eğitim Stüdyosu'nda model seç, ▶ Eğit'e bas.",
+        baslik: "Eğitim Stüdyosu",
+        aciklama: "TÜRK betiklerini yazdığın, denetlediğin ve çalıştırdığın editör. Hatalar kendi satırında gösterilir; eğitim sürerken kayıp (loss) eğrisi canlı çizilir. CSV önizleme, model kaydet/yükle, tahmin deneme ve eğitim geçmişi de burada.",
+        nasil: "Eğitim Stüdyosu'nda «Örnekler»den XOR'u aç, ▶ Çalıştır'a (Ctrl+Enter) bas. Ctrl+S kaydeder, Shift+F5 eğitim yapmadan denetler.",
     },
     Ozellik {
         baslik: "Onay pencereleri",
@@ -220,7 +220,7 @@ pub const TUR: &[TurAdimi] = &[
     TurAdimi {
         hedef: TurHedefi::Orta,
         baslik: "Çalışma alanı",
-        metin: "Seçtiğin ekran burada açılır. İlk deneme için Eğitim Stüdyosu'nda XOR modelini seçip ▶ Eğit'e bas: veri gerektirmez, saniyeler içinde biter.",
+        metin: "Seçtiğin ekran burada açılır. İlk deneme için Eğitim Stüdyosu'nda «Örnekler»den XOR'u açıp ▶ Çalıştır'a bas: veri gerektirmez, saniyeler içinde biter.",
     },
     TurAdimi {
         hedef: TurHedefi::Sag,

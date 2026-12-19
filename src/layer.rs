@@ -9,6 +9,10 @@ use std::fmt;
 
 /// Katman özellikleri
 use crate::dtype::Float;
+
+/// Geri yayılım sonucu: girdi, ağırlık ve bias gradyanları.
+pub type KatmanGradyanlari = (Array2<Float>, Array2<Float>, Array2<Float>);
+
 pub trait Layer: fmt::Debug + Send + Sync {
     /// İleri yayılım
     fn forward(&mut self, input: &ArrayView2<Float>) -> Result<Array2<Float>>;
@@ -91,6 +95,18 @@ pub trait Layer: fmt::Debug + Send + Sync {
     /// Serileştirme için ek sayısal metadata (CNN boyutları vb.)
     fn layer_metadata(&self) -> HashMap<String, Float> {
         HashMap::new()
+    }
+
+    /// Kayıbın aktivasyon girdisine (z) göre gradyanı hazır verildiğinde geri
+    /// yayılım; aktivasyon türevi atlanır. Model bunu softmax + çapraz entropi
+    /// ve sigmoid + ikili çapraz entropi için kullanır (`Loss::logit_gradyani`).
+    /// Varsayılan `None`: katman bunu desteklemez, model `backward`'a düşer.
+    fn backward_logit(
+        &self,
+        _input: &ArrayView2<Float>,
+        _grad_z: &ArrayView2<Float>,
+    ) -> Option<Result<KatmanGradyanlari>> {
+        None
     }
 
     /// Katman, çıkarım modunda [`Layer::gpu_ileri`] ile tamamen GPU'da
@@ -193,6 +209,19 @@ impl Dense {
             gpu_agirlik: None,
         })
     }
+
+    /// Aktivasyon girdisine göre gradyandan (`dz`) girdi, ağırlık ve bias
+    /// gradyanları, etkin cihazda.
+    fn dz_gradyanlari(
+        &self,
+        input: &ArrayView2<Float>,
+        dz: &ArrayView2<Float>,
+    ) -> Result<KatmanGradyanlari> {
+        let grad_weights = crate::hesap::carp(&input.t(), dz)?;
+        let grad_biases = dz.sum_axis(Axis(0)).insert_axis(Axis(0));
+        let grad_input = crate::hesap::carp(dz, &self.weights.t())?;
+        Ok((grad_input, grad_weights, grad_biases))
+    }
 }
 
 impl Layer for Dense {
@@ -271,12 +300,15 @@ impl Layer for Dense {
             }
         }
 
-        // Gradyanlar, etkin cihazda
-        let grad_weights = crate::hesap::carp(&input.t(), &dz.view())?;
-        let grad_biases = dz.sum_axis(Axis(0)).insert_axis(Axis(0));
-        let grad_input = crate::hesap::carp(&dz.view(), &self.weights.t())?;
+        self.dz_gradyanlari(input, &dz.view())
+    }
 
-        Ok((grad_input, grad_weights, grad_biases))
+    fn backward_logit(
+        &self,
+        input: &ArrayView2<Float>,
+        grad_z: &ArrayView2<Float>,
+    ) -> Option<Result<KatmanGradyanlari>> {
+        Some(self.dz_gradyanlari(input, grad_z))
     }
 
     fn update(

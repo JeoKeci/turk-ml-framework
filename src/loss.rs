@@ -4,6 +4,7 @@ use ndarray::Array2;
 use serde::{Deserialize, Serialize};
 use std::fmt;
 
+use crate::aktivasyon::Activation;
 /// Loss trait'i
 use crate::dtype::Float;
 pub trait Loss: fmt::Debug + Send + Sync {
@@ -22,6 +23,22 @@ pub trait Loss: fmt::Debug + Send + Sync {
 
     /// Kayıp fonksiyonunu klonlar
     fn clone_box(&self) -> Box<dyn Loss>;
+
+    /// Son katmanın aktivasyonuyla birleşik türev: kaybın aktivasyon girdisine
+    /// (z) göre gradyanı. Softmax + çapraz entropi ve sigmoid + ikili çapraz
+    /// entropi için bu `p − y`'dir (aynı ölçekle). `gradient` ile aktivasyon
+    /// türevinin çarpımına eşittir, ama olasılığı kırpmaz: `gradient`
+    /// olasılığı 1e-7'de kırptığından, doğru sınıfın olasılığı bunun altına
+    /// düşen (kendinden emin yanlış) örneklerde zincir kuralı gradyanı `p / 1e-7`
+    /// oranında küçültür. Birleşik türevi olmayan çiftler için `None`.
+    fn logit_gradyani(
+        &self,
+        _aktivasyon: Activation,
+        _y_true: &ArrayView2<Float>,
+        _y_pred: &ArrayView2<Float>,
+    ) -> Option<Result<Array2<Float>>> {
+        None
+    }
 }
 
 /// Çapraz Entropi kayıp fonksiyonu
@@ -399,6 +416,19 @@ impl Loss for CategoricalCrossEntropy {
             .map_collect(|&y, &p| -y / p.clamp(epsilon, 1.0 - epsilon) / n))
     }
 
+    fn logit_gradyani(
+        &self,
+        aktivasyon: Activation,
+        y_true: &ArrayView2<Float>,
+        y_pred: &ArrayView2<Float>,
+    ) -> Option<Result<Array2<Float>>> {
+        if aktivasyon == Activation::Softmax {
+            Some(kategorik_logit_gradyani(y_true, y_pred))
+        } else {
+            None
+        }
+    }
+
     fn name(&self) -> &'static str {
         "categorical_crossentropy"
     }
@@ -435,6 +465,19 @@ impl Loss for BinaryCrossentropy {
         Ok((y_pred_clone.clone() - y_true)
             / (y_pred_clone.clone() * (1.0 - y_pred_clone))
             / y_true.len() as Float)
+    }
+
+    fn logit_gradyani(
+        &self,
+        aktivasyon: Activation,
+        y_true: &ArrayView2<Float>,
+        y_pred: &ArrayView2<Float>,
+    ) -> Option<Result<Array2<Float>>> {
+        if aktivasyon == Activation::Sigmoid {
+            Some(ikili_logit_gradyani(y_true, y_pred))
+        } else {
+            None
+        }
     }
 
     fn name(&self) -> &'static str {
@@ -476,6 +519,41 @@ fn seyrek_boyut(y_true: &ArrayView2<Float>, y_pred: &ArrayView2<Float>) -> Resul
     Ok(())
 }
 
+/// Softmax + kategorik çapraz entropi, z'ye göre: `(p·Σy − y) / n` (tek sıcak
+/// hedefte `(p − y) / n`); `n`, `gradient` ile aynı ölçek.
+fn kategorik_logit_gradyani(
+    y_true: &ArrayView2<Float>,
+    y_pred: &ArrayView2<Float>,
+) -> Result<Array2<Float>> {
+    ayni_boyut("Kategorik çapraz entropi", y_true, y_pred)?;
+    let n = y_true.len() as Float;
+    let satir_toplami = y_true.sum_axis(Axis(1)).insert_axis(Axis(1));
+    Ok((&satir_toplami * y_pred - y_true) / n)
+}
+
+/// Softmax + seyrek çapraz entropi, z'ye göre: `(p − tek_sıcak) / N`.
+fn seyrek_logit_gradyani(
+    y_true: &ArrayView2<Float>,
+    y_pred: &ArrayView2<Float>,
+) -> Result<Array2<Float>> {
+    seyrek_boyut(y_true, y_pred)?;
+    let mut grad = y_pred.to_owned();
+    for i in 0..y_true.nrows() {
+        let class = seyrek_sinif(y_true[[i, 0]], y_pred.ncols())?;
+        grad[[i, class]] -= 1.0;
+    }
+    Ok(grad / y_true.len() as Float)
+}
+
+/// Sigmoid + ikili çapraz entropi, z'ye göre: `(p − y) / n`.
+fn ikili_logit_gradyani(
+    y_true: &ArrayView2<Float>,
+    y_pred: &ArrayView2<Float>,
+) -> Result<Array2<Float>> {
+    ayni_boyut("İkili çapraz entropi", y_true, y_pred)?;
+    Ok((y_pred.to_owned() - y_true) / y_true.len() as Float)
+}
+
 /// Sparse Categorical Crossentropy
 #[derive(Debug, Serialize, Deserialize)]
 pub struct SparseCategoricalCrossentropy;
@@ -511,6 +589,19 @@ impl Loss for SparseCategoricalCrossentropy {
             grad[[i, class]] = -1.0 / y_pred[[i, class]];
         }
         Ok(grad / y_true.len() as Float)
+    }
+
+    fn logit_gradyani(
+        &self,
+        aktivasyon: Activation,
+        y_true: &ArrayView2<Float>,
+        y_pred: &ArrayView2<Float>,
+    ) -> Option<Result<Array2<Float>>> {
+        if aktivasyon == Activation::Softmax {
+            Some(seyrek_logit_gradyani(y_true, y_pred))
+        } else {
+            None
+        }
     }
 
     fn name(&self) -> &'static str {

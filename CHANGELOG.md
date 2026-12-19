@@ -318,6 +318,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Softmax / sigmoid + çapraz entropi: kendinden emin yanlış tahminde gradyan kayboluyordu** —
+  kayıp olasılığı 1e-7'de kırpıp `−y/p` döndürüyor, softmax Jacobian'ı (ya da sigmoid türevi)
+  bunu kırpılmamış `p` ile çarpıyordu. Doğru sınıfın olasılığı 1e-7'nin altına düşünce (logit
+  farkı ≈16'dan büyük) gradyan doğru değerin `p / 1e-7` katına iniyordu: fark 20'de ~1/50, 30'da
+  ~1e-6; sigmoid + ikili çapraz entropide f32'de σ(z) 1'e yuvarlanınca tam 0. Eğitim döngüsü
+  artık son katman Dense + softmax/sigmoid ve kayıp `capraz_entropi`, `seyrek_capraz_entropi` ya
+  da `ikili_capraz_entropi` olduğunda aktivasyon girdisine göre birleşik türevi (`p − y`, aynı
+  ölçekle) doğrudan kullanıyor (`Loss::logit_gradyani`, `Layer::backward_logit`). Olağan bölgede
+  sonuç değişmiyor (testler `model.rs`'de). GPU eğitim yolu (`hesap_egitim.wgsl`) aynı kalıbı
+  taşıyor; bu değişiklik ona dokunmuyor.
 - **Kokpit terminal paneli taşması** — uzun sohbet satırları sağ paneli genişletip orta paneli
   (REZONANS) eziyordu; satırlar artık balon içinde alt alta sarılıyor ve yan panellerin genişliği
   sınırlı. Hata ayıklama derlemesinde görünen turuncu "Unaligned" egui işareti kapatıldı.

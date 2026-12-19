@@ -26,7 +26,8 @@ use turk_sistem::otomasyon::notlar::{self, HafizaEslesme};
 use turk_sistem::rehber::{self, TurHedefi};
 use turk_sistem::{
     cpu_kullanim_guncelle, konusmayi_metne_cevir, whisper_hazir_mi, Kulak, SesSinyal, SistemVekili,
-    TurkSistem, VekilKomut, VekilOlay, TURK_VEKIL_OPTIMIZE_MESAJ, TURK_VEKIL_UYARI_MESAJ,
+    TurkSistem, VekilKomut, VekilOlay, TURK_VEKIL_ADAYSIZ_MESAJ, TURK_VEKIL_OPTIMIZE_MESAJ,
+    TURK_VEKIL_UYARI_MESAJ,
 };
 
 const ZINCIR_MUHUR_METIN: &str =
@@ -595,13 +596,18 @@ impl TurkSistemGui {
                 }) => {
                     self.kritik_yuk = true;
                     self.vekil_onay_bekliyor = !adaylar.is_empty();
+                    let uyari = if adaylar.is_empty() {
+                        TURK_VEKIL_ADAYSIZ_MESAJ
+                    } else {
+                        TURK_VEKIL_UYARI_MESAJ
+                    };
                     self.vekil_adaylari = adaylar;
                     self.log_ekle(format!(
                         "🚨 YÜKSEK YÜK — CPU:{cpu:.0}% RAM:{ram:.0}% Disk:{disk:.0}%"
                     ));
                     {
                         let mut g = self.sohbet.lock().expect("sohbet");
-                        g.push(("TÜRK".into(), TURK_VEKIL_UYARI_MESAJ.into()));
+                        g.push(("TÜRK".into(), uyari.into()));
                     }
                     ctx.request_repaint();
                 }

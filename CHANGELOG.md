@@ -318,6 +318,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Kokpit onay penceresi ve Vekil onayı sıkılaştırıldı** — onay penceresi kabuk komutunu,
+  yazılacak dosya içeriğini ve refaktör isteğini artık kısaltmadan, kaydırılabilir alanda
+  gösteriyor (önceden komutun yalnız ilk 200 karakteri görünüyordu, dosya yazmada yalnız yol ve
+  karakter sayısı). Dosya yazan adımlarda yazmaya izin verilen klasörler de listeleniyor. Vekil'in
+  bekleyen sonlandırması yalnız onay kelimelerinden oluşan mesajla («evet», «Evet, sonlandır»)
+  onaylanıyor; başka bir soruya verilen «evet, notu kaydet» artık süreç kapatmıyor. Yalnız disk
+  eşiği aşıldığında süreç sonlandırma önerilmiyor ve otonom mod süreç kapatmıyor; dolu disk süreç
+  kapatılarak boşalmaz
 - **Kokpit terminal paneli taşması** — uzun sohbet satırları sağ paneli genişletip orta paneli
   (REZONANS) eziyordu; satırlar artık balon içinde alt alta sarılıyor ve yan panellerin genişliği
   sınırlı. Hata ayıklama derlemesinde görünen turuncu "Unaligned" egui işareti kapatıldı.

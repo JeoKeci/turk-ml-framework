@@ -41,6 +41,26 @@ pub(super) struct Sozcuk {
     pub son: usize,
 }
 
+/// Yorum: `#` ya da `//` ile başlayıp satır sonuna kadar süren metin.
+/// Yorumlar sözcük üretmez; biçimlendirici ([`super::bicim`]) korumak için
+/// kaynaktaki yerlerini ayrıca alır.
+#[derive(Debug, Clone)]
+pub(super) struct Yorum {
+    /// 1'den başlayan satır
+    pub satir: usize,
+    /// Kaynaktaki bayt aralığı (`#` ya da `//` dahil, satır sonu hariç)
+    pub bas: usize,
+    pub son: usize,
+}
+
+/// Sözcüklere bölmenin bütün çıktısı.
+struct Bolum {
+    sozcukler: Vec<Sozcuk>,
+    /// Dosya sonunda kapanmamış kalan ayraçlar: (ayraç, satır, sütun)
+    acik: Vec<(char, usize, usize)>,
+    yorumlar: Vec<Yorum>,
+}
+
 /// İki karakterli semboller önce denenir.
 const SEMBOLLER: &[&str] = &[
     "==", "!=", "<=", ">=", "&&", "||", "->", "(", ")", "[", "]", "{", "}", ",", "=", "<", ">",
@@ -64,6 +84,7 @@ struct Cozumleyici<'a> {
     /// Açık `(` ve `[` ayraçları: (ayraç, satır, sütun)
     acik: Vec<(char, usize, usize)>,
     sozcukler: Vec<Sozcuk>,
+    yorumlar: Vec<Yorum>,
 }
 
 impl Cozumleyici<'_> {
@@ -86,8 +107,7 @@ impl Cozumleyici<'_> {
         konumlu_hata(self.satir, self.sutun(bayt), mesaj)
     }
 
-    /// Sözcükler ve dosya sonunda kapanmamış kalan ayraçlar.
-    fn calis(mut self) -> Result<(Vec<Sozcuk>, Vec<(char, usize, usize)>)> {
+    fn calis(mut self) -> Result<Bolum> {
         let bayt = self.kaynak.as_bytes();
         while let Some(c) = self.kaynak[self.i..].chars().next() {
             let bas = self.i;
@@ -106,8 +126,8 @@ impl Cozumleyici<'_> {
                     self.satir_bas = self.i;
                 }
                 c if c.is_whitespace() => self.i += c.len_utf8(),
-                '#' => self.satir_sonuna(),
-                '/' if bayt.get(self.i + 1) == Some(&b'/') => self.satir_sonuna(),
+                '#' => self.yorum(),
+                '/' if bayt.get(self.i + 1) == Some(&b'/') => self.yorum(),
                 '"' | '\'' => self.metin(c)?,
                 c if c.is_ascii_digit()
                     || (c == '.' && bayt.get(self.i + 1).is_some_and(u8::is_ascii_digit)) =>
@@ -152,13 +172,24 @@ impl Cozumleyici<'_> {
             self.ekle(Tur::YeniSatir, son, son);
         }
         self.ekle(Tur::Son, son, son);
-        Ok((self.sozcukler, self.acik))
+        Ok(Bolum {
+            sozcukler: self.sozcukler,
+            acik: self.acik,
+            yorumlar: self.yorumlar,
+        })
     }
 
-    fn satir_sonuna(&mut self) {
+    /// Yorumu satır sonuna kadar atlar ve yerini kaydeder.
+    fn yorum(&mut self) {
+        let bas = self.i;
         self.i = self.kaynak[self.i..]
             .find('\n')
             .map_or(self.kaynak.len(), |j| self.i + j);
+        self.yorumlar.push(Yorum {
+            satir: self.satir,
+            bas,
+            son: self.i,
+        });
     }
 
     fn metin(&mut self, tirnak: char) -> Result<()> {
@@ -218,14 +249,19 @@ impl Cozumleyici<'_> {
 
 /// Kaynağı sözcüklere böler. Sonuç her zaman `YeniSatir`, `Son` ile biter.
 pub(super) fn sozcuklere_bol(kaynak: &str) -> Result<Vec<Sozcuk>> {
-    let (sozcukler, acik) = cozumle(kaynak)?;
-    match acik.last() {
+    yorumlarla_bol(kaynak).map(|(sozcukler, _)| sozcukler)
+}
+
+/// [`sozcuklere_bol`] gibi; yorumların yerlerini de döndürür.
+pub(super) fn yorumlarla_bol(kaynak: &str) -> Result<(Vec<Sozcuk>, Vec<Yorum>)> {
+    let bolum = cozumle(kaynak)?;
+    match bolum.acik.last() {
         Some(&(c, satir, sutun)) => Err(konumlu_hata(satir, sutun, format!("Kapanmayan '{c}'"))),
-        None => Ok(sozcukler),
+        None => Ok((bolum.sozcukler, bolum.yorumlar)),
     }
 }
 
-fn cozumle(kaynak: &str) -> Result<(Vec<Sozcuk>, Vec<(char, usize, usize)>)> {
+fn cozumle(kaynak: &str) -> Result<Bolum> {
     Cozumleyici {
         kaynak,
         i: 0,
@@ -233,6 +269,7 @@ fn cozumle(kaynak: &str) -> Result<(Vec<Sozcuk>, Vec<(char, usize, usize)>)> {
         satir_bas: 0,
         acik: Vec::new(),
         sozcukler: Vec::new(),
+        yorumlar: Vec::new(),
     }
     .calis()
 }
@@ -241,12 +278,12 @@ fn cozumle(kaynak: &str) -> Result<(Vec<Sozcuk>, Vec<(char, usize, usize)>)> {
 /// giriş için.) Sözcüklere bölünemeyen kaynak açık sayılmaz: hata hemen
 /// gösterilsin.
 pub(super) fn acik_mi(kaynak: &str) -> bool {
-    let Ok((sozcukler, _)) = cozumle(kaynak) else {
+    let Ok(bolum) = cozumle(kaynak) else {
         return false;
     };
     let mut blok = 0i64;
     let mut parantez = 0i64;
-    for s in &sozcukler {
+    for s in &bolum.sozcukler {
         match s.tur {
             Tur::Sembol("{") => blok += 1,
             Tur::Sembol("}") => blok -= 1,

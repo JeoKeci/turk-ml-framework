@@ -3,6 +3,7 @@
 //! Kullanım:
 //! - `turk run <dosya.turk>` — .turk dosyasını çalıştır
 //! - `turk check <dosya.turk>` — statik analiz (eğitim başlatmadan)
+//! - `turk bicimle [--denetle] <dosya|klasör>...` — betikleri biçimlendir
 //! - `turk repl` — etkileşimli mod
 //! - `turk --yardim | -y` — yardım ekranı
 
@@ -42,6 +43,8 @@ const KULLANIM: &str = r#"
   Kullanım:
     turk run    <dosya.turk>              — .turk dosyasını çalıştır
     turk check  <dosya.turk>              — katman/veri uyumunu eğitimsiz doğrula
+    turk bicimle <dosya|klasör>...        — .turk dosyalarını biçimlendir (yerinde)
+    turk bicimle --denetle <yol>...       — yalnızca denetle; biçimsiz dosya varsa çıkış 1
     turk export <model.json> [cikti]      — ONNX JSON dışa aktar
     turk cihaz                            — hesaplama cihazlarını listele
     turk cihaz olc [boyut]                — cihazlarda matris çarpımı hızı ve doğruluğu
@@ -125,6 +128,9 @@ fn run() -> Result<()> {
             })?;
             dosyayi_kontrol_et(dosya)
         }
+
+        // ── turk bicimle [--denetle] <yol>... ───────────────────────────────
+        Some("bicimle") | Some("biçimle") | Some("fmt") => bicimle_komutu(&args[2..]),
 
         // ── turk export <model.json> [out.onnx | out.onnx.json] ─────────────────────
         Some("export") => {
@@ -494,6 +500,159 @@ fn dosyayi_kontrol_et(dosya_yolu: &str) -> Result<()> {
             Err(e)
         }
     }
+}
+
+/// `turk bicimle`: dosyaları ve klasörlerdeki `.turk` / `.türk` dosyalarını biçimlendirir.
+/// `--denetle` ile hiçbir dosyaya yazmaz; biçimsiz dosya varsa hata döner (CI için).
+fn bicimle_komutu(argumanlar: &[String]) -> Result<()> {
+    let mut denetle = false;
+    let mut yollar = Vec::new();
+    for a in argumanlar {
+        match a.as_str() {
+            "--denetle" | "--check" => denetle = true,
+            s if s.starts_with('-') => {
+                return Err(TurkError::SyntaxError(format!(
+                    "Bilinmeyen 'turk bicimle' seçeneği: '{s}'. Geçerli: --denetle"
+                )))
+            }
+            _ => yollar.push(std::path::PathBuf::from(a)),
+        }
+    }
+    if yollar.is_empty() {
+        return Err(TurkError::SyntaxError(
+            "Dosya ya da klasör belirtilmedi. Örnek: turk bicimle examples/xor.turk".into(),
+        ));
+    }
+
+    let mut dosyalar = Vec::new();
+    for yol in &yollar {
+        let bilgi = fs::metadata(yol)
+            .map_err(|e| TurkError::IOError(format!("'{}' okunamadı: {e}", yol.display())))?;
+        if bilgi.is_dir() {
+            turk_dosyalarini_topla(yol, &mut dosyalar)?;
+        } else {
+            dosyalar.push(yol.clone());
+        }
+    }
+
+    let (mut degisen, mut hatali) = (0usize, 0usize);
+    for dosya in &dosyalar {
+        let goster = dosya.display();
+        let sonuc = fs::read_to_string(dosya)
+            .map_err(|e| TurkError::IOError(format!("'{goster}' okunamadı: {e}")))
+            .and_then(|icerik| Ok((betik::bicimle(&icerik)?, icerik)));
+        let (bicimli, icerik) = match sonuc {
+            Ok(v) => v,
+            Err(e) => {
+                hatali += 1;
+                eprintln!("  \x1b[31m✗\x1b[0m {goster}: {e}");
+                continue;
+            }
+        };
+        if bicimli == icerik {
+            continue;
+        }
+        degisen += 1;
+        if denetle {
+            println!("  \x1b[33m•\x1b[0m biçimsiz: {goster}");
+        } else if let Err(e) = guvenli_yaz(dosya, &bicimli) {
+            hatali += 1;
+            eprintln!("  \x1b[31m✗\x1b[0m {goster}: {e}");
+        } else {
+            println!("  \x1b[32m✓\x1b[0m biçimlendirildi: {goster}");
+        }
+    }
+
+    let toplam = dosyalar.len();
+    if hatali > 0 {
+        return Err(TurkError::SyntaxError(format!(
+            "{hatali} dosya biçimlendirilemedi ({toplam} dosyadan); bu dosyalar değiştirilmedi"
+        )));
+    }
+    if denetle && degisen > 0 {
+        return Err(TurkError::SyntaxError(format!(
+            "{degisen} dosya biçimsiz ({toplam} dosyadan). Düzeltmek için: turk bicimle <yol>"
+        )));
+    }
+    let ozet = if denetle {
+        "biçimli".to_string()
+    } else {
+        format!("biçimli, {degisen} dosya değişti")
+    };
+    println!("  \x1b[32m✓\x1b[0m {toplam} dosya {ozet}.");
+    Ok(())
+}
+
+/// Klasördeki `.turk` / `.türk` dosyaları (alt klasörler dahil, sıralı).
+/// Gizli klasörler, `target` ve sembolik bağlantılar atlanır.
+fn turk_dosyalarini_topla(klasor: &Path, dosyalar: &mut Vec<std::path::PathBuf>) -> Result<()> {
+    let oku = |e: io::Error| TurkError::IOError(format!("'{}' okunamadı: {e}", klasor.display()));
+    let mut girdiler = fs::read_dir(klasor)
+        .map_err(oku)?
+        .collect::<std::result::Result<Vec<_>, _>>()
+        .map_err(oku)?;
+    girdiler.sort_by_key(|g| g.file_name());
+    for girdi in girdiler {
+        let yol = girdi.path();
+        let tur = girdi.file_type().map_err(oku)?;
+        let ad = girdi.file_name();
+        let ad = ad.to_string_lossy();
+        if tur.is_dir() {
+            if !ad.starts_with('.') && ad != "target" {
+                turk_dosyalarini_topla(&yol, dosyalar)?;
+            }
+        } else if tur.is_file()
+            && matches!(
+                yol.extension().and_then(|u| u.to_str()),
+                Some("turk" | "türk")
+            )
+        {
+            dosyalar.push(yol);
+        }
+    }
+    Ok(())
+}
+
+/// Dosyayı yarıda kalmayacak biçimde yazar: aynı klasörde yeni bir geçici dosyaya
+/// yazıp özgün dosyanın yerine taşır. Hata olursa özgün dosya olduğu gibi kalır.
+/// Sembolik bağlantı verilirse bağlantının gösterdiği dosya yazılır; salt okunur
+/// dosyaya yazılmaz.
+fn guvenli_yaz(yol: &Path, icerik: &str) -> Result<()> {
+    let hata = |e: io::Error| TurkError::IOError(format!("yazılamadı: {e}"));
+    let hedef = fs::canonicalize(yol).map_err(hata)?;
+    let izinler = fs::metadata(&hedef).map_err(hata)?.permissions();
+    if izinler.readonly() {
+        return Err(TurkError::IOError(
+            "dosya salt okunur; değiştirilmedi".into(),
+        ));
+    }
+    let ad = hedef
+        .file_name()
+        .ok_or_else(|| TurkError::IOError("geçersiz dosya adı".into()))?;
+    let gecici = hedef.with_file_name(format!(".{}.bicimle.tmp", ad.to_string_lossy()));
+    // `create_new`: aynı adda dosya ya da bağlantı varsa onun üzerine yazılmaz
+    let mut dosya = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&gecici)
+        .map_err(|e| {
+            TurkError::IOError(format!(
+                "geçici dosya '{}' oluşturulamadı: {e}",
+                gecici.display()
+            ))
+        })?;
+    let sonuc = dosya
+        .write_all(icerik.as_bytes())
+        .and_then(|()| dosya.sync_all())
+        .and_then(|()| {
+            drop(dosya);
+            fs::set_permissions(&gecici, izinler)?;
+            fs::rename(&gecici, &hedef)
+        });
+    sonuc.map_err(|e| {
+        let _ = fs::remove_file(&gecici);
+        hata(e)
+    })
 }
 
 fn model_json_onnx_aktar(json_yolu: &str, onnx_yolu: &str) -> Result<()> {

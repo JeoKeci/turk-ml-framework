@@ -68,7 +68,7 @@ Model, katman, veri ve optimizer da sıradan değerdir: değişkende tutulur, i�
 aynı betikte birden çok model yan yana eğitilebilir.
 
 ```turk
-veri = veri_yukle("yorumlar.csv", bolme=0.2)
+veri = veri_yukle("examples/veri/yorumlar.csv", bolme=0.2)
 model = Model(Katman.Giris(100), Katman.Yogun(64, aktivasyon="relu"), Katman.Yogun(2, aktivasyon="softmax"))
 model.derle(Adam(0.001), kayip="capraz_entropi")
 gecmis = model.egit(veri, epoch=50)

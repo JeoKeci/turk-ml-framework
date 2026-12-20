@@ -200,10 +200,12 @@ async fn vekil_dongusu(tx: mpsc::Sender<VekilOlay>, mut rx_komut: mpsc::Receiver
                 match komut {
                     VekilKomut::OtonomMod(aktif) => {
                         OTONOM_MOD_AKTIF.store(aktif, Ordering::SeqCst);
-                        guvenlik::denetim_kaydet(
+                        // Mesajı kimin, hangi onayla gönderdiği bilinmiyor (ADR-0012).
+                        guvenlik::denetim_kaydet_kaynakli(
                             if aktif { "otonom_acildi" } else { "otonom_kapatildi" },
                             "vekil",
                             "",
+                            guvenlik::KayitKaynagi::Bilinmiyor,
                         );
                     }
                     VekilKomut::OptimizasyonOnayla(secili) => {

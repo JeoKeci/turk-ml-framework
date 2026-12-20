@@ -242,12 +242,40 @@ pub fn atomik_yaz(hedef: &Path, bayt: &[u8]) -> std::io::Result<()> {
     sonuc
 }
 
+/// Denetim kaydındaki `kaynak` alanı: kaydı kim yazdı, onay nereden geldi (ADR-0012).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum KayitKaynagi {
+    /// Kütüphanenin kendi olayı (engellendi, sonlandırma başlıyor, tamamlandı…).
+    Sistem,
+    /// Kütüphaneyi kullanan istemcinin yazdığı olay (`istemci_olayi_kaydet`).
+    Istemci,
+    /// Onayın kanalı bilinmiyor: onay henüz bir isteğe ve kaynağa bağlı değil (ADR-0012
+    /// uygulanana kadar `TurkSistem::onayla` ve Vekil mesajları).
+    Bilinmiyor,
+}
+
+impl KayitKaynagi {
+    fn ad(self) -> &'static str {
+        match self {
+            Self::Sistem => "sistem",
+            Self::Istemci => "istemci",
+            Self::Bilinmiyor => "bilinmiyor",
+        }
+    }
+}
+
 /// Denetim kaydına bir satır ekler. Kayıt yazılamazsa uyarı log'una yazar ve devam eder.
 ///
 /// Bilgi amaçlı olaylar içindir (onay istendi, reddedildi, tamamlandı…). Kritik bir
-/// işlemden *önce* yazılan kayıt için `denetim_kaydet_zorunlu` kullanılır.
-pub fn denetim_kaydet(olay: &str, arac: &str, ayrinti: &str) {
-    if let Err(e) = denetim_kaydet_zorunlu(olay, arac, ayrinti) {
+/// işlemden *önce* yazılan kayıt için `denetim_kaydet_zorunlu` kullanılır. Yalnız crate
+/// içindir (`kaynak: "sistem"`); istemciler `istemci_olayi_kaydet` kullanır.
+pub(crate) fn denetim_kaydet(olay: &str, arac: &str, ayrinti: &str) {
+    denetim_kaydet_kaynakli(olay, arac, ayrinti, KayitKaynagi::Sistem);
+}
+
+/// `denetim_kaydet` gibi, ama kaynağı açıkça verilir.
+pub(crate) fn denetim_kaydet_kaynakli(olay: &str, arac: &str, ayrinti: &str, kaynak: KayitKaynagi) {
+    if let Err(e) = denetim_dosyasina_yaz(&ayar().denetim_dosyasi, olay, arac, ayrinti, kaynak) {
         log::warn!("{e}");
     }
 }
@@ -256,8 +284,33 @@ pub fn denetim_kaydet(olay: &str, arac: &str, ayrinti: &str) {
 ///
 /// Dosya yazan, komut çalıştıran ya da süreç sonlandıran işlemler başlamadan önce bununla
 /// kayıt düşer ve hata alırsa işlemi başlatmaz: denetim kaydı olmadan kritik işlem yapılmaz.
-pub fn denetim_kaydet_zorunlu(olay: &str, arac: &str, ayrinti: &str) -> Result<(), String> {
-    denetim_dosyasina_yaz(&ayar().denetim_dosyasi, olay, arac, ayrinti)
+pub(crate) fn denetim_kaydet_zorunlu(olay: &str, arac: &str, ayrinti: &str) -> Result<(), String> {
+    denetim_dosyasina_yaz(
+        &ayar().denetim_dosyasi,
+        olay,
+        arac,
+        ayrinti,
+        KayitKaynagi::Sistem,
+    )
+}
+
+/// İstemcinin (ör. Kokpit arayüzü) denetim kaydına olay yazması için tek genel giriş.
+///
+/// Satır her zaman `kaynak: "istemci"` taşır; böylece istemci, kütüphanenin kendi
+/// olaylarını (`onaylandi`, `surec_sonlandirildi`…) taklit edemez: aynı olay adı yazılsa
+/// bile kaynağı ayırt edilir (ADR-0012). Kayıt yazılamazsa uyarı log'una yazılır.
+///
+/// Kütüphanenin iç kayıt fonksiyonları crate dışından çağrılamaz:
+///
+/// ```compile_fail
+/// turk_sistem::otomasyon::guvenlik::denetim_kaydet("onaylandi", "vekil", "");
+/// ```
+///
+/// ```compile_fail
+/// let _ = turk_sistem::otomasyon::guvenlik::denetim_kaydet_zorunlu("onaylandi", "vekil", "");
+/// ```
+pub fn istemci_olayi_kaydet(olay: &str, arac: &str, ayrinti: &str) {
+    denetim_kaydet_kaynakli(olay, arac, ayrinti, KayitKaynagi::Istemci);
 }
 
 fn denetim_dosyasina_yaz(
@@ -265,12 +318,18 @@ fn denetim_dosyasina_yaz(
     olay: &str,
     arac: &str,
     ayrinti: &str,
+    kaynak: KayitKaynagi,
 ) -> Result<(), String> {
+    // `onay_id` ve `istemci` alanları onay bir isteğe bağlandığında dolar (ADR-0012);
+    // o zamana kadar boş (null) yazılır, satır biçimi baştan sabit kalır.
     let satir = serde_json::json!({
         "zaman": chrono::Local::now().to_rfc3339(),
         "olay": olay,
         "arac": arac,
         "ayrinti": ayrinti,
+        "kaynak": kaynak.ad(),
+        "onay_id": serde_json::Value::Null,
+        "istemci": serde_json::Value::Null,
     });
     // Satır tek parça yazılır ve yazımlar sıraya girer: Vekil, asistan ve zincir aynı anda
     // kayıt düşerse satırlar birbirine karışmaz (her satır geçerli JSON kalır).
@@ -611,10 +670,12 @@ mod tests {
         // Denetim dosyasının yerinde bir dizin var: kayıt açılamaz.
         let dizin = kok.join("denetim_dizin_engel");
         std::fs::create_dir_all(&dizin).unwrap();
-        let sonuc = denetim_dosyasina_yaz(&dizin, "calistiriliyor", "birim", "x");
+        let sonuc =
+            denetim_dosyasina_yaz(&dizin, "calistiriliyor", "birim", "x", KayitKaynagi::Sistem);
         assert!(sonuc.unwrap_err().contains("denetim kaydı yazılamadı"));
         let dosya = kok.join("denetim_zorunlu.jsonl");
-        denetim_dosyasina_yaz(&dosya, "calistiriliyor", "birim", "x").unwrap();
+        denetim_dosyasina_yaz(&dosya, "calistiriliyor", "birim", "x", KayitKaynagi::Sistem)
+            .unwrap();
         assert!(std::fs::read_to_string(&dosya)
             .unwrap()
             .contains("\"olay\":\"calistiriliyor\""));
@@ -630,5 +691,42 @@ mod tests {
         denetim_kaydet("test", "birim", "ayrinti");
         let kayit = std::fs::read_to_string(ayar().denetim_dosyasi).unwrap();
         assert!(kayit.lines().any(|l| l.contains("\"olay\":\"test\"")));
+    }
+
+    /// Kaydın satırlarını JSON olarak okur; `olay` ve `ayrinti` ile eşleşen ilk satır.
+    fn kayit_satiri(olay: &str, ayrinti: &str) -> serde_json::Value {
+        std::fs::read_to_string(ayar().denetim_dosyasi)
+            .unwrap()
+            .lines()
+            .filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok())
+            .find(|v| v["olay"] == olay && v["ayrinti"] == ayrinti)
+            .unwrap_or_else(|| panic!("kayıt yok: {olay} / {ayrinti}"))
+    }
+
+    /// Kütüphanenin olayları `kaynak: "sistem"` taşır; `onay_id` ve `istemci` alanları
+    /// satırda bulunur (henüz boş).
+    #[test]
+    fn denetim_satiri_kaynak_alanlarini_tasir() {
+        test_ortami();
+        denetim_kaydet("engellendi", "birim", "kaynak_alani_sistem");
+        let v = kayit_satiri("engellendi", "kaynak_alani_sistem");
+        assert_eq!(v["kaynak"], "sistem");
+        assert!(
+            v.get("onay_id").is_some_and(serde_json::Value::is_null),
+            "{v}"
+        );
+        assert!(
+            v.get("istemci").is_some_and(serde_json::Value::is_null),
+            "{v}"
+        );
+    }
+
+    /// İstemci, çekirdek olay adını yazsa bile kaynağı «istemci» olarak görünür.
+    #[test]
+    fn istemci_kaydi_cekirdek_olayi_taklit_edemez() {
+        test_ortami();
+        istemci_olayi_kaydet("onaylandi", "vekil", "istemci_taklit_denemesi");
+        let v = kayit_satiri("onaylandi", "istemci_taklit_denemesi");
+        assert_eq!(v["kaynak"], "istemci", "{v}");
     }
 }

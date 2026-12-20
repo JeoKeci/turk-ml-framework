@@ -193,10 +193,13 @@ impl AsistanBeyni {
             .bekleyen
             .take()
             .ok_or_else(|| TurkError::ValueError("Onay bekleyen işlem yok.".into()))?;
-        guvenlik::denetim_kaydet(
+        // Onay henüz bir isteğe ve kanala bağlı değil; kaynak dürüstçe «bilinmiyor»
+        // yazılır (ADR-0012 uygulanınca «pencere» / «sohbet» olacak).
+        guvenlik::denetim_kaydet_kaynakli(
             "onaylandi",
             &islem.etiket(),
             &islem.ozet_satirlari().join(" | "),
+            guvenlik::KayitKaynagi::Bilinmiyor,
         );
         match islem {
             BekleyenIslem::Arac { girdi, arac } => {
@@ -1000,6 +1003,8 @@ mod tests {
         let istendi = bul("onay_istendi");
         let onaylandi = bul("onaylandi");
         assert_eq!(istendi["ayrinti"], onaylandi["ayrinti"]);
+        assert_eq!(istendi["kaynak"], "sistem");
+        assert_eq!(onaylandi["kaynak"], "bilinmiyor");
         let ayrinti = onaylandi["ayrinti"].as_str().unwrap();
         for (i, (ad, _)) in icerikler.iter().enumerate() {
             assert!(

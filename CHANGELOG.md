@@ -48,6 +48,14 @@ Son yayımlanan sürüm [0.4.0]'dır.
   adı ve PID'iyle görünüyor ve yürütme yalnız bu listeyi (kimliği hâlâ tutanları)
   sonlandırıyor; onaydan sonra aday yeniden seçilmiyor. `ZincirAdimi`'ne `adaylar` alanı
   eklendi (`turk-sistem` iç API'si). Denetim bulgusu S-02 (L1).
+- **Kokpit: denetim kaydı onayın kaynağını yazıyor** — Her satır artık `kaynak`
+  (`sistem`, `istemci`, `bilinmiyor`), `onay_id` ve `istemci` alanlarını taşıyor; son ikisi
+  onay bir isteğe bağlanana kadar `null` (ADR-0012). Kütüphanenin iç kayıt fonksiyonları
+  (`guvenlik::denetim_kaydet`, `denetim_kaydet_zorunlu`) crate dışına kapandı; istemciler
+  `guvenlik::istemci_olayi_kaydet` kullanır ve bu satırlar her zaman `kaynak: "istemci"`
+  taşır, böylece istemci kütüphanenin `onaylandi` gibi olaylarını taklit edemez. `onaylandi`
+  ve `otonom_acildi` şimdilik `kaynak: "bilinmiyor"` yazar. Eski satırlarda yeni alanlar yok;
+  okuyucular eksik alanı «bilinmiyor» saymalı. Denetim bulgusu S-01.
 
 ### Added
 

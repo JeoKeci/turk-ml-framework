@@ -18,6 +18,7 @@ pub use otonom_zincir_planlayici::{
     ZincirSonuc,
 };
 
+use crate::otomasyon::onay::{OnayKaynagi, OnayKimligi};
 use std::path::PathBuf;
 use turk::error::{Result, TurkError};
 
@@ -65,23 +66,31 @@ impl TurkSistem {
         Ok(yanit)
     }
 
-    /// Onay bekleyen işlemin satırları (onay penceresi için); yoksa `None`.
-    pub fn bekleyen_onay(&self) -> Option<onay_penceresi::OnayPenceresi> {
+    /// Onay bekleyen isteğin kimliği ve onay penceresi içeriği; yoksa `None`. İstemci bu
+    /// kimliği tutar ve kullanıcının kararını onunla bildirir.
+    pub fn bekleyen_onay(&self) -> Option<(OnayKimligi, onay_penceresi::OnayPenceresi)> {
         self.asistan
-            .bekleyen_islem()
-            .map(BekleyenIslem::onay_penceresi)
+            .bekleyen_istek()
+            .map(|istek| (istek.kimlik(), istek.pencere()))
     }
 
-    /// Onay bekleyen işlemi çalıştırır. Yalnızca kullanıcının açık onayıyla çağrılmalı.
-    pub fn onayla(&mut self) -> Result<String> {
-        let yanit = self.asistan.bekleyeni_onayla()?;
+    /// Kimliği verilen bekleyen isteği çalıştırır. Yalnız kullanıcının açık onayını işleyen
+    /// kodda (düğme, sohbet onayı) çağrılır; `kaynak` onayın kanalı, `istemci` çağıranın
+    /// sabit adıdır (ör. `"kokpit"`). Kimlik eskiyse hiçbir şey çalışmaz ve hata döner.
+    pub fn onayla(
+        &mut self,
+        kimlik: OnayKimligi,
+        kaynak: OnayKaynagi,
+        istemci: &'static str,
+    ) -> Result<String> {
+        let yanit = self.asistan.bekleyeni_onayla(kimlik, kaynak, istemci)?;
         self.hafiza.ekle("turk", &yanit);
         Ok(yanit)
     }
 
-    /// Onay bekleyen işlemi çalıştırmadan iptal eder.
-    pub fn reddet(&mut self) -> Option<String> {
-        let yanit = self.asistan.bekleyeni_reddet()?;
+    /// Kimliği verilen bekleyen isteği çalıştırmadan iptal eder; kimlik eskiyse `None`.
+    pub fn reddet(&mut self, kimlik: OnayKimligi, istemci: &'static str) -> Option<String> {
+        let yanit = self.asistan.bekleyeni_reddet(kimlik, istemci)?;
         self.hafiza.ekle("turk", &yanit);
         Some(yanit)
     }
@@ -99,6 +108,37 @@ impl TurkSistem {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// U-11 (ADR-0012, S-01 kanıt C'nin tersi): `mesaj_isle` + onay yalnız kütüphanenin
+    /// verdiği kimlikle mümkün (kimliksiz `onayla()` derlenmez, `otomasyon::onay` CF-11);
+    /// onay kaydında istemcinin beyan ettiği kaynak ve adı görünür.
+    #[test]
+    fn istemci_onayi_kimlik_kaynak_ve_istemci_tasir() {
+        crate::otomasyon::guvenlik::test_ortami();
+        let mut motor = TurkSistem::yeni();
+        let y = motor.mesaj_isle("çalıştır: echo u11_kanit").unwrap();
+        assert!(y.contains("Onay gerekiyor"), "{y}");
+        let (kimlik, pencere) = motor.bekleyen_onay().expect("onay bekler");
+        assert!(pencere.adimlar[0].ozet.contains("u11_kanit"));
+        let y = motor
+            .onayla(kimlik, OnayKaynagi::Pencere, "deneme-istemci")
+            .unwrap();
+        assert!(y.contains("u11_kanit"), "{y}");
+        assert!(motor.bekleyen_onay().is_none());
+
+        let kayit =
+            std::fs::read_to_string(crate::otomasyon::guvenlik::ayar().denetim_dosyasi).unwrap();
+        let onaylandi: serde_json::Value = kayit
+            .lines()
+            .filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok())
+            .find(|v| v["olay"] == "onaylandi" && v["onay_id"] == kimlik.deger())
+            .expect("onaylandi kaydı");
+        assert_eq!(onaylandi["kaynak"], "pencere");
+        assert_eq!(onaylandi["istemci"], "deneme-istemci");
+        assert!(motor
+            .onayla(kimlik, OnayKaynagi::Pencere, "deneme-istemci")
+            .is_err());
+    }
 
     #[test]
     fn test_turk_selamlama() {

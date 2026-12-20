@@ -3,7 +3,8 @@
 use super::onay_penceresi::{gorunur_metin, OnayAdimi, OnayPenceresi, TamMetin};
 use super::otonom_zincir_planlayici::{self, ZincirAdimi, ZincirSonuc};
 use crate::otomasyon::araclar::{self, AracCagrisiJson, AracKomut};
-use crate::otomasyon::guvenlik::{self, Onay};
+use crate::otomasyon::guvenlik::{self, KayitKaynagi};
+use crate::otomasyon::onay::{IstekIcerigi, OnayIstegi, OnayKaynagi, OnayKimligi};
 use crate::otomasyon::vekil::{self, SurecKimligi};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
@@ -136,7 +137,7 @@ impl BekleyenIslem {
         }
     }
 
-    fn etiket(&self) -> String {
+    pub(crate) fn etiket(&self) -> String {
         match self {
             Self::Arac { arac, .. } => arac.etiket().to_string(),
             Self::Zincir { .. } => "otonom_zincir".into(),
@@ -170,7 +171,7 @@ fn zincir_onay_gerekir(plan: &[ZincirAdimi]) -> bool {
 pub struct AsistanBeyni {
     ic_beyin: KuralTabanliBeyin,
     gguf_yolu: Option<PathBuf>,
-    bekleyen: Option<BekleyenIslem>,
+    bekleyen: Option<OnayIstegi>,
 }
 
 impl AsistanBeyni {
@@ -184,62 +185,93 @@ impl AsistanBeyni {
 
     /// Onay bekleyen işlem (varsa).
     pub fn bekleyen_islem(&self) -> Option<&BekleyenIslem> {
+        self.bekleyen.as_ref().map(OnayIstegi::islem)
+    }
+
+    /// Onay bekleyen istek (varsa): kimliği ve gösterilecek içeriği.
+    pub fn bekleyen_istek(&self) -> Option<&OnayIstegi> {
         self.bekleyen.as_ref()
     }
 
-    /// Bekleyen işlemi kullanıcı onayıyla çalıştırır.
-    pub fn bekleyeni_onayla(&mut self) -> Result<String> {
-        let islem = self
-            .bekleyen
-            .take()
-            .ok_or_else(|| TurkError::ValueError("Onay bekleyen işlem yok.".into()))?;
-        // Onay henüz bir isteğe ve kanala bağlı değil; kaynak dürüstçe «bilinmiyor»
-        // yazılır (ADR-0012 uygulanınca «pencere» / «sohbet» olacak).
-        guvenlik::denetim_kaydet_kaynakli(
-            "onaylandi",
-            &islem.etiket(),
-            &islem.ozet_satirlari().join(" | "),
-            guvenlik::KayitKaynagi::Bilinmiyor,
-        );
-        match islem {
-            BekleyenIslem::Arac { girdi, arac } => {
-                let onay = Onay::kullanici_onayladi();
+    /// Kimliği verilen bekleyen isteği insan onayıyla çalıştırır.
+    ///
+    /// Kimlik şu an bekleyen isteğinki değilse (pencere eski, istek değişti ya da zaten
+    /// onaylandı/reddedildi) hiçbir şey çalışmaz, `onay_eskidi` yazılır ve bekleyen istek
+    /// olduğu gibi kalır.
+    pub fn bekleyeni_onayla(
+        &mut self,
+        kimlik: OnayKimligi,
+        kaynak: OnayKaynagi,
+        istemci: &'static str,
+    ) -> Result<String> {
+        let istek = self.bekleyen_al(kimlik, kaynak.kayit(), istemci, "onay")?;
+        let onaylanmis = istek
+            .onayla(kaynak, istemci)
+            .map_err(TurkError::RuntimeError)?;
+        let (icerik, onay) = onaylanmis.yurutmeye_al();
+        match icerik {
+            IstekIcerigi::Asistan(BekleyenIslem::Arac { girdi, arac }) => {
                 let ham = araclar::arac_calistir(&arac, Some(&onay))?;
                 Ok(self.arac_sonucunu_yorumla(&girdi, &arac, &ham))
             }
-            BekleyenIslem::Zincir { girdi, plan } => {
-                let onay = Onay::kullanici_onayladi();
+            IstekIcerigi::Asistan(BekleyenIslem::Zincir { girdi, plan }) => {
                 let sonuc = otonom_zincir_planlayici::zincir_yurut(&plan, Some(&onay))?;
                 Ok(zincir_yanit_bicimlendir(&girdi, sonuc))
             }
         }
     }
 
-    /// Bekleyen işlemi çalıştırmadan iptal eder.
-    pub fn bekleyeni_reddet(&mut self) -> Option<String> {
-        let islem = self.bekleyen.take()?;
-        guvenlik::denetim_kaydet(
-            "reddedildi",
-            &islem.etiket(),
-            &islem.ozet_satirlari().join(" | "),
-        );
+    /// Kimliği verilen bekleyen isteği çalıştırmadan iptal eder. Kimlik eskiyse hiçbir
+    /// şey iptal edilmez (`onay_eskidi` yazılır) ve `None` döner.
+    pub fn bekleyeni_reddet(
+        &mut self,
+        kimlik: OnayKimligi,
+        istemci: &'static str,
+    ) -> Option<String> {
+        let istek = self
+            .bekleyen_al(kimlik, KayitKaynagi::Istemci, istemci, "ret")
+            .ok()?;
+        let ozet = istek.islem().ozet_satirlari().join("; ");
+        istek.birak("reddedildi", KayitKaynagi::Istemci, Some(istemci));
         Some(format!(
-            "İşlem iptal edildi, hiçbir şey çalıştırılmadı: {}",
-            islem.ozet_satirlari().join("; ")
+            "İşlem iptal edildi, hiçbir şey çalıştırılmadı: {ozet}"
         ))
+    }
+
+    /// Bekleyen isteği yalnız kimliği eşleşirse çıkarır; eşleşmezse `onay_eskidi` yazar.
+    fn bekleyen_al(
+        &mut self,
+        kimlik: OnayKimligi,
+        kaynak: KayitKaynagi,
+        istemci: &'static str,
+        karar: &str,
+    ) -> Result<OnayIstegi> {
+        if self.bekleyen.as_ref().map(OnayIstegi::kimlik) == Some(kimlik) {
+            return Ok(self.bekleyen.take().expect("bekleyen istek"));
+        }
+        let simdiki = self
+            .bekleyen
+            .as_ref()
+            .map_or_else(|| "yok".to_string(), |i| i.kimlik().to_string());
+        guvenlik::denetim_kaydet_baglamli(
+            "onay_eskidi",
+            "onay",
+            &format!("{karar}: {kimlik} artık bekleyen istek değil (bekleyen: {simdiki})"),
+            kaynak,
+            Some(kimlik),
+            Some(istemci),
+        );
+        Err(TurkError::ValueError(format!(
+            "Bu onay artık geçerli değil ({kimlik}); hiçbir şey çalıştırılmadı."
+        )))
     }
 
     fn onaya_birak(&mut self, islem: BekleyenIslem) -> String {
         if let Some(eski) = self.bekleyen.take() {
-            guvenlik::denetim_kaydet(
-                "iptal_yeni_istek",
-                &eski.etiket(),
-                &eski.ozet_satirlari().join(" | "),
-            );
+            eski.birak("iptal_yeni_istek", KayitKaynagi::Sistem, None);
         }
         let satirlar = islem.ozet_satirlari();
-        guvenlik::denetim_kaydet("onay_istendi", &islem.etiket(), &satirlar.join(" | "));
-        self.bekleyen = Some(islem);
+        self.bekleyen = Some(OnayIstegi::asistan(islem));
         format!(
             "⚠ Onay gerekiyor — bu işlem dosya yazar, süreç başlatır ya da sonlandırır:\n{}\n\
              Onay penceresinden «Onayla» ya da «Reddet» seç.",
@@ -668,6 +700,22 @@ impl TurkBeyin {
 mod tests {
     use super::*;
 
+    /// Bekleyen isteğin kimliği (pencerenin tuttuğu değer).
+    fn kimlik(beyin: &AsistanBeyni) -> OnayKimligi {
+        beyin.bekleyen_istek().expect("bekleyen istek").kimlik()
+    }
+
+    /// Pencerenin yaptığı gibi: gösterilen isteğin kimliğiyle onaylar.
+    fn onayla(beyin: &mut AsistanBeyni) -> Result<String> {
+        let k = kimlik(beyin);
+        beyin.bekleyeni_onayla(k, OnayKaynagi::Pencere, "test")
+    }
+
+    fn reddet(beyin: &mut AsistanBeyni) -> Option<String> {
+        let k = kimlik(beyin);
+        beyin.bekleyeni_reddet(k, "test")
+    }
+
     #[test]
     fn test_dusunce_dongusu_proje_kontrol() {
         guvenlik::test_ortami();
@@ -675,7 +723,7 @@ mod tests {
         let y = beyin.dusunce_dongusu("hata var mı", "").unwrap();
         assert!(y.contains("Onay gerekiyor"), "{y}");
         assert!(beyin.bekleyen_islem().is_some());
-        let y = beyin.bekleyeni_onayla().unwrap();
+        let y = onayla(&mut beyin).unwrap();
         assert!(y.contains("Araç: proje_kontrol"));
         assert!(beyin.bekleyen_islem().is_none());
     }
@@ -713,10 +761,13 @@ mod tests {
         let y = beyin.dusunce_dongusu(&komut, "").unwrap();
         assert!(y.contains("Onay gerekiyor"), "{y}");
         assert!(!yol.exists());
-        let iptal = beyin.bekleyeni_reddet().unwrap();
+        let reddedilen = kimlik(&beyin);
+        let iptal = reddet(&mut beyin).unwrap();
         assert!(iptal.contains("iptal"));
         assert!(!yol.exists());
-        assert!(beyin.bekleyeni_onayla().is_err());
+        assert!(beyin
+            .bekleyeni_onayla(reddedilen, OnayKaynagi::Pencere, "test")
+            .is_err());
         assert!(!yol.exists());
     }
 
@@ -729,7 +780,7 @@ mod tests {
             y.contains("Onay gerekiyor") && y.contains("echo selam"),
             "{y}"
         );
-        let y = beyin.bekleyeni_onayla().unwrap();
+        let y = onayla(&mut beyin).unwrap();
         assert!(y.contains("selam"), "{y}");
     }
 
@@ -765,6 +816,112 @@ mod tests {
         assert!(tam.contains("gizli satır"), "{tam}");
         assert!(tam.contains("klasörlere yazar"), "{tam}");
         assert!(tam.contains(&kok.display().to_string()), "{tam}");
+    }
+
+    fn dosya_yazma(yol: &std::path::Path) -> BekleyenIslem {
+        BekleyenIslem::Arac {
+            girdi: String::new(),
+            arac: AracKomut::DosyaYaz {
+                yol: yol.display().to_string(),
+                icerik: "yazildi".into(),
+            },
+        }
+    }
+
+    fn denetim_satirlari() -> Vec<serde_json::Value> {
+        std::fs::read_to_string(guvenlik::ayar().denetim_dosyasi)
+            .unwrap_or_default()
+            .lines()
+            .filter_map(|l| serde_json::from_str(l).ok())
+            .collect()
+    }
+
+    /// U-1 (ADR-0012): pencere A'yı gösterirken yeni mesaj B isteğini oluşturdu. A'nın
+    /// kimliğiyle gelen onay B'yi çalıştırmaz, A'yı da çalıştırmaz; `onay_eskidi` yazılır ve
+    /// B bekler. Eski API'de (`onayla()`) bu onay B'yi çalıştırıyordu.
+    #[test]
+    fn eski_kimlikle_onay_reddedilir() {
+        let kok = guvenlik::test_ortami().join("u1_eski_kimlik");
+        std::fs::create_dir_all(&kok).unwrap();
+        let (a, b) = (kok.join("a.txt"), kok.join("b.txt"));
+        let mut beyin = AsistanBeyni::yeni();
+        beyin.onaya_birak(dosya_yazma(&a));
+        let eski = kimlik(&beyin);
+        beyin.onaya_birak(dosya_yazma(&b));
+        let yeni = kimlik(&beyin);
+        assert_ne!(eski, yeni);
+
+        let hata = beyin
+            .bekleyeni_onayla(eski, OnayKaynagi::Pencere, "test")
+            .expect_err("eski kimlik reddedilmeli");
+        assert!(hata.to_string().contains("artık geçerli değil"), "{hata}");
+        assert!(!a.exists() && !b.exists(), "hiçbir dosya yazılmamalı");
+        assert_eq!(kimlik(&beyin), yeni, "yeni istek beklemeye devam eder");
+        assert!(
+            beyin.bekleyeni_reddet(eski, "test").is_none(),
+            "eski kimlikle ret de yeni isteği iptal etmez"
+        );
+        assert_eq!(kimlik(&beyin), yeni);
+
+        let eskidi: Vec<_> = denetim_satirlari()
+            .into_iter()
+            .filter(|v| v["olay"] == "onay_eskidi" && v["onay_id"] == eski.deger())
+            .collect();
+        assert_eq!(eskidi.len(), 2, "{eskidi:?}");
+        assert_eq!(eskidi[0]["kaynak"], "pencere");
+        assert_eq!(eskidi[0]["istemci"], "test");
+        assert!(reddet(&mut beyin).is_some());
+        assert!(!b.exists());
+    }
+
+    /// U-2 (ADR-0012): bir onay tek kullanımlıktır; aynı kimlikle ikinci onay hiçbir şey
+    /// çalıştırmaz.
+    #[test]
+    fn onay_tek_kullanimlik() {
+        let kok = guvenlik::test_ortami().join("u2_tek_kullanim");
+        std::fs::create_dir_all(&kok).unwrap();
+        let yol = kok.join("bir_kez.txt");
+        let _ = std::fs::remove_file(&yol);
+        let mut beyin = AsistanBeyni::yeni();
+        beyin.onaya_birak(dosya_yazma(&yol));
+        let k = kimlik(&beyin);
+        beyin
+            .bekleyeni_onayla(k, OnayKaynagi::Pencere, "test")
+            .unwrap();
+        assert!(yol.exists());
+        std::fs::remove_file(&yol).unwrap();
+        assert!(beyin
+            .bekleyeni_onayla(k, OnayKaynagi::Pencere, "test")
+            .is_err());
+        assert!(!yol.exists(), "ikinci onay yeniden yazmamalı");
+    }
+
+    /// U-4 (ADR-0012): onay isteği, onay ve yürütme adımı kayıtları aynı `onay_id`'yi taşır.
+    #[test]
+    fn adim_kayitlari_onay_kimligini_tasir() {
+        let kok = guvenlik::test_ortami().join("u4_adim_kaydi");
+        std::fs::create_dir_all(&kok).unwrap();
+        let yol = kok.join("adim.txt");
+        let mut beyin = AsistanBeyni::yeni();
+        beyin.onaya_birak(dosya_yazma(&yol));
+        let k = kimlik(&beyin);
+        beyin
+            .bekleyeni_onayla(k, OnayKaynagi::Sohbet, "test")
+            .unwrap();
+        let satirlar: Vec<_> = denetim_satirlari()
+            .into_iter()
+            .filter(|v| v["onay_id"] == k.deger())
+            .collect();
+        let olaylar: Vec<&str> = satirlar.iter().filter_map(|v| v["olay"].as_str()).collect();
+        assert_eq!(
+            olaylar,
+            ["onay_istendi", "onaylandi", "calistiriliyor", "tamamlandi"],
+            "{satirlar:?}"
+        );
+        for v in &satirlar[1..] {
+            assert_eq!(v["kaynak"], "sohbet", "{v}");
+            assert_eq!(v["istemci"], "test", "{v}");
+        }
     }
 
     fn zincir_adimi(etiket: &str, arac: Option<AracKomut>, vekil: bool) -> ZincirAdimi {
@@ -939,7 +1096,7 @@ mod tests {
         for ozet in islem.ozet_satirlari() {
             assert!(y.contains(&format!("• {ozet}")), "{ozet} sohbette yok: {y}");
         }
-        assert!(beyin.bekleyeni_reddet().is_some());
+        assert!(reddet(&mut beyin).is_some());
     }
 
     /// Onaylanan çok dosyalı zincir, pencerede gösterilen içeriği aynen yazar; denetim kaydında
@@ -981,7 +1138,7 @@ mod tests {
             assert!(!kok.join(ad).exists(), "onaydan önce yazılmamalı: {ad}");
         }
 
-        beyin.bekleyeni_onayla().unwrap();
+        onayla(&mut beyin).unwrap();
         for ((ad, icerik), goster) in icerikler.iter().zip(&gosterilen) {
             let yazilan = std::fs::read_to_string(kok.join(ad)).unwrap();
             assert_eq!(&yazilan, icerik);
@@ -1004,7 +1161,10 @@ mod tests {
         let onaylandi = bul("onaylandi");
         assert_eq!(istendi["ayrinti"], onaylandi["ayrinti"]);
         assert_eq!(istendi["kaynak"], "sistem");
-        assert_eq!(onaylandi["kaynak"], "bilinmiyor");
+        assert_eq!(onaylandi["kaynak"], "pencere");
+        assert_eq!(onaylandi["istemci"], "test");
+        assert!(onaylandi["onay_id"].is_u64(), "{onaylandi}");
+        assert_eq!(istendi["onay_id"], onaylandi["onay_id"]);
         let ayrinti = onaylandi["ayrinti"].as_str().unwrap();
         for (i, (ad, _)) in icerikler.iter().enumerate() {
             assert!(
@@ -1095,7 +1255,7 @@ mod tests {
             beyin.bekleyen_islem(),
             Some(BekleyenIslem::Zincir { .. })
         ));
-        assert!(beyin.bekleyeni_reddet().is_some());
+        assert!(reddet(&mut beyin).is_some());
     }
 
     #[test]

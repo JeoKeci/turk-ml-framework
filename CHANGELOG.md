@@ -64,6 +64,21 @@ Son yayımlanan sürüm [0.4.0]'dır.
   `TURK_CALISMA_KOKU` ile seçilir. `turk-sistem` yayımlanmayan bir crate'tir; dış kullanıcı
   yok. Sekiz `compile_fail` doctest'i (CF-1..8, `otomasyon::guvenlik` modül belgesi) onay
   sınırını derleyiciyle sabitliyor. Denetim bulgusu S-01, ADR-0012 adım 2.
+- **Kokpit: asistan onayı belirli bir isteğe bağlandı (kırıcı iç API değişikliği)** —
+  `TurkSistem::onayla()` «o an ne bekliyorsa» onu çalıştırıyordu: pencere açıkken yeni bir
+  mesaj bekleyen işlemi değiştirirse eski pencerenin «Onayla»sı yeni işlemi çalıştırırdı.
+  Artık onay gerektiren her işlem için kütüphane bir `OnayIstegi` kurar (süreç içinde tekil
+  `OnayKimligi`). `TurkSistem::onayla(kimlik, kaynak, istemci)` ve `reddet(kimlik, istemci)`
+  yalnız şu an bekleyen isteğin kimliğini kabul eder; eski ya da kullanılmış kimlik hiçbir
+  şey çalıştırmaz, `onay_eskidi` kaydı yazılır ve yeni istek beklemeye devam eder.
+  `bekleyen_onay()` kimliği pencere içeriğiyle birlikte döndürür; Kokpit penceresi kararı
+  bu kimlikle bildirir. `Onay` belirteci asistan akışında yalnız onaylanmış istekten doğar.
+  Denetim kaydında `onay_istendi`, `onaylandi` ve yürütme adımları (`calistiriliyor`,
+  `tamamlandi`…) aynı `onay_id`'yi taşır; `onaylandi` ve adımlarda `kaynak` artık
+  `pencere` ya da `sohbet`, `istemci` Kokpit için `kokpit`. `onaylandi` kaydı yazılamazsa
+  onay oluşmaz. Kütüphane `onayla` çağrısının bir insandan geldiğini doğrulayamaz; bu
+  çağrıyı yapan istemci güvenilen istemcidir (ADR-0012 §1). Denetim bulgusu S-01, ADR-0012
+  adım 3. Vekil akışı adım 4'te bağlanacak.
 
 ### Added
 

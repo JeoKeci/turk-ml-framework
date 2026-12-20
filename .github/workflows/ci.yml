@@ -21,6 +21,16 @@ jobs:
           components: rustfmt
       - run: cargo fmt --all -- --check
 
+  # Kokpit web sayfasının (kokpit/index.html) JavaScript yardımcı testleri.
+  # ubuntu-latest Node.js ile gelir; ek kurulum gerekmez.
+  kokpit:
+    name: Kokpit JS testleri
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: node --test kokpit/testler/*.test.mjs
+
   # Bağımlılık güvenlik taraması (RustSec). Yamalı sürümü olmayan ya da ana sürüm
   # değişikliği isteyen kayıtlar aşağıda gerekçesiyle yok sayılır; her biri bir
   # issue ile izlenir. Bakımı bırakılmış crate uyarıları işi kırmaz.

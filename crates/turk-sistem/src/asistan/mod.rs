@@ -68,7 +68,7 @@ impl TurkSistem {
     pub fn bekleyen_onay(&self) -> Option<Vec<String>> {
         self.asistan
             .bekleyen_islem()
-            .map(BekleyenIslem::ozet_satirlari)
+            .map(BekleyenIslem::onay_penceresi_satirlari)
     }
 
     /// Onay bekleyen işlemi çalıştırır. Yalnızca kullanıcının açık onayıyla çağrılmalı.

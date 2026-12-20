@@ -74,6 +74,38 @@ impl BekleyenIslem {
         }
     }
 
+    /// Onay penceresi satırları: her adımın özeti, altında kısaltılmamış ayrıntısı (tam kabuk
+    /// komutu, yazılacak içerik); dosya yazan adım varsa yazmaya izin verilen klasörler.
+    pub fn onay_penceresi_satirlari(&self) -> Vec<String> {
+        let araclar: Vec<Option<&AracKomut>> = match self {
+            Self::Arac { arac, .. } => vec![Some(arac)],
+            Self::Zincir { plan, .. } => plan
+                .iter()
+                .map(|a| a.arac.as_ref().filter(|_| !a.vekil_temizlik))
+                .collect(),
+        };
+        let mut satirlar = Vec::new();
+        for (ozet, arac) in self.ozet_satirlari().into_iter().zip(&araclar) {
+            let ayrinti = arac.and_then(AracKomut::onay_ayrintisi).unwrap_or("");
+            satirlar.push(ozet);
+            if !ayrinti.is_empty() {
+                satirlar.push(format!("── tam metin ──\n{ayrinti}"));
+            }
+        }
+        if araclar.iter().flatten().any(|a| a.kok_sinirina_bagli()) {
+            let kokler: Vec<String> = guvenlik::ayar()
+                .izinli_kokler
+                .iter()
+                .map(|k| k.display().to_string())
+                .collect();
+            satirlar.push(format!(
+                "Dosya araçları yalnız şu klasörlere yazar: {}",
+                kokler.join(" · ")
+            ));
+        }
+        satirlar
+    }
+
     fn etiket(&self) -> String {
         match self {
             Self::Arac { arac, .. } => arac.etiket().to_string(),
@@ -645,6 +677,40 @@ mod tests {
         );
         let y = beyin.bekleyeni_onayla().unwrap();
         assert!(y.contains("selam"), "{y}");
+    }
+
+    #[test]
+    fn onay_penceresi_komutu_ve_icerigi_kisaltmaz() {
+        let kok = guvenlik::test_ortami();
+        let komut = format!("echo {}; echo son", "a".repeat(250));
+        let islem = BekleyenIslem::Arac {
+            girdi: String::new(),
+            arac: AracKomut::TerminalKomut {
+                komut: komut.clone(),
+            },
+        };
+        assert!(!islem.ozet_satirlari()[0].contains("echo son"));
+        let tam = islem.onay_penceresi_satirlari().join("\n");
+        assert!(tam.contains(&komut), "{tam}");
+        assert!(!tam.contains("klasörlere yazar"), "{tam}");
+
+        let kisa = BekleyenIslem::Arac {
+            girdi: String::new(),
+            arac: AracKomut::TerminalKomut { komut: "ls".into() },
+        };
+        assert_eq!(kisa.onay_penceresi_satirlari(), kisa.ozet_satirlari());
+
+        let yaz = BekleyenIslem::Arac {
+            girdi: String::new(),
+            arac: AracKomut::DosyaYaz {
+                yol: kok.join("a.txt").display().to_string(),
+                icerik: "gizli satır".into(),
+            },
+        };
+        let tam = yaz.onay_penceresi_satirlari().join("\n");
+        assert!(tam.contains("gizli satır"), "{tam}");
+        assert!(tam.contains("klasörlere yazar"), "{tam}");
+        assert!(tam.contains(&kok.display().to_string()), "{tam}");
     }
 
     #[test]

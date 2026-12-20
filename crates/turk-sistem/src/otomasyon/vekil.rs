@@ -92,18 +92,18 @@ async fn vekil_dongusu(tx: mpsc::Sender<VekilOlay>, mut rx_komut: mpsc::Receiver
                 let cpu = cpu_ortalama(&sys);
                 let ram = ram_yuzde(&sys);
                 let disk = ana_disk_yuzde();
-                let kritik = cpu >= CPU_ESIK || ram >= RAM_ESIK || disk >= DISK_ESIK;
+                let (kritik, surec_onerilir) = yuk_karari(cpu, ram, disk);
 
                 if kritik {
                     if !YUK_UYARISI_AKTIF.swap(true, Ordering::SeqCst) {
-                        if OTONOM_MOD_AKTIF.load(Ordering::SeqCst) {
+                        if surec_onerilir && OTONOM_MOD_AKTIF.load(Ordering::SeqCst) {
                             optimizasyon_calistir(&tx, None).await;
                         } else if tx
                             .send(VekilOlay::KritikYuk {
                                 cpu,
                                 ram,
                                 disk,
-                                adaylar: surec_adaylari(),
+                                adaylar: surec_onerilir.then(surec_adaylari).unwrap_or_default(),
                             })
                             .await
                             .is_err()
@@ -134,6 +134,13 @@ async fn vekil_dongusu(tx: mpsc::Sender<VekilOlay>, mut rx_komut: mpsc::Receiver
             }
         }
     }
+}
+
+/// (yük kritik mi, süreç sonlandırma önerilir mi). Sonlandırma yalnız CPU ya da RAM
+/// eşiği aşıldığında önerilir: dolu disk, süreç kapatılarak boşalmaz.
+fn yuk_karari(cpu: f32, ram: f32, disk: f32) -> (bool, bool) {
+    let surec_yuku = cpu >= CPU_ESIK || ram >= RAM_ESIK;
+    (surec_yuku || disk >= DISK_ESIK, surec_yuku)
 }
 
 async fn optimizasyon_calistir(tx: &mpsc::Sender<VekilOlay>, secili: Option<Vec<(u32, String)>>) {
@@ -370,21 +377,6 @@ pub fn vekil_metin_karari(metin: &str) -> VekilMetinKarari {
         };
     }
 
-    const OLUMSUZ: &[&str] = &[
-        "hayır",
-        "hayir",
-        "yok",
-        "değil",
-        "degil",
-        "istemiyorum",
-        "onaylamıyorum",
-        "onaylamiyorum",
-        "yapma",
-        "dur",
-        "iptal",
-        "vazgeç",
-        "vazgec",
-    ];
     const OLUMLU: &[&str] = &[
         "evet",
         "onaylıyorum",
@@ -393,7 +385,13 @@ pub fn vekil_metin_karari(metin: &str) -> VekilMetinKarari {
         "sonlandır",
         "sonlandir",
     ];
-    if var(OLUMLU) && !var(OLUMSUZ) {
+    const DOLGU: &[&str] = &["lütfen", "lutfen", "tamam"];
+    // Yalnız onay kelimelerinden oluşan mesaj onaydır («evet», «Evet, sonlandır»). Başka bir
+    // soruya verilen «evet, notu kaydet» ya da olumsuz kelime içeren mesaj süreç sonlandırmaz.
+    let yalniz_onay = kelimeler
+        .iter()
+        .all(|w| OLUMLU.contains(w) || DOLGU.contains(w));
+    if var(OLUMLU) && yalniz_onay {
         VekilMetinKarari::SonlandirmaOnayi
     } else {
         VekilMetinKarari::Yok
@@ -404,7 +402,12 @@ pub fn vekil_metin_karari(metin: &str) -> VekilMetinKarari {
 pub const TURK_VEKIL_UYARI_MESAJ: &str = "\
 [TÜRK Uyarısı]: sistemde yüksek yük tespit ettim. \
 Yükü en yüksek süreçleri Vekil panelinde listeledim; sonlandırmamı istersen «Sonlandır»a bas \
-ya da «evet» yaz. 🚨";
+ya da yalnız «evet» yaz. 🚨";
+
+/// Yük yüksek ama sonlandırılacak süreç önerilmiyor (ör. yalnız disk dolu).
+pub const TURK_VEKIL_ADAYSIZ_MESAJ: &str = "\
+[TÜRK Uyarısı]: sistemde yüksek yük tespit ettim, ama sonlandırmayı önereceğim bir süreç yok. \
+Disk doluysa süreç kapatmak yer açmaz; dosya temizliği gerekir. 🚨";
 
 /// Süreç optimizasyonu tamamlandığında panel logu.
 pub const TURK_VEKIL_OPTIMIZE_MESAJ: &str = "\
@@ -428,6 +431,18 @@ mod tests {
         assert_eq!(vekil_metin_karari("hayır, onay yok"), Yok);
         assert_eq!(vekil_metin_karari("optimize edilmiş model"), Yok);
         assert_eq!(vekil_metin_karari("hadi"), Yok);
+        assert_eq!(vekil_metin_karari("evet lütfen"), SonlandirmaOnayi);
+        assert_eq!(vekil_metin_karari("evet, notu kaydet"), Yok);
+        assert_eq!(vekil_metin_karari("Evet, dosyayı oluştur ve derle"), Yok);
+        assert_eq!(vekil_metin_karari("evet dur"), Yok);
+    }
+
+    #[test]
+    fn dolu_disk_surec_sonlandirma_onermez() {
+        assert_eq!(yuk_karari(10.0, 20.0, 97.0), (true, false));
+        assert_eq!(yuk_karari(95.0, 20.0, 50.0), (true, true));
+        assert_eq!(yuk_karari(10.0, 92.0, 97.0), (true, true));
+        assert_eq!(yuk_karari(10.0, 20.0, 50.0), (false, false));
     }
 
     #[test]

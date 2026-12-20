@@ -1886,12 +1886,17 @@ impl TurkSistemGui {
                         .inner_margin(Margin::same(bosluk::S as i8))
                         .show(ui, |ui| {
                             ui.set_width(ui.available_width());
-                            for s in &satirlar {
-                                ui.add(
-                                    egui::Label::new(RichText::new(s).monospace().color(r.metin))
-                                        .wrap(),
-                                );
-                            }
+                            // Komut ve içerik kısaltılmadan gösterilir; uzunsa kaydırılır.
+                            egui::ScrollArea::vertical()
+                                .id_salt("turk_onay_satirlari")
+                                .max_height(320.0)
+                                .auto_shrink([false, true])
+                                .show(ui, |ui| {
+                                    for s in &satirlar {
+                                        let metin = RichText::new(s).monospace().color(r.metin);
+                                        ui.add(egui::Label::new(metin).wrap());
+                                    }
+                                });
                         });
                     ui.add_space(bosluk::S);
                     soluk(

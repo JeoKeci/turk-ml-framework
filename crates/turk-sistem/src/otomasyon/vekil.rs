@@ -3,7 +3,7 @@
 use super::guvenlik;
 use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
-use sysinfo::{Disks, ProcessRefreshKind, System};
+use sysinfo::{Disks, Pid, Process, ProcessRefreshKind, System};
 use tokio::sync::mpsc;
 use tokio::time::{self, Duration};
 
@@ -21,13 +21,72 @@ static YUK_UYARISI_AKTIF: AtomicBool = AtomicBool::new(false);
 /// Otonom mod — onay beklemeden süreç optimizasyonu.
 static OTONOM_MOD_AKTIF: AtomicBool = AtomicBool::new(false);
 
+/// Sonlandırma adayı bir sürecin kimliği: PID, ad ve başlangıç zamanı.
+///
+/// PID tek başına yetmez: süreç kapanıp aynı PID başka bir sürece verilmiş olabilir.
+/// Sonlandırmadan hemen önce üçü birden yeniden okunur; biri tutmazsa süreç atlanır.
+/// Kimlik yalnız sistemden okunarak kurulur (crate dışında elle oluşturulamaz).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SurecKimligi {
+    pid: u32,
+    ad: String,
+    /// Sürecin başlangıç zamanı (Unix saniyesi); 0 = okunamadı.
+    baslangic: u64,
+}
+
+impl SurecKimligi {
+    fn sistemden(pid: Pid, surec: &Process) -> Self {
+        Self {
+            pid: pid.as_u32(),
+            ad: surec.name().to_string(),
+            baslangic: surec.start_time(),
+        }
+    }
+
+    pub fn pid(&self) -> u32 {
+        self.pid
+    }
+
+    pub fn ad(&self) -> &str {
+        &self.ad
+    }
+
+    /// Başlangıç zamanı (Unix saniyesi); 0 = okunamadı.
+    pub fn baslangic(&self) -> u64 {
+        self.baslangic
+    }
+}
+
+impl std::fmt::Display for SurecKimligi {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{} (PID {})", self.ad, self.pid)
+    }
+}
+
+/// Bir sürecin sonlandırılmadan atlanma nedeni (denetim kaydına yazılır).
+fn atlama_nedeni(sys: &System, kimlik: &SurecKimligi) -> Option<&'static str> {
+    if surec_korumali(&kimlik.ad) {
+        return Some("korumali");
+    }
+    if kimlik.baslangic == 0 {
+        return Some("baslangic_okunamadi");
+    }
+    let Some(surec) = sys.process(Pid::from_u32(kimlik.pid)) else {
+        return Some("surec_yok");
+    };
+    if SurecKimligi::sistemden(Pid::from_u32(kimlik.pid), surec) != *kimlik {
+        return Some("kimlik_uyusmadi");
+    }
+    None
+}
+
 /// GUI → Vekil komut kanalı
 #[derive(Debug, Clone)]
 pub enum VekilKomut {
     OtonomMod(bool),
-    /// Kullanıcının onayladığı süreçleri (PID, ad) sonlandır. Yalnızca bu listedekiler
-    /// ve hâlâ aynı adla çalışanlar sonlandırılır.
-    OptimizasyonOnayla(Vec<(u32, String)>),
+    /// Kullanıcının onayladığı süreçleri sonlandır. Yalnızca bu listedekiler ve kimliği
+    /// (PID + ad + başlangıç zamanı) hâlâ tutanlar sonlandırılır.
+    OptimizasyonOnayla(Vec<SurecKimligi>),
 }
 
 /// Vekil → GUI olay kanalı
@@ -38,8 +97,8 @@ pub enum VekilOlay {
         cpu: f32,
         ram: f32,
         disk: f32,
-        /// Onaylanırsa sonlandırılacak süreçler (PID, ad)
-        adaylar: Vec<(u32, String)>,
+        /// Onaylanırsa sonlandırılacak süreçler
+        adaylar: Vec<SurecKimligi>,
     },
     /// Metrikler normale döndü — flag sıfırlandı
     YukNormaleDondu,
@@ -143,7 +202,7 @@ fn yuk_karari(cpu: f32, ram: f32, disk: f32) -> (bool, bool) {
     (surec_yuku || disk >= DISK_ESIK, surec_yuku)
 }
 
-async fn optimizasyon_calistir(tx: &mpsc::Sender<VekilOlay>, secili: Option<Vec<(u32, String)>>) {
+async fn optimizasyon_calistir(tx: &mpsc::Sender<VekilOlay>, secili: Option<Vec<SurecKimligi>>) {
     let sonlandirilan = match std::thread::Builder::new()
         .name("turk-os-kontrol".into())
         .spawn(move || {
@@ -177,11 +236,13 @@ pub(crate) fn os_seviyesi_kontrol(onay: &guvenlik::Onay) -> Result<Vec<String>, 
     secili_surecleri_sonlandir(&adaylar, onay)
 }
 
-/// Onaylanan süreçleri sonlandırır; PID artık başka bir sürece aitse dokunmaz.
+/// Onaylanan süreçleri sonlandırır. Sonlandırmadan hemen önce her sürecin kimliğini
+/// (PID + ad + başlangıç zamanı) yeniden okur; tutmayan, korumalı ya da başlangıç zamanı
+/// okunamayan süreç atlanır ve nedeniyle denetim kaydına yazılır.
 ///
 /// Başlamadan önce denetim kaydına yazar; kayıt yazılamazsa hiçbir süreci sonlandırmaz.
 pub(crate) fn secili_surecleri_sonlandir(
-    secili: &[(u32, String)],
+    secili: &[SurecKimligi],
     _onay: &guvenlik::Onay,
 ) -> Result<Vec<String>, String> {
     if secili.is_empty() {
@@ -193,7 +254,7 @@ pub(crate) fn secili_surecleri_sonlandir(
         &secili
             .iter()
             .take(MAX_SONLANDIRMA)
-            .map(|(pid, ad)| format!("{ad} (PID {pid})"))
+            .map(ToString::to_string)
             .collect::<Vec<_>>()
             .join(", "),
     )
@@ -201,62 +262,50 @@ pub(crate) fn secili_surecleri_sonlandir(
     let mut sys = System::new_all();
     sys.refresh_processes();
     let mut sonlandirilan = Vec::new();
-    for (pid, ad) in secili.iter().take(MAX_SONLANDIRMA) {
-        let hala_ayni = sys
-            .process(sysinfo::Pid::from_u32(*pid))
-            .is_some_and(|p| p.name() == ad.as_str());
-        if !hala_ayni || surec_korumali(ad) {
-            guvenlik::denetim_kaydet("atlandi", "vekil", &format!("{ad} (PID {pid})"));
+    for kimlik in secili.iter().take(MAX_SONLANDIRMA) {
+        if let Some(neden) = atlama_nedeni(&sys, kimlik) {
+            guvenlik::denetim_kaydet("atlandi", "vekil", &format!("{kimlik}: {neden}"));
             continue;
         }
-        match surec_sonlandir(*pid) {
+        match surec_sonlandir(kimlik.pid) {
             Ok(()) => {
-                guvenlik::denetim_kaydet(
-                    "surec_sonlandirildi",
-                    "vekil",
-                    &format!("{ad} (PID {pid})"),
-                );
-                sonlandirilan.push(format!("{ad} (PID {pid})"));
+                guvenlik::denetim_kaydet("surec_sonlandirildi", "vekil", &kimlik.to_string());
+                sonlandirilan.push(kimlik.to_string());
             }
             Err(e) => {
-                guvenlik::denetim_kaydet("hata", "vekil", &format!("{ad} (PID {pid}): {e}"));
+                guvenlik::denetim_kaydet("hata", "vekil", &format!("{kimlik}: {e}"));
             }
         }
     }
     Ok(sonlandirilan)
 }
 
-/// Yükü en yüksek, korumalı olmayan en fazla `MAX_SONLANDIRMA` süreç (PID, ad).
-pub fn surec_adaylari() -> Vec<(u32, String)> {
+/// Yükü en yüksek, korumalı olmayan en fazla `MAX_SONLANDIRMA` süreç.
+pub fn surec_adaylari() -> Vec<SurecKimligi> {
     let mut sys = System::new_all();
     sys.refresh_all();
     sys.refresh_processes_specifics(ProcessRefreshKind::new().with_cpu().with_memory());
 
     let toplam_ram = sys.total_memory().max(1);
-    let mut adaylar: Vec<(u32, String, f32, f32)> = Vec::new();
+    let mut adaylar: Vec<(SurecKimligi, f32)> = Vec::new();
 
     for (pid, proc) in sys.processes() {
-        let ad = proc.name().to_string();
-        if surec_korumali(&ad) {
+        if surec_korumali(proc.name()) {
             continue;
         }
         let cpu = proc.cpu_usage();
         let ram_yuzde = (proc.memory() as f64 / toplam_ram as f64) * 100.0;
         if cpu >= SUREC_CPU_ESIK || ram_yuzde >= SUREC_RAM_YUZDE_ESIK as f64 {
-            adaylar.push((pid.as_u32(), ad, cpu, ram_yuzde as f32));
+            adaylar.push((SurecKimligi::sistemden(*pid, proc), cpu + ram_yuzde as f32));
         }
     }
 
-    adaylar.sort_by(|a, b| {
-        (b.2 + b.3)
-            .partial_cmp(&(a.2 + a.3))
-            .unwrap_or(std::cmp::Ordering::Equal)
-    });
+    adaylar.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
 
     adaylar
         .into_iter()
         .take(MAX_SONLANDIRMA)
-        .map(|(pid, ad, _, _)| (pid, ad))
+        .map(|(kimlik, _)| kimlik)
         .collect()
 }
 
@@ -479,5 +528,168 @@ mod tests {
         assert!(surec_korumali("turk_sistem.exe"));
         assert!(surec_korumali("csrss.exe"));
         assert!(!surec_korumali("chrome.exe"));
+    }
+
+    // --- Süreç kimliği (S-02, K1): testler yalnız kendi başlattıkları alt süreci hedefler.
+
+    /// 30 sn yaşayan, adı korumalı listeye takılmayan bir alt süreç.
+    fn uzun_alt_surec() -> std::process::Child {
+        #[cfg(windows)]
+        let mut komut = {
+            let mut k = Command::new("ping");
+            k.args(["-n", "30", "127.0.0.1"]);
+            k
+        };
+        #[cfg(not(windows))]
+        let mut komut = {
+            let mut k = Command::new("sleep");
+            k.arg("30");
+            k
+        };
+        komut
+            .stdout(std::process::Stdio::null())
+            .spawn()
+            .expect("alt süreç başlatılamadı")
+    }
+
+    fn kimligi_oku(cocuk: &std::process::Child) -> SurecKimligi {
+        let pid = Pid::from_u32(cocuk.id());
+        let mut sys = System::new_all();
+        sys.refresh_processes();
+        let surec = sys.process(pid).expect("alt süreç listede yok");
+        SurecKimligi::sistemden(pid, surec)
+    }
+
+    /// Alt süreç birkaç saniye içinde sonlandı mı?
+    fn sonlandi_mi(cocuk: &mut std::process::Child) -> bool {
+        for _ in 0..50 {
+            if cocuk.try_wait().expect("try_wait").is_some() {
+                return true;
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        false
+    }
+
+    fn temizle(mut cocuk: std::process::Child) {
+        let _ = cocuk.kill();
+        let _ = cocuk.wait();
+    }
+
+    fn denetim_satiri_var(pid: u32, olay: &str, parca: &str) -> bool {
+        let kayit = std::fs::read_to_string(guvenlik::ayar().denetim_dosyasi).unwrap_or_default();
+        kayit.lines().any(|l| {
+            l.contains(&format!("\"olay\":\"{olay}\""))
+                && l.contains(&format!("PID {pid}"))
+                && l.contains(parca)
+        })
+    }
+
+    #[test]
+    fn kimligi_tutan_surec_sonlandirilir() {
+        guvenlik::test_ortami();
+        let mut cocuk = uzun_alt_surec();
+        let kimlik = kimligi_oku(&cocuk);
+        assert_ne!(
+            kimlik.baslangic(),
+            0,
+            "başlangıç zamanı okunamadı: {kimlik:?}"
+        );
+        let onay = guvenlik::Onay::kullanici_onayladi();
+        let sonuc = secili_surecleri_sonlandir(std::slice::from_ref(&kimlik), &onay).unwrap();
+        assert_eq!(sonuc, vec![kimlik.to_string()]);
+        assert!(sonlandi_mi(&mut cocuk), "süreç sonlandırılmadı: {kimlik}");
+        assert!(denetim_satiri_var(kimlik.pid(), "surec_sonlandirildi", ""));
+    }
+
+    #[test]
+    fn baslangic_zamani_tutmazsa_surec_atlanir() {
+        guvenlik::test_ortami();
+        let mut cocuk = uzun_alt_surec();
+        let gercek = kimligi_oku(&cocuk);
+        // Aynı PID ve ad, başka bir başlangıç zamanı: PID başka bir sürece verilmiş gibi.
+        let eski = SurecKimligi {
+            baslangic: gercek.baslangic().saturating_sub(3600).max(1),
+            ..gercek.clone()
+        };
+        let onay = guvenlik::Onay::kullanici_onayladi();
+        let sonuc = secili_surecleri_sonlandir(std::slice::from_ref(&eski), &onay).unwrap();
+        assert!(sonuc.is_empty(), "{sonuc:?}");
+        assert!(
+            !sonlandi_mi_hemen(&mut cocuk),
+            "kimliği tutmayan süreç sonlandırıldı"
+        );
+        assert!(denetim_satiri_var(
+            gercek.pid(),
+            "atlandi",
+            "kimlik_uyusmadi"
+        ));
+        temizle(cocuk);
+    }
+
+    #[test]
+    fn ad_tutmazsa_surec_atlanir() {
+        guvenlik::test_ortami();
+        let mut cocuk = uzun_alt_surec();
+        let gercek = kimligi_oku(&cocuk);
+        let baska = SurecKimligi {
+            ad: "baska_uygulama".into(),
+            ..gercek.clone()
+        };
+        let onay = guvenlik::Onay::kullanici_onayladi();
+        let sonuc = secili_surecleri_sonlandir(std::slice::from_ref(&baska), &onay).unwrap();
+        assert!(sonuc.is_empty(), "{sonuc:?}");
+        assert!(
+            !sonlandi_mi_hemen(&mut cocuk),
+            "adı tutmayan süreç sonlandırıldı"
+        );
+        assert!(denetim_satiri_var(
+            gercek.pid(),
+            "atlandi",
+            "kimlik_uyusmadi"
+        ));
+        temizle(cocuk);
+    }
+
+    #[test]
+    fn baslangic_okunamazsa_surec_atlanir() {
+        guvenlik::test_ortami();
+        let mut cocuk = uzun_alt_surec();
+        let bilinmeyen = SurecKimligi {
+            baslangic: 0,
+            ..kimligi_oku(&cocuk)
+        };
+        let onay = guvenlik::Onay::kullanici_onayladi();
+        let sonuc = secili_surecleri_sonlandir(std::slice::from_ref(&bilinmeyen), &onay).unwrap();
+        assert!(sonuc.is_empty(), "{sonuc:?}");
+        assert!(
+            !sonlandi_mi_hemen(&mut cocuk),
+            "başlangıcı bilinmeyen süreç sonlandırıldı"
+        );
+        assert!(denetim_satiri_var(
+            bilinmeyen.pid(),
+            "atlandi",
+            "baslangic_okunamadi"
+        ));
+        temizle(cocuk);
+    }
+
+    #[test]
+    fn olmus_surec_atlanir() {
+        guvenlik::test_ortami();
+        let mut cocuk = uzun_alt_surec();
+        let kimlik = kimligi_oku(&cocuk);
+        cocuk.kill().unwrap();
+        cocuk.wait().unwrap();
+        let onay = guvenlik::Onay::kullanici_onayladi();
+        let sonuc = secili_surecleri_sonlandir(std::slice::from_ref(&kimlik), &onay).unwrap();
+        assert!(sonuc.is_empty(), "{sonuc:?}");
+        assert!(denetim_satiri_var(kimlik.pid(), "atlandi", "surec_yok"));
+    }
+
+    /// Kısa bekleme: süreç sonlandırılmadıysa 1 sn içinde hâlâ yaşıyor olmalı.
+    fn sonlandi_mi_hemen(cocuk: &mut std::process::Child) -> bool {
+        std::thread::sleep(Duration::from_millis(500));
+        cocuk.try_wait().expect("try_wait").is_some()
     }
 }

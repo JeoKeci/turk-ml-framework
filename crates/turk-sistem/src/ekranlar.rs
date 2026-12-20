@@ -1262,9 +1262,9 @@ impl TurkSistemGui {
                         RichText::new("⚠ Bu süreçleri sonlandırmak için onayın bekleniyor:")
                             .color(r.hata),
                     );
-                    for (pid, ad) in &self.vekil_adaylari {
+                    for kimlik in &self.vekil_adaylari {
                         ui.label(
-                            RichText::new(format!("• {ad} (PID {pid})"))
+                            RichText::new(format!("• {kimlik}"))
                                 .monospace()
                                 .color(r.metin),
                         );

@@ -32,6 +32,15 @@ Son yayımlanan sürüm [0.4.0]'dır.
   temizle ve projeyi derle» Vekil adımı üretmez, «vekil» diyerek açıkça istenebilir.
   Denetim bulgusu S-02 (T2). Testler: `kod_cumleleri_surec_sonlandirma_uretmez`,
   `acik_sistem_istekleri_vekil_uretir`, `cok_adimli_mi_kod_optimizasyonunu_vekil_saymaz`.
+- **Kokpit: süreç kimliği PID + ad + başlangıç zamanıyla doğrulanıyor** — Vekil bir süreci
+  sonlandırmadan önce yalnız PID'in var olduğuna ve adın aynı olduğuna bakıyordu; kapanan
+  sürecin PID'i aynı adlı başka bir sürece verilmişse o süreç sonlandırılabiliyordu. Yeni
+  `SurecKimligi` (PID, ad, başlangıç zamanı) yalnız sistemden okunarak kurulur; sonlandırmadan
+  hemen önce yeniden okunur ve tutmazsa, süreç yoksa ya da başlangıç zamanı okunamazsa süreç
+  atlanır (`atlandi`, nedeniyle denetim kaydına). Vekil paneli ve zincir aynı tipi ve aynı
+  doğrulamayı kullanır. `turk-sistem` iç API'si değişti (yayımlanmayan crate):
+  `surec_adaylari()`, `VekilOlay::KritikYuk { adaylar }` ve `VekilKomut::OptimizasyonOnayla`
+  artık `Vec<SurecKimligi>` taşır. Denetim bulgusu S-02 (K1).
 
 ### Added
 

@@ -28,7 +28,7 @@ pub use sistem::{
     sistem_durumu, turk_sistem_veri_dizini, SistemDurumu,
 };
 pub use vekil::{
-    surec_adaylari, vekil_metin_karari, SistemVekili, VekilKomut, VekilMetinKarari, VekilOlay,
-    TURK_VEKIL_ADAYSIZ_MESAJ, TURK_VEKIL_OPTIMIZE_MESAJ, TURK_VEKIL_UYARI_MESAJ,
+    surec_adaylari, vekil_metin_karari, SistemVekili, SurecKimligi, VekilKomut, VekilMetinKarari,
+    VekilOlay, TURK_VEKIL_ADAYSIZ_MESAJ, TURK_VEKIL_OPTIMIZE_MESAJ, TURK_VEKIL_UYARI_MESAJ,
 };
 pub use web::{canli_hava_durumu_cek, hava_sorgusu_mu, sehir_ayikla};

@@ -16,6 +16,7 @@ use turk_sistem::arayuz::tasarim::{
     DURUM_CUBUGU_YUKSEKLIK, GEZINME_GENISLIK, OLCEK_ARALIK, UST_CUBUK_YUKSEKLIK,
 };
 use turk_sistem::asistan::onay_penceresi::{self, OnayPenceresi};
+use turk_sistem::otomasyon::OnayKimligi;
 
 const KOMUT_GIRDI_ID: &str = "turk_komut_kutusu";
 
@@ -1931,12 +1932,15 @@ impl TurkSistemGui {
                     });
                 });
             match karar {
-                Some(k) if gorunum.onizleme => self.log_ekle(format!(
-                    "ℹ Önizleme kapatıldı ({}): örnek işlem, hiçbir şey çalıştırılmadı.",
-                    if k { "Onayla" } else { "Reddet" }
-                )),
-                Some(true) => self.onay_ver(),
-                Some(false) => self.onay_reddet(),
+                // Karar, pencerenin gösterdiği isteğin kimliğiyle bildirilir (ADR-0012).
+                Some(k) => match gorunum.kimlik {
+                    Some(kimlik) if k => self.onay_ver(kimlik),
+                    Some(kimlik) => self.onay_reddet(kimlik),
+                    None => self.log_ekle(format!(
+                        "ℹ Önizleme kapatıldı ({}): örnek işlem, hiçbir şey çalıştırılmadı.",
+                        if k { "Onayla" } else { "Reddet" }
+                    )),
+                },
                 None => self.onay_bekleyen = Some(gorunum),
             }
         }
@@ -2140,18 +2144,19 @@ const TAM_METIN_YUKSEKLIK: f32 = 170.0;
 /// Satırlar yalnız genişlik değişince yeniden bölünür; megabaytlık içerik her karede
 /// baştan işlenmez.
 pub(crate) struct OnayGorunumu {
+    /// Pencerenin gösterdiği onay isteğinin kimliği; karar bununla bildirilir. `None` yalnız
+    /// `TURK_ONAY_ONIZLEME` örneğinde: asistanda bekleyen işlem yok, düğmeler yalnız kapatır.
+    kimlik: Option<OnayKimligi>,
     pub(crate) pencere: OnayPenceresi,
-    /// `TURK_ONAY_ONIZLEME` örneği: asistanda bekleyen işlem yok, düğmeler yalnız kapatır.
-    onizleme: bool,
     /// (sütun sayısı, adım başına bölünmüş satırlar)
     bolunmus: Option<(usize, Vec<Vec<String>>)>,
 }
 
 impl OnayGorunumu {
-    pub(crate) fn yeni(pencere: OnayPenceresi) -> Self {
+    pub(crate) fn yeni(kimlik: OnayKimligi, pencere: OnayPenceresi) -> Self {
         Self {
+            kimlik: Some(kimlik),
             pencere,
-            onizleme: false,
             bolunmus: None,
         }
     }
@@ -2266,9 +2271,11 @@ pub(crate) fn onay_onizlemesi() -> Option<OnayGorunumu> {
     }
     let tur = std::env::var("TURK_ONAY_ONIZLEME").ok()?;
     let islem = onay_penceresi::ornek_islem(&tur)?;
-    let mut g = OnayGorunumu::yeni(islem.onay_penceresi());
-    g.onizleme = true;
-    Some(g)
+    Some(OnayGorunumu {
+        kimlik: None,
+        pencere: islem.onay_penceresi(),
+        bolunmus: None,
+    })
 }
 
 /// Önizleme kipi açık mı (tanıtım turu o zaman gösterilmez).

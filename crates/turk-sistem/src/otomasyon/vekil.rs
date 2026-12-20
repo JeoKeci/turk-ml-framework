@@ -261,12 +261,12 @@ pub(crate) fn os_seviyesi_kontrol(onay: &guvenlik::Onay) -> Result<Vec<String>, 
 /// Başlamadan önce denetim kaydına yazar; kayıt yazılamazsa hiçbir süreci sonlandırmaz.
 pub(crate) fn secili_surecleri_sonlandir(
     secili: &[SurecKimligi],
-    _onay: &guvenlik::Onay,
+    onay: &guvenlik::Onay,
 ) -> Result<Vec<String>, String> {
     if secili.is_empty() {
         return Ok(Vec::new());
     }
-    guvenlik::denetim_kaydet_zorunlu(
+    guvenlik::denetim_kaydet_onayli_zorunlu(
         "sonlandirma_basliyor",
         "vekil",
         &secili
@@ -275,6 +275,7 @@ pub(crate) fn secili_surecleri_sonlandir(
             .map(ToString::to_string)
             .collect::<Vec<_>>()
             .join(", "),
+        onay,
     )
     .map_err(|e| format!("Güvenlik: {e}. Hiçbir süreç sonlandırılmadı."))?;
     let mut sys = System::new_all();
@@ -282,16 +283,26 @@ pub(crate) fn secili_surecleri_sonlandir(
     let mut sonlandirilan = Vec::new();
     for kimlik in secili.iter().take(MAX_SONLANDIRMA) {
         if let Some(neden) = atlama_nedeni(&sys, kimlik) {
-            guvenlik::denetim_kaydet("atlandi", "vekil", &format!("{kimlik}: {neden}"));
+            guvenlik::denetim_kaydet_onayli(
+                "atlandi",
+                "vekil",
+                &format!("{kimlik}: {neden}"),
+                onay,
+            );
             continue;
         }
         match surec_sonlandir(kimlik.pid) {
             Ok(()) => {
-                guvenlik::denetim_kaydet("surec_sonlandirildi", "vekil", &kimlik.to_string());
+                guvenlik::denetim_kaydet_onayli(
+                    "surec_sonlandirildi",
+                    "vekil",
+                    &kimlik.to_string(),
+                    onay,
+                );
                 sonlandirilan.push(kimlik.to_string());
             }
             Err(e) => {
-                guvenlik::denetim_kaydet("hata", "vekil", &format!("{kimlik}: {e}"));
+                guvenlik::denetim_kaydet_onayli("hata", "vekil", &format!("{kimlik}: {e}"), onay);
             }
         }
     }

@@ -289,31 +289,38 @@ impl AracKomut {
 /// araçlar çalışır, ötekiler engellenir. Her çağrı denetim kaydına yazılır; onay gerektiren
 /// bir araç için başlangıç kaydı yazılamazsa araç çalıştırılmaz.
 pub fn arac_calistir(arac: &AracKomut, onay: Option<&Onay>) -> Result<String> {
-    if arac.onay_gerekir() {
-        if onay.is_none() {
+    let onay = if arac.onay_gerekir() {
+        let Some(onay) = onay else {
             guvenlik::denetim_kaydet("engellendi", arac.etiket(), "kullanıcı onayı yok");
             return Err(turk::error::TurkError::RuntimeError(format!(
                 "Güvenlik: «{}» kullanıcı onayı olmadan çalıştırılamaz.",
                 arac.etiket()
             )));
-        }
-        guvenlik::denetim_kaydet_zorunlu("calistiriliyor", arac.etiket(), &arac.ozet()).map_err(
-            |e| {
-                turk::error::TurkError::RuntimeError(format!(
-                    "Güvenlik: {e}. Denetim kaydı olmadan «{}» çalıştırılmadı.",
-                    arac.etiket()
-                ))
-            },
-        )?;
-    }
+        };
+        guvenlik::denetim_kaydet_onayli_zorunlu(
+            "calistiriliyor",
+            arac.etiket(),
+            &arac.ozet(),
+            onay,
+        )
+        .map_err(|e| {
+            turk::error::TurkError::RuntimeError(format!(
+                "Güvenlik: {e}. Denetim kaydı olmadan «{}» çalıştırılmadı.",
+                arac.etiket()
+            ))
+        })?;
+        Some(onay)
+    } else {
+        None
+    };
     let sonuc = arac_calistir_ic(arac);
-    if arac.onay_gerekir() {
+    if let Some(onay) = onay {
         let durum = match &sonuc {
             Ok(m) if m.starts_with("Hata:") || m.contains('✗') => "basarisiz",
             Ok(_) => "tamamlandi",
             Err(_) => "hata",
         };
-        guvenlik::denetim_kaydet(durum, arac.etiket(), &arac.ozet());
+        guvenlik::denetim_kaydet_onayli(durum, arac.etiket(), &arac.ozet(), onay);
     }
     sonuc
 }

@@ -24,6 +24,7 @@ use sysinfo::{Disks, MemoryRefreshKind, ProcessRefreshKind, RefreshKind, System}
 use turk_sistem::arayuz::{palet, tasarim, Alan, Ayarlar, PaletOgesi, Renkler};
 use turk_sistem::asistan::onay_penceresi::OnayPenceresi;
 use turk_sistem::otomasyon::notlar::{self, HafizaEslesme};
+use turk_sistem::otomasyon::{OnayKaynagi, OnayKimligi};
 use turk_sistem::rehber::{self, TurHedefi};
 use turk_sistem::{
     cpu_kullanim_guncelle, konusmayi_metne_cevir, whisper_hazir_mi, Kulak, SesSinyal, SistemVekili,
@@ -248,16 +249,20 @@ fn sohbet_gosterim_satirlari(metin: &str) -> Vec<&str> {
 /// Asistan iş parçacığına verilen iş
 enum TurkIs {
     Mesaj(String),
-    Onayla,
+    /// Kullanıcının onay penceresinde onayladığı isteğin kimliği
+    Onayla(OnayKimligi),
 }
+
+/// Kokpit'in onay kayıtlarındaki sabit istemci adı (ADR-0012 §4 kural 2).
+const ISTEMCI: &str = "kokpit";
 
 enum TurkSinyal {
     Tamamlandi {
         zincir_loglari: Vec<String>,
         alper_basarili: bool,
         semantik: Vec<String>,
-        /// Onay bekleyen işlemin içeriği (onay penceresi açılır)
-        onay: Option<OnayPenceresi>,
+        /// Onay bekleyen isteğin kimliği ve içeriği (onay penceresi açılır)
+        onay: Option<(OnayKimligi, OnayPenceresi)>,
     },
     Hata(String),
 }
@@ -848,16 +853,20 @@ impl TurkSistemGui {
     }
 
     /// Onay penceresindeki «Onayla»: bekleyen işlemi arka planda çalıştırır.
-    fn onay_ver(&mut self) {
+    fn onay_ver(&mut self, kimlik: OnayKimligi) {
         self.onay_bekleyen = None;
         self.log_ekle("✓ Onaylandı — işlem çalıştırılıyor.");
-        self.turk_is_baslat(TurkIs::Onayla);
+        self.turk_is_baslat(TurkIs::Onayla(kimlik));
     }
 
     /// Onay penceresindeki «Reddet»: hiçbir şey çalıştırılmaz.
-    fn onay_reddet(&mut self) {
+    fn onay_reddet(&mut self, kimlik: OnayKimligi) {
         self.onay_bekleyen = None;
-        let yanit = self.turk_sistem.lock().ok().and_then(|mut m| m.reddet());
+        let yanit = self
+            .turk_sistem
+            .lock()
+            .ok()
+            .and_then(|mut m| m.reddet(kimlik, ISTEMCI));
         if let Some(y) = yanit {
             if let Ok(mut g) = self.sohbet.lock() {
                 g.push(("TÜRK".into(), y));
@@ -883,7 +892,9 @@ impl TurkSistemGui {
                     let mut motor = turk_sistem.lock().expect("turk_sistem kilidi");
                     let sonuc = match &is {
                         TurkIs::Mesaj(metin) => motor.mesaj_isle(metin),
-                        TurkIs::Onayla => motor.onayla(),
+                        TurkIs::Onayla(kimlik) => {
+                            motor.onayla(*kimlik, OnayKaynagi::Pencere, ISTEMCI)
+                        }
                     };
                     (sonuc, motor.bekleyen_onay())
                 };
@@ -994,7 +1005,8 @@ impl TurkSistemGui {
                         if onay.is_some() {
                             log_satirlari.push("⚠ Onay bekleniyor — onay penceresine bak.".into());
                         }
-                        self.onay_bekleyen = onay.map(ekranlar::OnayGorunumu::yeni);
+                        self.onay_bekleyen =
+                            onay.map(|(kimlik, p)| ekranlar::OnayGorunumu::yeni(kimlik, p));
                         for z in &zincir_loglari {
                             log_satirlari.push(z.clone());
                         }

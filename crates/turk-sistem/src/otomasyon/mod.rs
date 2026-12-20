@@ -5,6 +5,7 @@ pub mod derleyici;
 pub mod guvenlik;
 pub mod kod_ustasi;
 pub mod notlar;
+pub mod onay;
 pub mod refaktor;
 pub mod sistem;
 pub mod vekil;
@@ -20,6 +21,7 @@ pub use derleyici::{CargoCheckSonuc, DerlemeHatasi};
 pub use guvenlik::Onay;
 pub use kod_ustasi::{dosya_oku as kod_dosya_oku, MERHABA_DUNYA_RS};
 pub use notlar::{hafiza_tara, hafiza_tara_ozet, notlari_listele, HafizaEslesme, HafizaMerkezi};
+pub use onay::{OnayIstegi, OnayKaynagi, OnayKimligi, OnaylanmisIstek};
 pub use refaktor::{
     proje_geneli_tara, REFAKTOR_BAGIMLI_TARAMA, REFAKTOR_BASARI, REFAKTOR_BASLANGIC,
 };

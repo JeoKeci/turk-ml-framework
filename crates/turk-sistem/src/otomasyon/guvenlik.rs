@@ -62,6 +62,7 @@
 //! turk_sistem::otomasyon::guvenlik::ayar_degistir(ayar);
 //! ```
 
+use super::onay::OnayKimligi;
 use super::sistem::{proje_kok_dizini, turk_sistem_veri_dizini};
 use std::io::{Read, Write};
 use std::path::{Component, Path, PathBuf};
@@ -111,19 +112,39 @@ fn ayar_kilidi() -> &'static RwLock<GuvenlikAyari> {
 ///
 /// Dosya yazan, komut çalıştıran ya da süreç sonlandıran her genel giriş noktası
 /// (`arac_calistir`, `zincir_yurut`) onay gerektiren bir iş için bunu ister. Değer yalnızca
-/// bu crate'in onay akışlarında üretilir (`AsistanBeyni::bekleyeni_onayla`; Vekil'de onay
-/// penceresinden gelen `VekilKomut` mesajları) ve crate dışında oluşturulamaz, kopyalanamaz.
+/// bu crate'in onay akışlarında üretilir ve crate dışında oluşturulamaz, kopyalanamaz.
+/// Asistan akışında yalnız onaylanmış bir istekten (`OnaylanmisIstek`) doğar ve o isteğin
+/// `onay_id`, `kaynak` ve `istemci` alanlarını adım kayıtlarına taşır (ADR-0012). Vekil'de
+/// hâlâ onay penceresinden gelen `VekilKomut` mesajlarıyla üretilir (ADR-0012 adım 4).
 /// Alttaki yazma, komut ve süreç fonksiyonları `pub(crate)`'tir; böylece onay sınırı
 /// derleyiciyle zorlanır, tek bir GUI kontrolüne bağlı kalmaz (anayasa §6B).
 #[derive(Debug)]
 pub struct Onay {
     _ozel: (),
+    /// Onayı doğuran isteğin kimliği, kanalı ve istemcisi; isteğe bağlı değilse `None`.
+    baglam: Option<(OnayKimligi, KayitKaynagi, &'static str)>,
 }
 
 impl Onay {
-    /// Yalnızca kullanıcının açık onayından hemen sonra çağrılır.
+    /// Yalnızca kullanıcının açık onayından hemen sonra çağrılır. Bir isteğe bağlı değildir;
+    /// asistan akışı bunun yerine `OnaylanmisIstek` kullanır.
     pub(crate) fn kullanici_onayladi() -> Self {
-        Self { _ozel: () }
+        Self {
+            _ozel: (),
+            baglam: None,
+        }
+    }
+
+    /// Onaylanmış bir istekten doğan belirteç (`OnaylanmisIstek::yurutmeye_al`).
+    pub(crate) fn istekten(
+        kimlik: OnayKimligi,
+        kaynak: KayitKaynagi,
+        istemci: &'static str,
+    ) -> Self {
+        Self {
+            _ozel: (),
+            baglam: Some((kimlik, kaynak, istemci)),
+        }
     }
 }
 
@@ -306,8 +327,12 @@ pub(crate) enum KayitKaynagi {
     Sistem,
     /// Kütüphaneyi kullanan istemcinin yazdığı olay (`istemci_olayi_kaydet`).
     Istemci,
+    /// İnsan onayı onay penceresinden geldi (istemcinin beyanı).
+    Pencere,
+    /// İnsan onayı sohbetten geldi (istemcinin beyanı).
+    Sohbet,
     /// Onayın kanalı bilinmiyor: onay henüz bir isteğe ve kaynağa bağlı değil (ADR-0012
-    /// uygulanana kadar `TurkSistem::onayla` ve Vekil mesajları).
+    /// adım 4'e kadar Vekil mesajları).
     Bilinmiyor,
 }
 
@@ -316,6 +341,8 @@ impl KayitKaynagi {
         match self {
             Self::Sistem => "sistem",
             Self::Istemci => "istemci",
+            Self::Pencere => "pencere",
+            Self::Sohbet => "sohbet",
             Self::Bilinmiyor => "bilinmiyor",
         }
     }
@@ -324,7 +351,7 @@ impl KayitKaynagi {
 /// Denetim kaydına bir satır ekler. Kayıt yazılamazsa uyarı log'una yazar ve devam eder.
 ///
 /// Bilgi amaçlı olaylar içindir (onay istendi, reddedildi, tamamlandı…). Kritik bir
-/// işlemden *önce* yazılan kayıt için `denetim_kaydet_zorunlu` kullanılır. Yalnız crate
+/// işlemden *önce* yazılan kayıt için `denetim_kaydet_onayli_zorunlu` kullanılır. Yalnız crate
 /// içindir (`kaynak: "sistem"`); istemciler `istemci_olayi_kaydet` kullanır.
 pub(crate) fn denetim_kaydet(olay: &str, arac: &str, ayrinti: &str) {
     denetim_kaydet_kaynakli(olay, arac, ayrinti, KayitKaynagi::Sistem);
@@ -332,23 +359,76 @@ pub(crate) fn denetim_kaydet(olay: &str, arac: &str, ayrinti: &str) {
 
 /// `denetim_kaydet` gibi, ama kaynağı açıkça verilir.
 pub(crate) fn denetim_kaydet_kaynakli(olay: &str, arac: &str, ayrinti: &str, kaynak: KayitKaynagi) {
-    if let Err(e) = denetim_dosyasina_yaz(&ayar().denetim_dosyasi, olay, arac, ayrinti, kaynak) {
+    denetim_kaydet_baglamli(olay, arac, ayrinti, kaynak, None, None);
+}
+
+/// Satırı onay isteğinin kimliği ve istemcisiyle yazar; yazılamazsa uyarı log'una yazar.
+pub(crate) fn denetim_kaydet_baglamli(
+    olay: &str,
+    arac: &str,
+    ayrinti: &str,
+    kaynak: KayitKaynagi,
+    onay_id: Option<OnayKimligi>,
+    istemci: Option<&str>,
+) {
+    if let Err(e) = denetim_kaydet_baglamli_zorunlu(olay, arac, ayrinti, kaynak, onay_id, istemci) {
         log::warn!("{e}");
     }
 }
 
-/// Denetim kaydına bir satır ekler; yazılamazsa hata döndürür.
+/// `denetim_kaydet_baglamli` gibi, ama yazılamazsa hata döndürür.
+pub(crate) fn denetim_kaydet_baglamli_zorunlu(
+    olay: &str,
+    arac: &str,
+    ayrinti: &str,
+    kaynak: KayitKaynagi,
+    onay_id: Option<OnayKimligi>,
+    istemci: Option<&str>,
+) -> Result<(), String> {
+    denetim_dosyasina_yaz(
+        &ayar().denetim_dosyasi,
+        &Satir {
+            olay,
+            arac,
+            ayrinti,
+            kaynak,
+            onay_id,
+            istemci,
+        },
+    )
+}
+
+/// Bir onayla yürütülen adımın kaydı: onay bir isteğe bağlıysa satır o isteğin `onay_id`,
+/// `kaynak` ve `istemci` alanlarını taşır; değilse `kaynak: "sistem"` yazılır.
+pub(crate) fn denetim_kaydet_onayli(olay: &str, arac: &str, ayrinti: &str, onay: &Onay) {
+    if let Err(e) = denetim_kaydet_onayli_zorunlu(olay, arac, ayrinti, onay) {
+        log::warn!("{e}");
+    }
+}
+
+/// `denetim_kaydet_onayli` gibi, ama yazılamazsa hata döndürür.
 ///
 /// Dosya yazan, komut çalıştıran ya da süreç sonlandıran işlemler başlamadan önce bununla
 /// kayıt düşer ve hata alırsa işlemi başlatmaz: denetim kaydı olmadan kritik işlem yapılmaz.
-pub(crate) fn denetim_kaydet_zorunlu(olay: &str, arac: &str, ayrinti: &str) -> Result<(), String> {
-    denetim_dosyasina_yaz(
-        &ayar().denetim_dosyasi,
-        olay,
-        arac,
-        ayrinti,
-        KayitKaynagi::Sistem,
-    )
+pub(crate) fn denetim_kaydet_onayli_zorunlu(
+    olay: &str,
+    arac: &str,
+    ayrinti: &str,
+    onay: &Onay,
+) -> Result<(), String> {
+    match onay.baglam {
+        Some((kimlik, kaynak, istemci)) => denetim_kaydet_baglamli_zorunlu(
+            olay,
+            arac,
+            ayrinti,
+            kaynak,
+            Some(kimlik),
+            Some(istemci),
+        ),
+        None => {
+            denetim_kaydet_baglamli_zorunlu(olay, arac, ayrinti, KayitKaynagi::Sistem, None, None)
+        }
+    }
 }
 
 /// İstemcinin (ör. Kokpit arayüzü) denetim kaydına olay yazması için tek genel giriş.
@@ -362,31 +442,53 @@ pub(crate) fn denetim_kaydet_zorunlu(olay: &str, arac: &str, ayrinti: &str) -> R
 /// ```compile_fail
 /// turk_sistem::otomasyon::guvenlik::denetim_kaydet("onaylandi", "vekil", "");
 /// ```
-///
-/// ```compile_fail
-/// let _ = turk_sistem::otomasyon::guvenlik::denetim_kaydet_zorunlu("onaylandi", "vekil", "");
-/// ```
 pub fn istemci_olayi_kaydet(olay: &str, arac: &str, ayrinti: &str) {
     denetim_kaydet_kaynakli(olay, arac, ayrinti, KayitKaynagi::Istemci);
 }
 
-fn denetim_dosyasina_yaz(
-    dosya: &Path,
-    olay: &str,
-    arac: &str,
-    ayrinti: &str,
+/// Denetim kaydının tek satırı.
+struct Satir<'a> {
+    olay: &'a str,
+    arac: &'a str,
+    ayrinti: &'a str,
     kaynak: KayitKaynagi,
-) -> Result<(), String> {
-    // `onay_id` ve `istemci` alanları onay bir isteğe bağlandığında dolar (ADR-0012);
-    // o zamana kadar boş (null) yazılır, satır biçimi baştan sabit kalır.
+    onay_id: Option<OnayKimligi>,
+    istemci: Option<&'a str>,
+}
+
+#[cfg(test)]
+thread_local! {
+    static DENETIM_YAZILAMAZ: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Testler için: `f` çalışırken bu iş parçacığının denetim kaydı yazımları başarısız olur.
+/// Ayar paylaşılan olduğu için dosya yolu değiştirilmez; paralel testler etkilenmez.
+#[cfg(test)]
+pub(crate) fn denetim_dosyasi_yazilamazken<T>(f: impl FnOnce() -> T) -> T {
+    DENETIM_YAZILAMAZ.with(|d| d.set(true));
+    let sonuc = f();
+    DENETIM_YAZILAMAZ.with(|d| d.set(false));
+    sonuc
+}
+
+fn denetim_dosyasina_yaz(dosya: &Path, s: &Satir<'_>) -> Result<(), String> {
+    #[cfg(test)]
+    if DENETIM_YAZILAMAZ.with(std::cell::Cell::get) {
+        return Err(format!(
+            "denetim kaydı yazılamadı ({}): test",
+            dosya.display()
+        ));
+    }
+    // `onay_id` ve `istemci` yalnız bir onay isteğine bağlı satırlarda dolar (ADR-0012);
+    // ötekilerde boş (null) yazılır, satır biçimi sabit kalır.
     let satir = serde_json::json!({
         "zaman": chrono::Local::now().to_rfc3339(),
-        "olay": olay,
-        "arac": arac,
-        "ayrinti": ayrinti,
-        "kaynak": kaynak.ad(),
-        "onay_id": serde_json::Value::Null,
-        "istemci": serde_json::Value::Null,
+        "olay": s.olay,
+        "arac": s.arac,
+        "ayrinti": s.ayrinti,
+        "kaynak": s.kaynak.ad(),
+        "onay_id": s.onay_id.map(OnayKimligi::deger),
+        "istemci": s.istemci,
     });
     // Satır tek parça yazılır ve yazımlar sıraya girer: Vekil, asistan ve zincir aynı anda
     // kayıt düşerse satırlar birbirine karışmaz (her satır geçerli JSON kalır).
@@ -727,12 +829,18 @@ mod tests {
         // Denetim dosyasının yerinde bir dizin var: kayıt açılamaz.
         let dizin = kok.join("denetim_dizin_engel");
         std::fs::create_dir_all(&dizin).unwrap();
-        let sonuc =
-            denetim_dosyasina_yaz(&dizin, "calistiriliyor", "birim", "x", KayitKaynagi::Sistem);
+        let satir = Satir {
+            olay: "calistiriliyor",
+            arac: "birim",
+            ayrinti: "x",
+            kaynak: KayitKaynagi::Sistem,
+            onay_id: None,
+            istemci: None,
+        };
+        let sonuc = denetim_dosyasina_yaz(&dizin, &satir);
         assert!(sonuc.unwrap_err().contains("denetim kaydı yazılamadı"));
         let dosya = kok.join("denetim_zorunlu.jsonl");
-        denetim_dosyasina_yaz(&dosya, "calistiriliyor", "birim", "x", KayitKaynagi::Sistem)
-            .unwrap();
+        denetim_dosyasina_yaz(&dosya, &satir).unwrap();
         assert!(std::fs::read_to_string(&dosya)
             .unwrap()
             .contains("\"olay\":\"calistiriliyor\""));

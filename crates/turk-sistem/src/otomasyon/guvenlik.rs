@@ -10,7 +10,7 @@
 //!
 //! Aşağıdaki çağrıların hiçbiri crate dışından derlenmez (ADR-0011, ADR-0012). Bu
 //! örnekler `compile_fail` doctest'leridir; biri derlenmeye başlarsa test kırmızıya döner.
-//! Hata kodunun doğru olduğu (E0603/E0624/E0451/E0425) ayrıca kanıt crate'iyle denetlenir.
+//! Hata kodunun doğru olduğu (E0603, E0624, E0451, E0599) ayrıca kanıt crate'iyle denetlenir.
 //!
 //! CF-1: `Onay` crate dışında üretilemez.
 //!
@@ -135,8 +135,9 @@ pub fn ayar() -> GuvenlikAyari {
         .unwrap_or_else(|z| z.into_inner().clone())
 }
 
-/// Ayarları değiştirir (uygulama başlangıcı ve testler için).
-pub fn ayar_degistir(yeni: GuvenlikAyari) {
+/// Ayarları değiştirir. Yalnız crate içinden (testler ve `test_ortami`) çağrılır; dışarıdan
+/// izinli kök genişletilemez (ADR-0012). Kullanıcının proje klasörü `TURK_CALISMA_KOKU` ile seçilir.
+pub(crate) fn ayar_degistir(yeni: GuvenlikAyari) {
     let mut g = ayar_kilidi().write().unwrap_or_else(|z| z.into_inner());
     *g = GuvenlikAyari {
         izinli_kokler: yeni

@@ -56,6 +56,14 @@ Son yayımlanan sürüm [0.4.0]'dır.
   taşır, böylece istemci kütüphanenin `onaylandi` gibi olaylarını taklit edemez. `onaylandi`
   ve `otonom_acildi` şimdilik `kaynak: "bilinmiyor"` yazar. Eski satırlarda yeni alanlar yok;
   okuyucular eksik alanı «bilinmiyor» saymalı. Denetim bulgusu S-01.
+- **Kokpit: iki arka kapı kapandı (kırıcı iç API değişikliği)** — `SistemVekili::otonom_mod_ayarla`
+  otonom modu onay penceresi ve denetim kaydı olmadan açabiliyordu; kaldırıldı. Otonom mod
+  bugün yalnız Vekil kanalındaki `VekilKomut::OtonomMod` ile açılır (onu da ADR-0012'nin
+  sonraki adımı onaylanmış isteğe bağlayacak). `guvenlik::ayar_degistir` izinli yazma kökünü
+  crate dışından genişletebiliyordu; artık `pub(crate)`. Proje klasörü yine
+  `TURK_CALISMA_KOKU` ile seçilir. `turk-sistem` yayımlanmayan bir crate'tir; dış kullanıcı
+  yok. Sekiz `compile_fail` doctest'i (CF-1..8, `otomasyon::guvenlik` modül belgesi) onay
+  sınırını derleyiciyle sabitliyor. Denetim bulgusu S-01, ADR-0012 adım 2.
 
 ### Added
 

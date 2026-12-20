@@ -79,6 +79,19 @@ Son yayımlanan sürüm [0.4.0]'dır.
   onay oluşmaz. Kütüphane `onayla` çağrısının bir insandan geldiğini doğrulayamaz; bu
   çağrıyı yapan istemci güvenilen istemcidir (ADR-0012 §1). Denetim bulgusu S-01, ADR-0012
   adım 3. Vekil akışı adım 4'te bağlanacak.
+- **Kokpit: Vekil sonlandırması ve otonom mod onaylanmış isteğe bağlandı (kırıcı iç API
+  değişikliği)** — `VekilKomut::OptimizasyonOnayla(liste)` ve `OtonomMod(true)` mesajını
+  gönderen her kod Vekil'e süreç sonlandırtabiliyordu: yetki mesajla taşınıyordu. Artık
+  `VekilOlay::KritikYuk` önerilen süreçleri bir `OnayIstegi` olarak taşır; istemci onu
+  gösterir ve kullanıcı onaylarsa `VekilKomut::Yurut(OnaylanmisIstek)` gönderir. Otonom mod
+  `SistemVekili::otonom_yetki_iste()` isteğinin onaylanmasıyla açılır. Yetki yalnız süreç
+  sonlandırmayı kapsar, süreç ömrüyle sınırlıdır (diske yazılmaz) ve her otonom eylem
+  `kaynak: "otonom"` ve yetkinin `onay_id`'siyle kaydedilir. `VekilKomut::OtonomKapat` onay
+  istemez (yetki azaltmak serbest). `Onay::kullanici_onayladi` yalnız testlerde var; `Onay`
+  üretimde yalnız onaylanmış istekten ya da otonom yetkiden doğar. Retler (`reddedildi`)
+  isteğin kimliğini ve kanalını (`pencere` / `sohbet`) yazar; `TurkSistem::reddet` de kanal
+  alır. Denetim kaydındaki geçici `kaynak: "bilinmiyor"` kalktı. Denetim bulgusu S-01,
+  ADR-0012 adım 4.
 
 ### Added
 

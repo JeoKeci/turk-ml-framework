@@ -16,7 +16,7 @@ use turk_sistem::arayuz::tasarim::{
     DURUM_CUBUGU_YUKSEKLIK, GEZINME_GENISLIK, OLCEK_ARALIK, UST_CUBUK_YUKSEKLIK,
 };
 use turk_sistem::asistan::onay_penceresi::{self, OnayPenceresi};
-use turk_sistem::otomasyon::OnayKimligi;
+use turk_sistem::otomasyon::{OnayKaynagi, OnayKimligi};
 
 const KOMUT_GIRDI_ID: &str = "turk_komut_kutusu";
 
@@ -596,7 +596,7 @@ impl TurkSistemGui {
             if alan == Alan::Asistan && self.turk_dusunuyor {
                 p.circle_filled(rect.right_center() - egui::vec2(14.0, 0.0), 4.0, r.uyari);
             }
-            if alan == Alan::Sistem && (self.kritik_yuk || self.vekil_onay_bekliyor) {
+            if alan == Alan::Sistem && (self.kritik_yuk || self.vekil_istek.is_some()) {
                 p.circle_filled(rect.right_center() - egui::vec2(14.0, 0.0), 4.0, r.hata);
             }
             if yanit.clicked() {
@@ -982,7 +982,7 @@ impl TurkSistemGui {
             }
             kart(&mut s[3], &r, |ui| {
                 ui.label(RichText::new("Vekil").small().color(r.metin_ikincil));
-                let (deger, renk) = if self.vekil_onay_bekliyor {
+                let (deger, renk) = if self.vekil_istek.is_some() {
                     ("Onay bekliyor", r.hata)
                 } else if self.vekil_otonom_mod {
                     ("Otonom", r.uyari)
@@ -1258,12 +1258,12 @@ impl TurkSistemGui {
                      kapalıyken sen onaylamadan hiçbirini kapatmaz.",
                 );
                 ui.add_space(bosluk::S);
-                if self.vekil_onay_bekliyor {
+                if let Some(istek) = &self.vekil_istek {
                     ui.label(
                         RichText::new("⚠ Bu süreçleri sonlandırmak için onayın bekleniyor:")
                             .color(r.hata),
                     );
-                    for kimlik in &self.vekil_adaylari {
+                    for kimlik in istek.surecler() {
                         ui.label(
                             RichText::new(format!("• {kimlik}"))
                                 .monospace()
@@ -1305,7 +1305,7 @@ impl TurkSistemGui {
             });
         });
         match vekil_eylem {
-            Some(1) => self.vekil_sonlandirmayi_onayla(),
+            Some(1) => self.vekil_sonlandirmayi_onayla(OnayKaynagi::Pencere),
             Some(2) => self.vekil_sonlandirmayi_reddet(),
             Some(3) => self.vekil_otonom_degistir(),
             _ => {}
@@ -1945,21 +1945,22 @@ impl TurkSistemGui {
             }
         }
 
-        if self.vekil_otonom_onay_penceresi {
+        if let Some(istek) = &self.vekil_otonom_istek {
             let mut karar: Option<bool> = None;
+            // Metin kütüphaneden gelir: pencere, onaylanacak isteğin kendisini gösterir.
+            let metin = istek
+                .pencere()
+                .adimlar
+                .first()
+                .map(|a| a.ozet.clone())
+                .unwrap_or_default();
             egui::Window::new("⚠ Vekil otonom mod")
                 .collapsible(false)
                 .resizable(false)
                 .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
                 .show(ctx, |ui| {
                     ui.set_max_width(480.0);
-                    ikincil(
-                        ui,
-                        &r,
-                        "Otonom modda Vekil, sistem yükü eşiği aştığında yükü en yüksek en fazla \
-                         3 süreci onay sormadan sonlandırır. Korumalı sistem süreçlerine \
-                         dokunmaz; her sonlandırma denetim kaydına yazılır.",
-                    );
+                    ikincil(ui, &r, metin);
                     ui.add_space(bosluk::M);
                     ui.horizontal(|ui| {
                         if birincil_dugme(ui, &r, "Otonom modu aç", true).clicked() {
@@ -1970,16 +1971,8 @@ impl TurkSistemGui {
                         }
                     });
                 });
-            match karar {
-                Some(true) => {
-                    self.vekil_otonom_onay_penceresi = false;
-                    self.vekil_otonom_ayarla(true);
-                }
-                Some(false) => {
-                    self.vekil_otonom_onay_penceresi = false;
-                    self.log_ekle("▸ [TÜRK Vekil] Otonom mod açılmadı.");
-                }
-                None => {}
+            if let Some(k) = karar {
+                self.vekil_otonom_karari(k);
             }
         }
     }

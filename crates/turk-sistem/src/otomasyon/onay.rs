@@ -34,6 +34,17 @@
 //! let _ = sistem.onayla();
 //! ```
 //!
+//! CF-9: Vekil'e yetki mesajla taşınamaz; eski mesajlar yok, `Yurut` yalnız onaylanmış
+//! istek alır ve o da crate dışında kurulamaz.
+//!
+//! ```compile_fail
+//! let _ = turk_sistem::VekilKomut::OptimizasyonOnayla(vec![]);
+//! ```
+//!
+//! ```compile_fail
+//! let _ = turk_sistem::VekilKomut::OtonomMod(true);
+//! ```
+//!
 //! Kimlik de crate dışında uydurulamaz:
 //!
 //! ```compile_fail
@@ -41,7 +52,8 @@
 //! ```
 
 use super::guvenlik::{self, KayitKaynagi, Onay};
-use crate::asistan::onay_penceresi::OnayPenceresi;
+use super::vekil::{self, SurecKimligi};
+use crate::asistan::onay_penceresi::{OnayAdimi, OnayPenceresi, TamMetin};
 use crate::asistan::BekleyenIslem;
 use std::fmt;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -88,22 +100,64 @@ impl OnayKaynagi {
 
 /// İsteğin gizli içeriği: onaylanırsa çalışacak plan.
 #[derive(Debug)]
-pub(crate) enum IstekIcerigi {
+enum IstekIcerigi {
     /// Asistanın bekleyen aracı ya da zinciri.
     Asistan(BekleyenIslem),
+    /// Vekil'in kritik yükte önerdiği süreç listesi.
+    SurecListesi(Vec<SurecKimligi>),
+    /// Vekil otonom yetkisi: bu oturumda, yüksek yükte, onay sormadan süreç sonlandırma.
+    OtonomYetki,
 }
+
+/// Otonom yetkinin pencere ve sohbet metni.
+const OTONOM_YETKI_METNI: &str = "Vekil otonom mod: sistem yükü eşiği aştığında yükü en \
+     yüksek en fazla 3 süreci onay sormadan sonlandırır. Korumalı sistem süreçlerine dokunmaz. \
+     Yetki yalnız bu oturum içindir ve her an kapatılabilir; her sonlandırma bu onayın \
+     kimliğiyle denetim kaydına yazılır.";
 
 impl IstekIcerigi {
     fn etiket(&self) -> String {
         match self {
             Self::Asistan(islem) => islem.etiket(),
+            Self::SurecListesi(_) => "vekil".into(),
+            Self::OtonomYetki => "vekil_otonom".into(),
         }
     }
 
     fn ozet(&self) -> String {
         match self {
             Self::Asistan(islem) => islem.ozet_satirlari().join(" | "),
+            Self::SurecListesi(liste) => vekil::sonlandirma_ozeti(liste),
+            Self::OtonomYetki => "Vekil otonom modu aç (yalnız bu oturum)".into(),
         }
+    }
+}
+
+/// Onaylanmış isteğin yürütmesi: plan ve ona bağlı yetki.
+#[derive(Debug)]
+pub(crate) enum Yurutme {
+    Asistan(BekleyenIslem, Onay),
+    SurecListesi(Vec<SurecKimligi>, Onay),
+    OtonomYetki(OtonomYetki),
+}
+
+/// İnsanca onaylanmış otonom yetki. Süreç ömrüyle sınırlıdır (diske yazılmaz), tek yetki
+/// sınıfı vardır (süreç sonlandırma) ve her otonom eylemin `Onay`'ı bu yetkinin kimliğini
+/// `kaynak: "otonom"` ile taşır. `Clone` yoktur; kapatmak için düşürülür.
+#[derive(Debug)]
+pub(crate) struct OtonomYetki {
+    kimlik: OnayKimligi,
+    istemci: &'static str,
+}
+
+impl OtonomYetki {
+    pub(crate) fn kimlik(&self) -> OnayKimligi {
+        self.kimlik
+    }
+
+    /// Tek bir otonom eylem için yürütme belirteci.
+    pub(crate) fn eylem_onayi(&self) -> Onay {
+        Onay::istekten(self.kimlik, KayitKaynagi::Otonom, self.istemci)
     }
 }
 
@@ -120,9 +174,23 @@ pub struct OnayIstegi {
 impl OnayIstegi {
     /// Asistanın bekleyen işlemi için istek kurar ve `onay_istendi` kaydını yazar.
     pub(crate) fn asistan(islem: BekleyenIslem) -> Self {
+        Self::kur(IstekIcerigi::Asistan(islem))
+    }
+
+    /// Vekil'in sonlandırmayı önerdiği süreçler için istek.
+    pub(crate) fn surec_listesi(liste: Vec<SurecKimligi>) -> Self {
+        Self::kur(IstekIcerigi::SurecListesi(liste))
+    }
+
+    /// Vekil otonom yetkisi isteği.
+    pub(crate) fn otonom_yetki() -> Self {
+        Self::kur(IstekIcerigi::OtonomYetki)
+    }
+
+    fn kur(icerik: IstekIcerigi) -> Self {
         let istek = Self {
             kimlik: OnayKimligi::yeni(),
-            icerik: IstekIcerigi::Asistan(islem),
+            icerik,
         };
         istek.kaydet("onay_istendi", KayitKaynagi::Sistem, None);
         istek
@@ -136,14 +204,53 @@ impl OnayIstegi {
     pub fn pencere(&self) -> OnayPenceresi {
         match &self.icerik {
             IstekIcerigi::Asistan(islem) => islem.onay_penceresi(),
+            IstekIcerigi::SurecListesi(liste) => OnayPenceresi {
+                adimlar: vec![OnayAdimi {
+                    ozet: vekil::sonlandirma_ozeti(liste),
+                    tam_metin: (!liste.is_empty()).then(|| {
+                        TamMetin::yeni(
+                            &liste
+                                .iter()
+                                .map(ToString::to_string)
+                                .collect::<Vec<_>>()
+                                .join("\n"),
+                        )
+                    }),
+                }],
+                zincir: false,
+                kok_notu: None,
+            },
+            IstekIcerigi::OtonomYetki => OnayPenceresi {
+                adimlar: vec![OnayAdimi {
+                    ozet: OTONOM_YETKI_METNI.into(),
+                    tam_metin: None,
+                }],
+                zincir: false,
+                kok_notu: None,
+            },
         }
     }
 
-    /// İçerikteki asistan işlemi (salt okunur).
-    pub fn islem(&self) -> &BekleyenIslem {
+    /// İçerikteki asistan işlemi (salt okunur); istek asistanın değilse `None`.
+    pub fn islem(&self) -> Option<&BekleyenIslem> {
         match &self.icerik {
-            IstekIcerigi::Asistan(islem) => islem,
+            IstekIcerigi::Asistan(islem) => Some(islem),
+            _ => None,
         }
+    }
+
+    /// Sonlandırılacak süreçler (salt okunur); istek bir süreç listesi değilse boş.
+    pub fn surecler(&self) -> &[SurecKimligi] {
+        match &self.icerik {
+            IstekIcerigi::SurecListesi(liste) => liste,
+            _ => &[],
+        }
+    }
+
+    /// Kullanıcı isteği reddetti: hiçbir şey yürütülmez, `reddedildi` kaydı isteğin
+    /// kimliği, ret kanalı ve istemciyle yazılır.
+    pub fn reddet(self, kaynak: OnayKaynagi, istemci: &'static str) {
+        self.kaydet("reddedildi", kaynak.kayit(), Some(istemci));
     }
 
     pub(crate) fn etiket(&self) -> String {
@@ -154,7 +261,7 @@ impl OnayIstegi {
         self.icerik.ozet()
     }
 
-    /// İsteği yürütmeden düşürür (ret ya da yerine yeni istek) ve olayı kaydeder.
+    /// İsteği yürütmeden düşürür (ör. yerine yeni istek geldi) ve olayı kaydeder.
     pub(crate) fn birak(self, olay: &str, kaynak: KayitKaynagi, istemci: Option<&'static str>) {
         self.kaydet(olay, kaynak, istemci);
     }
@@ -220,11 +327,19 @@ impl OnaylanmisIstek {
         self.istemci
     }
 
-    /// Yürütme için planı ve ona bağlı `Onay` belirtecini verir. `Onay` her adım kaydına
-    /// bu isteğin `onay_id`, `kaynak` ve `istemci` alanlarını taşır.
-    pub(crate) fn yurutmeye_al(self) -> (IstekIcerigi, Onay) {
+    /// Yürütme için planı ve ona bağlı yetkiyi verir. `Onay` her adım kaydına bu isteğin
+    /// `onay_id`, `kaynak` ve `istemci` alanlarını taşır. `Onay` belirteci üretimde yalnız
+    /// buradan ve otonom yetkiden (`OtonomYetki::eylem_onayi`) doğar.
+    pub(crate) fn yurutmeye_al(self) -> Yurutme {
         let onay = Onay::istekten(self.kimlik, self.kaynak.kayit(), self.istemci);
-        (self.icerik, onay)
+        match self.icerik {
+            IstekIcerigi::Asistan(islem) => Yurutme::Asistan(islem, onay),
+            IstekIcerigi::SurecListesi(liste) => Yurutme::SurecListesi(liste, onay),
+            IstekIcerigi::OtonomYetki => Yurutme::OtonomYetki(OtonomYetki {
+                kimlik: self.kimlik,
+                istemci: self.istemci,
+            }),
+        }
     }
 }
 
@@ -284,7 +399,9 @@ mod tests {
         assert_eq!(onaylandi["istemci"], "deneme");
         assert_eq!(onaylandi["ayrinti"], istendi["ayrinti"]);
 
-        let (_, onay) = onaylanmis.yurutmeye_al();
+        let Yurutme::Asistan(_, onay) = onaylanmis.yurutmeye_al() else {
+            panic!("asistan yürütmesi bekleniyordu");
+        };
         guvenlik::denetim_kaydet_onayli("birim_adim", "birim", "u4", &onay);
         let adim = kayit("birim_adim", kimlik);
         assert_eq!(adim["kaynak"], "sohbet");

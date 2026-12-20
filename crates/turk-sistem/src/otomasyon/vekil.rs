@@ -1,6 +1,7 @@
 //! Proaktif sistem koruyucusu — TÜRK Vekil arka plan dinleyicisi ve OS süreç yönetimi.
 
-use super::guvenlik;
+use super::guvenlik::{self, KayitKaynagi, Onay};
+use super::onay::{OnayIstegi, OnaylanmisIstek, OtonomYetki, Yurutme};
 use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
 use sysinfo::{Disks, Pid, Process, ProcessRefreshKind, System};
@@ -18,7 +19,7 @@ const MAX_SONLANDIRMA: usize = 3;
 /// Yük eşiği ilk kez aşıldığında tek uyarı — mükerrer mesajı engeller.
 static YUK_UYARISI_AKTIF: AtomicBool = AtomicBool::new(false);
 
-/// Otonom mod — onay beklemeden süreç optimizasyonu.
+/// Otonom yetki açık mı (yalnız okuma için ayna; yetkinin kendisi Vekil döngüsündedir).
 static OTONOM_MOD_AKTIF: AtomicBool = AtomicBool::new(false);
 
 /// Sonlandırma adayı bir sürecin kimliği: PID, ad ve başlangıç zamanı.
@@ -100,25 +101,27 @@ fn atlama_nedeni(sys: &System, kimlik: &SurecKimligi) -> Option<&'static str> {
     None
 }
 
-/// GUI → Vekil komut kanalı
-#[derive(Debug, Clone)]
+/// İstemci → Vekil komut kanalı. Mesaj yetkiyi değil, insanca onaylanmış isteği taşır
+/// (ADR-0012); `OnaylanmisIstek` crate dışında kurulamaz.
+#[derive(Debug)]
 pub enum VekilKomut {
-    OtonomMod(bool),
-    /// Kullanıcının onayladığı süreçleri sonlandır. Yalnızca bu listedekiler ve kimliği
-    /// (PID + ad + başlangıç zamanı) hâlâ tutanlar sonlandırılır.
-    OptimizasyonOnayla(Vec<SurecKimligi>),
+    /// Onaylanmış istek: süreç listesi (yalnız listedekiler ve kimliği — PID + ad + başlangıç
+    /// zamanı — hâlâ tutanlar sonlandırılır) ya da otonom yetki.
+    Yurut(OnaylanmisIstek),
+    /// Otonom yetkiyi bırakır. Yetkiyi azaltmak onay gerektirmez.
+    OtonomKapat,
 }
 
-/// Vekil → GUI olay kanalı
-#[derive(Debug, Clone)]
+/// Vekil → istemci olay kanalı
+#[derive(Debug)]
 pub enum VekilOlay {
     /// CPU/RAM/disk eşiği ilk kez aşıldı
     KritikYuk {
         cpu: f32,
         ram: f32,
         disk: f32,
-        /// Onaylanırsa sonlandırılacak süreçler
-        adaylar: Vec<SurecKimligi>,
+        /// Sonlandırılması önerilen süreçlerin onay isteği; önerilecek süreç yoksa `None`.
+        istek: Option<OnayIstegi>,
     },
     /// Metrikler normale döndü — flag sıfırlandı
     YukNormaleDondu,
@@ -153,10 +156,72 @@ impl SistemVekili {
     pub fn otonom_mod_aktif() -> bool {
         OTONOM_MOD_AKTIF.load(Ordering::SeqCst)
     }
+
+    /// Otonom yetki isteği. İstemci bunu gösterir; kullanıcı onaylarsa onaylanmış isteği
+    /// `VekilKomut::Yurut` ile gönderir. İstek kurmak hiçbir yetki vermez.
+    pub fn otonom_yetki_iste() -> OnayIstegi {
+        OnayIstegi::otonom_yetki()
+    }
+}
+
+/// Vekil döngüsünün onay durumu: insanca onaylanmış otonom yetki (varsa).
+#[derive(Debug, Default)]
+struct VekilDurumu {
+    otonom: Option<OtonomYetki>,
+}
+
+impl VekilDurumu {
+    /// Komutu uygular; süreç sonlandırılacaksa liste ve ona bağlı `Onay` döner.
+    fn komut_uygula(&mut self, komut: VekilKomut) -> Option<(Vec<SurecKimligi>, Onay)> {
+        match komut {
+            VekilKomut::Yurut(istek) => match istek.yurutmeye_al() {
+                Yurutme::SurecListesi(liste, onay) => Some((liste, onay)),
+                Yurutme::OtonomYetki(yetki) => {
+                    guvenlik::denetim_kaydet_onayli(
+                        "otonom_acildi",
+                        "vekil",
+                        "",
+                        &yetki.eylem_onayi(),
+                    );
+                    self.otonom = Some(yetki);
+                    OTONOM_MOD_AKTIF.store(true, Ordering::SeqCst);
+                    None
+                }
+                Yurutme::Asistan(islem, _) => {
+                    guvenlik::denetim_kaydet(
+                        "engellendi",
+                        "vekil",
+                        &format!("asistan isteği Vekil'de yürütülmez: {}", islem.etiket()),
+                    );
+                    None
+                }
+            },
+            VekilKomut::OtonomKapat => {
+                if let Some(yetki) = self.otonom.take() {
+                    guvenlik::denetim_kaydet_baglamli(
+                        "otonom_kapatildi",
+                        "vekil",
+                        "",
+                        KayitKaynagi::Istemci,
+                        Some(yetki.kimlik()),
+                        None,
+                    );
+                }
+                OTONOM_MOD_AKTIF.store(false, Ordering::SeqCst);
+                None
+            }
+        }
+    }
+
+    /// Otonom yetki açıksa tek bir otonom eylemin belirteci.
+    fn otonom_onayi(&self) -> Option<Onay> {
+        self.otonom.as_ref().map(OtonomYetki::eylem_onayi)
+    }
 }
 
 async fn vekil_dongusu(tx: mpsc::Sender<VekilOlay>, mut rx_komut: mpsc::Receiver<VekilKomut>) {
     let mut sys = System::new_all();
+    let mut durum = VekilDurumu::default();
 
     loop {
         tokio::select! {
@@ -171,19 +236,20 @@ async fn vekil_dongusu(tx: mpsc::Sender<VekilOlay>, mut rx_komut: mpsc::Receiver
 
                 if kritik {
                     if !YUK_UYARISI_AKTIF.swap(true, Ordering::SeqCst) {
-                        if surec_onerilir && OTONOM_MOD_AKTIF.load(Ordering::SeqCst) {
-                            optimizasyon_calistir(&tx, None).await;
-                        } else if tx
-                            .send(VekilOlay::KritikYuk {
-                                cpu,
-                                ram,
-                                disk,
-                                adaylar: surec_onerilir.then(surec_adaylari).unwrap_or_default(),
-                            })
-                            .await
-                            .is_err()
-                        {
-                            break;
+                        match durum.otonom_onayi().filter(|_| surec_onerilir) {
+                            Some(onay) => optimizasyon_calistir(&tx, None, onay).await,
+                            None => {
+                                let adaylar = surec_onerilir.then(surec_adaylari).unwrap_or_default();
+                                let istek = (!adaylar.is_empty())
+                                    .then(|| OnayIstegi::surec_listesi(adaylar));
+                                if tx
+                                    .send(VekilOlay::KritikYuk { cpu, ram, disk, istek })
+                                    .await
+                                    .is_err()
+                                {
+                                    break;
+                                }
+                            }
                         }
                     }
                 } else if YUK_UYARISI_AKTIF.swap(false, Ordering::SeqCst)
@@ -193,20 +259,8 @@ async fn vekil_dongusu(tx: mpsc::Sender<VekilOlay>, mut rx_komut: mpsc::Receiver
                 }
             }
             Some(komut) = rx_komut.recv() => {
-                match komut {
-                    VekilKomut::OtonomMod(aktif) => {
-                        OTONOM_MOD_AKTIF.store(aktif, Ordering::SeqCst);
-                        // Mesajı kimin, hangi onayla gönderdiği bilinmiyor (ADR-0012).
-                        guvenlik::denetim_kaydet_kaynakli(
-                            if aktif { "otonom_acildi" } else { "otonom_kapatildi" },
-                            "vekil",
-                            "",
-                            guvenlik::KayitKaynagi::Bilinmiyor,
-                        );
-                    }
-                    VekilKomut::OptimizasyonOnayla(secili) => {
-                        optimizasyon_calistir(&tx, Some(secili)).await;
-                    }
+                if let Some((liste, onay)) = durum.komut_uygula(komut) {
+                    optimizasyon_calistir(&tx, Some(liste), onay).await;
                 }
             }
         }
@@ -220,18 +274,18 @@ fn yuk_karari(cpu: f32, ram: f32, disk: f32) -> (bool, bool) {
     (surec_yuku || disk >= DISK_ESIK, surec_yuku)
 }
 
-async fn optimizasyon_calistir(tx: &mpsc::Sender<VekilOlay>, secili: Option<Vec<SurecKimligi>>) {
+/// `secili` onaylanmış süreç listesidir; `None` ise otonom yetkiyle adaylar o an seçilir.
+/// `onay` ya o listenin onayına ya da otonom yetkiye bağlıdır.
+async fn optimizasyon_calistir(
+    tx: &mpsc::Sender<VekilOlay>,
+    secili: Option<Vec<SurecKimligi>>,
+    onay: Onay,
+) {
     let sonlandirilan = match std::thread::Builder::new()
         .name("turk-os-kontrol".into())
-        .spawn(move || {
-            // Buraya iki yoldan gelinir: kullanıcının onay penceresinde seçtiği süreçler
-            // (`VekilKomut::OptimizasyonOnayla`) ya da kullanıcının onay penceresiyle açtığı
-            // otonom mod (`VekilKomut::OtonomMod(true)`). İkisi de GUI'deki açık onaydır.
-            let onay = guvenlik::Onay::kullanici_onayladi();
-            match secili {
-                Some(liste) => secili_surecleri_sonlandir(&liste, &onay),
-                None => os_seviyesi_kontrol(&onay),
-            }
+        .spawn(move || match secili {
+            Some(liste) => secili_surecleri_sonlandir(&liste, &onay),
+            None => os_seviyesi_kontrol(&onay),
         }) {
         Ok(handle) => handle
             .join()
@@ -247,8 +301,8 @@ async fn optimizasyon_calistir(tx: &mpsc::Sender<VekilOlay>, secili: Option<Vec<
 
 /// Windows/Linux süreç listesini tarayıp aşırı kaynak tüketenleri sonlandırır.
 ///
-/// Onaysız çağrılmaz: zincirde plan onayından sonra, Vekil'de ise yalnızca kullanıcının
-/// onay penceresiyle açtığı otonom modda çalışır. Her sonlandırma denetim kaydına yazılır.
+/// Onaysız çağrılmaz: yalnız insanca onaylanmış otonom yetkiyle çalışır. Her sonlandırma
+/// yetkinin kimliğiyle (`kaynak: "otonom"`) denetim kaydına yazılır.
 pub(crate) fn os_seviyesi_kontrol(onay: &guvenlik::Onay) -> Result<Vec<String>, String> {
     let adaylar = surec_adaylari();
     secili_surecleri_sonlandir(&adaylar, onay)
@@ -307,6 +361,22 @@ pub(crate) fn secili_surecleri_sonlandir(
         }
     }
     Ok(sonlandirilan)
+}
+
+/// Sonlandırma isteğinin tek satırlık özeti: süreçlerin adları ve PID'leri.
+pub(crate) fn sonlandirma_ozeti(adaylar: &[SurecKimligi]) -> String {
+    if adaylar.is_empty() {
+        "Vekil: sonlandırılacak süreç bulunamadı (bu adım hiçbir süreci sonlandırmaz)".to_string()
+    } else {
+        format!(
+            "Vekil: şu süreçler sonlandırılacak — {}",
+            adaylar
+                .iter()
+                .map(ToString::to_string)
+                .collect::<Vec<_>>()
+                .join(", ")
+        )
+    }
 }
 
 /// Yükü en yüksek, korumalı olmayan en fazla `MAX_SONLANDIRMA` süreç.
@@ -612,6 +682,107 @@ mod tests {
                 && l.contains(&format!("PID {pid}"))
                 && l.contains(parca)
         })
+    }
+
+    fn onayli_satir(olay: &str, onay_id: u64) -> Option<serde_json::Value> {
+        std::fs::read_to_string(guvenlik::ayar().denetim_dosyasi)
+            .unwrap_or_default()
+            .lines()
+            .filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok())
+            .find(|v| v["olay"] == olay && v["onay_id"] == onay_id)
+    }
+
+    /// ADR-0012: Vekil yalnız onaylanmış istekteki listeyi sonlandırır; adım kayıtları o
+    /// isteğin kimliğini ve onay kanalını taşır.
+    #[test]
+    fn onaylanan_liste_istegin_kimligiyle_sonlandirilir() {
+        guvenlik::test_ortami();
+        let mut cocuk = uzun_alt_surec();
+        let kimlik = kimligi_oku(&cocuk);
+        let istek = OnayIstegi::surec_listesi(vec![kimlik.clone()]);
+        assert_eq!(istek.surecler(), std::slice::from_ref(&kimlik));
+        let onay_id = istek.kimlik().deger();
+        let onaylanmis = istek
+            .onayla(super::super::onay::OnayKaynagi::Sohbet, "test")
+            .unwrap();
+
+        let mut durum = VekilDurumu::default();
+        let (liste, onay) = durum
+            .komut_uygula(VekilKomut::Yurut(onaylanmis))
+            .expect("süreç listesi yürütülmeli");
+        assert_eq!(liste, vec![kimlik.clone()]);
+        let sonuc = secili_surecleri_sonlandir(&liste, &onay).unwrap();
+        assert_eq!(sonuc, vec![kimlik.to_string()]);
+        assert!(sonlandi_mi(&mut cocuk), "süreç sonlandırılmadı: {kimlik}");
+        let satir = onayli_satir("surec_sonlandirildi", onay_id).expect("sonlandırma kaydı");
+        assert_eq!(satir["kaynak"], "sohbet");
+        assert_eq!(satir["istemci"], "test");
+        assert!(onayli_satir("onaylandi", onay_id).is_some());
+    }
+
+    /// U-9, U-10 (ADR-0012): otonom yetki yalnız onaylanmış istekle açılır; her otonom eylem
+    /// yetkinin kimliğini `kaynak: "otonom"` ile taşır; kapatmak onay istemez. Tek testte:
+    /// `OTONOM_MOD_AKTIF` aynası süreç genelidir.
+    #[test]
+    fn otonom_yetki_onayla_acilir_kimligini_tasir_ve_onaysiz_kapanir() {
+        guvenlik::test_ortami();
+        let mut durum = VekilDurumu::default();
+        assert!(durum.otonom_onayi().is_none(), "yetki baştan kapalı");
+
+        let istek = SistemVekili::otonom_yetki_iste();
+        let yetki_id = istek.kimlik().deger();
+        assert!(durum.otonom_onayi().is_none(), "istek kurmak yetki vermez");
+        let onaylanmis = istek
+            .onayla(super::super::onay::OnayKaynagi::Pencere, "test")
+            .unwrap();
+        assert!(durum.komut_uygula(VekilKomut::Yurut(onaylanmis)).is_none());
+        assert!(SistemVekili::otonom_mod_aktif());
+        let acildi = onayli_satir("otonom_acildi", yetki_id).expect("otonom_acildi kaydı");
+        assert_eq!(acildi["kaynak"], "otonom");
+
+        let mut cocuk = uzun_alt_surec();
+        let kimlik = kimligi_oku(&cocuk);
+        let onay = durum.otonom_onayi().expect("yetki açık");
+        secili_surecleri_sonlandir(std::slice::from_ref(&kimlik), &onay).unwrap();
+        assert!(sonlandi_mi(&mut cocuk), "süreç sonlandırılmadı: {kimlik}");
+        let satir = std::fs::read_to_string(guvenlik::ayar().denetim_dosyasi)
+            .unwrap()
+            .lines()
+            .filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok())
+            .find(|v| {
+                v["olay"] == "surec_sonlandirildi"
+                    && v["ayrinti"].as_str() == Some(kimlik.to_string().as_str())
+            })
+            .expect("otonom sonlandırma kaydı");
+        assert_eq!(satir["kaynak"], "otonom");
+        assert_eq!(satir["onay_id"], yetki_id);
+        assert_eq!(satir["istemci"], "test");
+
+        assert!(durum.komut_uygula(VekilKomut::OtonomKapat).is_none());
+        assert!(durum.otonom_onayi().is_none());
+        assert!(!SistemVekili::otonom_mod_aktif());
+        assert!(onayli_satir("otonom_kapatildi", yetki_id).is_some());
+    }
+
+    /// Vekil asistan isteğini yürütmez: yanlış yürütücüye giden onay engellenir.
+    #[test]
+    fn asistan_istegi_vekilde_yurutulmez() {
+        let kok = guvenlik::test_ortami();
+        let yol = kok.join("vekil_asistan_istegi.txt");
+        let istek = OnayIstegi::asistan(crate::asistan::BekleyenIslem::Arac {
+            girdi: String::new(),
+            arac: crate::otomasyon::araclar::AracKomut::DosyaYaz {
+                yol: yol.display().to_string(),
+                icerik: "x".into(),
+            },
+        });
+        let onaylanmis = istek
+            .onayla(super::super::onay::OnayKaynagi::Pencere, "test")
+            .unwrap();
+        let mut durum = VekilDurumu::default();
+        assert!(durum.komut_uygula(VekilKomut::Yurut(onaylanmis)).is_none());
+        assert!(durum.otonom_onayi().is_none());
+        assert!(!yol.exists());
     }
 
     #[test]

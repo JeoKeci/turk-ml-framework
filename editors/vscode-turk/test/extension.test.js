@@ -9,6 +9,7 @@ const path = require('path');
 const Module = require('module');
 
 function sahteVscode({ guvenilir = true, ayarlar = {} } = {}) {
+  // `ayarlar` sonradan değiştirilebilir (ayar değişikliği denemesi için)
   const dinleyiciler = {};
   const kayit = (ad) => (f) => {
     dinleyiciler[ad] = f;
@@ -79,13 +80,14 @@ function belge(dosya, satirlar) {
 }
 
 /** Argümanlarını bir dosyaya yazan ve verilen JSON'u basan sahte turk programı. */
-function sahteTurk(dizin, cikti) {
+function sahteTurk(dizin, cikti, gecikmeMs = 0) {
   const yol = path.join(dizin, 'turk-sahte');
   fs.writeFileSync(
     yol,
     `#!${process.execPath}\n` +
       `require('fs').writeFileSync(${JSON.stringify(path.join(dizin, 'args.json'))}, JSON.stringify(process.argv.slice(2)));\n` +
       `console.log('denetim sırasında başka bir satır');\n` +
+      `const t = Date.now(); while (Date.now() - t < ${gecikmeMs}) {}\n` +
       `console.log(${JSON.stringify(cikti)});\n` +
       `process.exit(1);\n`
   );
@@ -185,4 +187,26 @@ test('gerçek turk denetle --json ile', { skip: !process.env.TURK_BIN }, async (
   );
   assert.match(t[0].mesaj, /'b' parametresi/);
   assert.match(t[1].mesaj, /Tanımsız değişken 'tanimsiz'/);
+});
+
+test('denetim kapatılınca süren denetimin sonucu yazılmaz', { skip: process.platform === 'win32' }, async () => {
+  const dizin = fs.mkdtempSync(path.join(os.tmpdir(), 'turk-eklenti-'));
+  const program = sahteTurk(
+    dizin,
+    '{"bulgular":[{"tur":"hata","satir":1,"sutun":null,"dosya":null,"mesaj":"h"}]}',
+    400
+  );
+  const ayarlar = { yol: program };
+  const sahte = sahteVscode({ ayarlar });
+  eklentiyiYukle(sahte);
+  const dosya = path.join(dizin, 'a.turk');
+  const b = belge(dosya, ['x']);
+  sahte.modul.workspace.textDocuments.push(b);
+  sahte.dinleyiciler.kaydet(b);
+  await bekle(() => fs.existsSync(path.join(dizin, 'args.json')));
+  // Denetim sürerken ayar kapatılır
+  ayarlar['denetim.etkin'] = false;
+  sahte.dinleyiciler.ayar({ affectsConfiguration: () => true });
+  await new Promise((r) => setTimeout(r, 800));
+  assert.equal(sahte.tanilar.has(dosya), false);
 });

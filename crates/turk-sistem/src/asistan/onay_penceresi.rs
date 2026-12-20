@@ -87,7 +87,7 @@ impl OnayPenceresi {
     }
 }
 
-/// Görünmeyen ya da metni olduğundan farklı gösterebilecek karakterleri `⟦U+XXXX⟧` biçiminde
+/// Görünmeyen ya da metni olduğundan farklı gösterebilecek karakterleri `‹U+XXXX›` biçiminde
 /// görünür yapar; satır başı (`\r`) `␍`, sekme dört boşluk olur. Yazı yönünü tersine çeviren
 /// karakterler (ör. U+202E) bir komutun ekranda zararsız görünmesini sağlayabilir; onay
 /// penceresinde bunlar her zaman açıkça gösterilir. İkinci değer, böyle bir karakter
@@ -105,7 +105,7 @@ pub fn gorunur_metin(m: &str) -> (String, bool) {
             }
             c if gizli_karakter_mi(c) => {
                 gizli = true;
-                cikti.push_str(&format!("⟦U+{:04X}⟧", c as u32));
+                cikti.push_str(&format!("‹U+{:04X}›", c as u32));
             }
             c => cikti.push(c),
         }
@@ -161,15 +161,68 @@ pub fn satirlara_bol(metin: &str, sutun: usize) -> Vec<String> {
         }
         let mut parca = String::new();
         let mut n = 0;
-        for c in satir.chars() {
-            if n == sutun {
+        for birim in birimler(satir) {
+            let uzunluk = birim.chars().count();
+            // İşaret (‹U+202E›) bölünmez: sığmıyorsa sonraki satıra geçer. Tek karakterler
+            // ve satıra hiç sığmayan işaret karakter karakter bölünür.
+            if uzunluk > 1 && n > 0 && n + uzunluk > sutun && uzunluk <= sutun {
                 v.push(std::mem::take(&mut parca));
                 n = 0;
             }
-            parca.push(c);
-            n += 1;
+            for c in birim.chars() {
+                if n == sutun {
+                    v.push(std::mem::take(&mut parca));
+                    n = 0;
+                }
+                parca.push(c);
+                n += 1;
+            }
         }
         v.push(parca);
+    }
+    v
+}
+
+/// Satırı birimlere ayırır: her işaret (‹U+XXXX›) bir birim, diğer her karakter bir birim.
+fn birimler(satir: &str) -> impl Iterator<Item = &str> {
+    let isaretler = isaret_araliklari(satir);
+    let mut i = 0;
+    let mut k = 0;
+    std::iter::from_fn(move || {
+        if i >= satir.len() {
+            return None;
+        }
+        if let Some(a) = isaretler.get(k).filter(|a| a.start == i) {
+            k += 1;
+            i = a.end;
+            return Some(&satir[a.clone()]);
+        }
+        let c = satir[i..].chars().next()?;
+        let b = &satir[i..i + c.len_utf8()];
+        i += c.len_utf8();
+        Some(b)
+    })
+}
+
+/// Satırdaki gizli karakter işaretlerinin (‹U+XXXX›) bayt aralıkları; arayüz bunları uyarı
+/// rengiyle çizer.
+pub fn isaret_araliklari(satir: &str) -> Vec<std::ops::Range<usize>> {
+    let mut v = Vec::new();
+    let mut i = 0;
+    while let Some(bas) = satir[i..].find("‹U+").map(|b| b + i) {
+        let govde = bas + "‹U+".len();
+        let hex = satir[govde..]
+            .chars()
+            .take_while(|c| c.is_ascii_hexdigit())
+            .count();
+        let son = govde + hex;
+        if (4..=6).contains(&hex) && satir[son..].starts_with('›') {
+            let bitis = son + '›'.len_utf8();
+            v.push(bas..bitis);
+            i = bitis;
+        } else {
+            i = govde;
+        }
     }
     v
 }
@@ -291,11 +344,11 @@ mod tests {
     fn gorunur_metin_yon_ve_gorunmez_karakterleri_isaretler() {
         let (m, gizli) = gorunur_metin("echo güvenli\u{202E}fr- mr\u{202C}");
         assert!(gizli);
-        assert_eq!(m, "echo güvenli⟦U+202E⟧fr- mr⟦U+202C⟧");
+        assert_eq!(m, "echo güvenli‹U+202E›fr- mr‹U+202C›");
 
         let (m, gizli) = gorunur_metin("a\u{200B}b\rc\u{1b}[2Kd\u{FEFF}");
         assert!(gizli);
-        assert_eq!(m, "a⟦U+200B⟧b␍c⟦U+001B⟧[2Kd⟦U+FEFF⟧");
+        assert_eq!(m, "a‹U+200B›b␍c‹U+001B›[2Kd‹U+FEFF›");
 
         let (m, gizli) = gorunur_metin("satır 1\n\tsatır 2 — çğışöü 🚀");
         assert!(!gizli);
@@ -316,7 +369,7 @@ mod tests {
         ] {
             let m = format!("r{c}m");
             assert!(gizli_karakter_var(&m), "U+{:04X}", c as u32);
-            assert_eq!(gorunur_metin(&m).0, format!("r⟦U+{:04X}⟧m", c as u32));
+            assert_eq!(gorunur_metin(&m).0, format!("r‹U+{:04X}›m", c as u32));
         }
         assert_eq!(m, "satır 1\n    satır 2 — çğışöü 🚀");
     }
@@ -334,6 +387,22 @@ mod tests {
         assert_eq!(v.concat(), metin.replace('\n', ""));
         assert_eq!(satirlara_bol("", 10), vec![String::new()]);
         assert_eq!(satirlara_bol("abc", 0).len(), 3);
+    }
+
+    #[test]
+    fn isaret_satir_sonunda_bolunmez_ve_bulunur() {
+        let (m, _) = gorunur_metin("abcdef\u{202E}gh");
+        assert_eq!(m, "abcdef‹U+202E›gh");
+        assert_eq!(isaret_araliklari(&m), vec![6..m.len() - 2]);
+        // 10 sütunda işaret (8 karakter) bölünmez, sonraki satıra geçer.
+        let v = satirlara_bol(&m, 10);
+        assert_eq!(v, vec!["abcdef", "‹U+202E›gh"]);
+        assert_eq!(v.concat(), m);
+        // Satıra hiç sığmıyorsa yine karakter kaybı olmadan bölünür.
+        assert_eq!(satirlara_bol(&m, 4).concat(), m);
+        // Eksik ya da biçimsiz işaret aralık sayılmaz.
+        assert!(isaret_araliklari("‹U+12› ‹U+XYZW› ‹U+202E").is_empty());
+        assert_eq!(isaret_araliklari("‹U+1F600›").len(), 1);
     }
 
     #[test]
@@ -378,7 +447,7 @@ mod tests {
         assert_eq!(p.adimlar.len(), 5);
         assert!(p.adimlar[2].ozet.starts_with("3. Vekil"));
         let komut = p.adimlar[3].tam_metin.as_ref().unwrap();
-        assert!(komut.gizli_karakter && komut.metin.contains("⟦U+202E⟧"));
+        assert!(komut.gizli_karakter && komut.metin.contains("‹U+202E›"));
         assert!(ornek_islem("yok").is_none());
     }
 

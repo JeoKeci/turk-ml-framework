@@ -342,10 +342,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   satır sonu olmayan içerik ya da 20.000 satırlık dosya pencereyi dondurmuyor. Pencere ekran
   boyutuna uyuyor (1100×700'de de «Onayla / Reddet» görünür). Komut ya da içerikte satır başı,
   sıfır genişlikli, birleştirici ya da yazı yönünü değiştiren karakter (ör. U+202E, U+034F;
-  Unicode «Default_Ignorable» kümesinin tamamı) varsa `⟦U+202E⟧` biçiminde
-  görünür yapılıyor ve uyarı çıkıyor; kısa komutlarda da. Hata ayıklama derlemesinde
+  Unicode «Default_Ignorable» kümesinin tamamı) varsa `‹U+202E›` biçiminde
+  görünür yapılıyor ve uyarı çıkıyor; kısa komutlarda da. İşaretler uyarı renginde ve zeminle
+  çiziliyor (Windows yazı tipinde `⟦ ⟧` köşeli paranteze benziyordu)
+  ve satır sonunda bölünmüyor. Hata ayıklama derlemesinde
   `TURK_ONAY_ONIZLEME=zincir|uzun` ile pencere örnek içerikle açılıyor (görsel deneme için;
-  hiçbir şey çalıştırılmaz).
+  hiçbir şey çalıştırılmaz; düğmeler günlüğe hata yerine «önizleme kapatıldı» notu düşer).
 - **Denetim kaydı eşzamanlı yazımda bozulabiliyordu** — aynı anda kayıt düşen iş parçacıklarının
   satırları birbirine karışıp geçersiz JSON üretebiliyordu; her satır artık tek parça ve sırayla
   yazılıyor.

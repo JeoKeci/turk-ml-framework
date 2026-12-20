@@ -73,6 +73,7 @@ pub use bicim::bicimle;
 pub use cozumle::anlamsal_denetle;
 use nesne::Nesne;
 use tip::Tip;
+pub use uyari::uyarilar;
 
 mod ayristirici;
 mod bicim;
@@ -82,6 +83,7 @@ mod nesne;
 mod sozcuk;
 mod tip;
 mod tipdenetim;
+mod uyari;
 
 /// En fazla iç içe işlev çağrısı (sonsuz özyinelemeye karşı).
 const AZAMI_DERINLIK: usize = 200;
@@ -4095,6 +4097,7 @@ işlev topla_(l, ek) {
                 let _ = sozdizimi_denetle(&kaynak);
                 let _ = blok_acik_mi(&kaynak);
                 let _ = anlamsal_denetle(&kaynak, None);
+                let _ = uyarilar(&kaynak);
                 bicim_bulanik_denetle(&kaynak);
             });
             assert!(

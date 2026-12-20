@@ -82,7 +82,8 @@ jobs:
       - name: Test (f32)
         if: runner.os == 'Linux'
         run: cargo test --locked --features f32 --lib
-      # Repodaki her .turk dosyası denetlenir; examples/taslak/ planlanan sözdizimidir
+      # Repodaki her .turk dosyası denetlenir (uyarılar da hata sayılır);
+      # examples/taslak/ planlanan sözdizimidir
       - name: Check .turk examples
         shell: bash
         run: |
@@ -90,7 +91,7 @@ jobs:
           hata=0
           while IFS= read -r f; do
             echo "::group::turk check $f"
-            if ! cargo run --locked --quiet -- check "$f"; then
+            if ! cargo run --locked --quiet -- check --kati "$f"; then
               echo "::error file=$f::turk check başarısız"
               hata=1
             fi

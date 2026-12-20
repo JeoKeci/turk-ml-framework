@@ -195,7 +195,7 @@ Bu dosyayı çalıştırmak için:
 
 ```bash
 turk calistir model.turk   # ya da: turk run model.turk
-turk denetle model.turk    # eğitmeden doğrula (turk check)
+turk denetle model.turk    # eğitmeden doğrula ve uyarıları göster (turk check; --kati: uyarı da hata)
 turk bicimle model.turk    # girinti ve boşlukları düzenle (--denetle: yalnızca denetle)
 turk zoo calistir xor      # hazır modeli indirip çalıştır (turk zoo list)
 turk veri mnist mnist_train.csv 5000   # MNIST'i indirip CSV'ye çevir

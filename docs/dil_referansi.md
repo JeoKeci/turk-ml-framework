@@ -86,6 +86,26 @@ Etkileşimli kabuk: `turk repl`. `{` ile açılan bloklar kapanana kadar satır 
 değişkenler ve işlevler oturum boyunca kalır.
 
 
+## Uyarılar
+
+`turk denetle` hataların yanında **uyarılar** da gösterir. Uyarı, betiğin çalışmasını
+engellemeyen ama büyük olasılıkla istenmeyen koddur; çıkış kodunu değiştirmez.
+`turk denetle --kati dosya.turk` uyarı varsa da 1 ile çıkar (CI için; depodaki örnekler
+böyle denetlenir).
+
+| Uyarı | Örnek | Not |
+| --- | --- | --- |
+| Kullanılmayan yerel değişken | `işlev f() { x = 1 }` | İşlev içinde atanan ad yereldir, aynı adlı globali değiştirmez; uyarı bu yanılgıyı da yakalar. |
+| Kullanılmayan parametre | `işlev f(a, b) { döndür a }` | |
+| Ulaşılamayan kod | `döndür 1` sonrasında `yazdir(2)` | `döndür`, `kır` ve `devam` için, aynı blokta. |
+| Kendine atama | `x = x`, `nokta.x = nokta.x` | İşlev içinde `x = x` globali yerele kopyaladığı için yalnızca parametrede uyarılır. |
+
+Adı `_` ile başlayan değişken ve parametreler bilerek kullanılmıyor sayılır (`_gecici`).
+Uyarılar yalnızca denetlenen dosyaya bakar, `kullan` ile alınan dosyalara bakmaz. Üst
+düzeydeki değişken ve işlevler uyarılmaz: dosyayı `kullan` ile alan başka bir dosya onları
+kullanıyor olabilir. Model komutlarının eski metin biçimindeki argümanlarında geçen her ad
+okunmuş sayılır.
+
 ## Biçimlendirme
 
 ```bash

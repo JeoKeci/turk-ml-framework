@@ -43,6 +43,7 @@ const KULLANIM: &str = r#"
   Kullanım:
     turk run    <dosya.turk>              — .turk dosyasını çalıştır
     turk check  <dosya.turk>              — katman/veri uyumunu eğitimsiz doğrula
+    turk check  --kati <dosya.turk>       — uyarılar da hata sayılsın (CI için)
     turk bicimle <dosya|klasör>...        — .turk dosyalarını biçimlendir (yerinde)
     turk bicimle --denetle <yol>...       — yalnızca denetle; biçimsiz dosya varsa çıkış 1
     turk export <model.json> [cikti]      — ONNX JSON dışa aktar
@@ -121,12 +122,24 @@ fn run() -> Result<()> {
 
         // ── turk check <dosya> ─────────────────────────────────────────────
         Some("check") | Some("denetle") => {
-            let dosya = args.get(2).ok_or_else(|| {
-                TurkError::SyntaxError(
-                    "Dosya yolu belirtilmedi. Örnek: turk check examples/proje.turk".into(),
-                )
-            })?;
-            dosyayi_kontrol_et(dosya)
+            let kati = args[2..].iter().any(|a| a == "--kati" || a == "--katı");
+            let dosya = args[2..]
+                .iter()
+                .find(|a| !a.starts_with("--"))
+                .ok_or_else(|| {
+                    TurkError::SyntaxError(
+                        "Dosya yolu belirtilmedi. Örnek: turk check examples/proje.turk".into(),
+                    )
+                })?;
+            if let Some(s) = args[2..]
+                .iter()
+                .find(|a| a.starts_with("--") && !matches!(a.as_str(), "--kati" | "--katı"))
+            {
+                return Err(TurkError::SyntaxError(format!(
+                    "Bilinmeyen 'turk denetle' seçeneği: '{s}'. Geçerli: --kati"
+                )));
+            }
+            dosyayi_kontrol_et(dosya, kati)
         }
 
         // ── turk bicimle [--denetle] <yol>... ───────────────────────────────
@@ -458,7 +471,8 @@ fn betik_hatasini_goster(kaynak: &str, e: &TurkError) {
 }
 
 // ─── Statik Analiz (check) ─────────────────────────────────────────────────
-fn dosyayi_kontrol_et(dosya_yolu: &str) -> Result<()> {
+/// `kati`: uyarı varsa denetim başarısız sayılır.
+fn dosyayi_kontrol_et(dosya_yolu: &str, kati: bool) -> Result<()> {
     let yol = Path::new(dosya_yolu);
 
     let icerik = fs::read_to_string(yol)
@@ -469,6 +483,18 @@ fn dosyayi_kontrol_et(dosya_yolu: &str) -> Result<()> {
         "  \x1b[35m◈\x1b[0m \x1b[1mTÜRK CHECK\x1b[0m — statik analiz: \x1b[36m{dosya_yolu}\x1b[0m"
     );
     println!("  \x1b[90m{}\x1b[0m", "─".repeat(54));
+
+    // Uyarılar (linter) çıkış kodunu değiştirmez; `--kati` ile hata sayılır.
+    // Sözdizimi hatasında boş kalır: hata aşağıda gösterilir.
+    let uyarilar = betik::uyarilar(&icerik).unwrap_or_default();
+    for u in &uyarilar {
+        eprintln!("  \x1b[33m⚠ Uyarı:\x1b[0m {u}");
+        if let Some(k) = konum_ayikla(u) {
+            if let Some(s) = icerik.lines().nth(k.satir.saturating_sub(1)) {
+                eprintln!("  \x1b[90m{:>4} │\x1b[0m {s}", k.satir);
+            }
+        }
+    }
 
     // Önce çalıştırmadan ad ve argüman denetimi; sonra model komutları eğitimsiz işletilir
     if let Err(e) = betik::anlamsal_denetle(&icerik, Some(yol)) {
@@ -487,8 +513,18 @@ fn dosyayi_kontrol_et(dosya_yolu: &str) -> Result<()> {
     match sonuc {
         Ok(ozet) => {
             println!("  \x1b[90m{}\x1b[0m", "─".repeat(54));
+            let uyari = match uyarilar.len() {
+                0 => String::new(),
+                n => format!(", {n} uyarı"),
+            };
+            if kati && !uyarilar.is_empty() {
+                return Err(TurkError::SemanticError(format!(
+                    "{} uyarı var (--kati: uyarılar hata sayılır)",
+                    uyarilar.len()
+                )));
+            }
             println!(
-                "  \x1b[32m✓\x1b[0m Statik analiz geçti — {} komut, {} satır.\n",
+                "  \x1b[32m✓\x1b[0m Statik analiz geçti — {} komut, {} satır{uyari}.\n",
                 ozet.komut_sayisi,
                 icerik.lines().count()
             );
@@ -730,7 +766,7 @@ fn etkisesimli_mod() -> Result<()> {
 
         // "check <dosya>" komutunu REPL içinden de destekle
         if let Some(dosya) = komut.strip_prefix("check ") {
-            if let Err(e) = dosyayi_kontrol_et(dosya.trim()) {
+            if let Err(e) = dosyayi_kontrol_et(dosya.trim(), false) {
                 error!("{e}");
             }
             continue;
@@ -807,7 +843,7 @@ mod tests {
              derle(adam)\n",
         )
         .unwrap();
-        assert!(dosyayi_kontrol_et(dosya).is_ok());
+        assert!(dosyayi_kontrol_et(dosya, false).is_ok());
     }
 
     #[test]
@@ -827,6 +863,6 @@ mod tests {
              katman_ekle(yogun(8, 1, \"sigmoid\"))\n",
         )
         .unwrap();
-        assert!(dosyayi_kontrol_et(dosya).is_err());
+        assert!(dosyayi_kontrol_et(dosya, false).is_err());
     }
 }

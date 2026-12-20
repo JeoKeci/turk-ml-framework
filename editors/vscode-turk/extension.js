@@ -24,13 +24,15 @@ function activate(context) {
   function denetle(belge) {
     if (belge.languageId !== 'turk' || belge.uri.scheme !== 'file') return;
     const ayar = vscode.workspace.getConfiguration('turk', belge.uri);
+    const anahtar = belge.uri.toString();
+    // Süren denetim durdurulur ve geçersizleşir: sonucu artık tanı yazamaz
+    const onceki = surenler.get(anahtar);
+    if (onceki) onceki.kill();
+    surenler.delete(anahtar);
     if (!vscode.workspace.isTrusted || !ayar.get('denetim.etkin', true)) {
       tanilar.delete(belge.uri);
       return;
     }
-    const anahtar = belge.uri.toString();
-    const onceki = surenler.get(anahtar);
-    if (onceki) onceki.kill();
 
     const dosya = belge.uri.fsPath;
     const program = ayar.get('yol', 'turk') || 'turk';

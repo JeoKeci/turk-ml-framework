@@ -1,8 +1,8 @@
 {
   "name": "turk-dili",
   "displayName": "TÜRK Dili",
-  "description": "TÜRK yapay zeka dili (.turk) için sözdizimi renklendirme",
-  "version": "0.1.0",
+  "description": "TÜRK yapay zeka dili (.turk) için sözdizimi renklendirme ve turk denetle hataları",
+  "version": "0.2.0",
   "publisher": "spherexlabs",
   "license": "MIT",
   "repository": {
@@ -12,13 +12,38 @@
   "engines": {
     "vscode": "^1.75.0"
   },
-  "categories": ["Programming Languages"],
+  "categories": [
+    "Programming Languages",
+    "Linters"
+  ],
+  "main": "./extension.js",
+  "activationEvents": [
+    "onLanguage:turk"
+  ],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": "limited",
+      "description": "Güvenilmeyen çalışma alanında yalnızca renklendirme çalışır; turk denetle çalıştırılmaz.",
+      "restrictedConfigurations": [
+        "turk.yol"
+      ]
+    }
+  },
+  "scripts": {
+    "test": "node --test"
+  },
   "contributes": {
     "languages": [
       {
         "id": "turk",
-        "aliases": ["TÜRK", "turk"],
-        "extensions": [".turk"],
+        "aliases": [
+          "TÜRK",
+          "turk"
+        ],
+        "extensions": [
+          ".turk",
+          ".türk"
+        ],
         "configuration": "./language-configuration.json"
       }
     ],
@@ -28,6 +53,22 @@
         "scopeName": "source.turk",
         "path": "./syntaxes/turk.tmLanguage.json"
       }
-    ]
+    ],
+    "configuration": {
+      "title": "TÜRK",
+      "properties": {
+        "turk.yol": {
+          "type": "string",
+          "default": "turk",
+          "scope": "machine",
+          "description": "turk programının yolu. PATH'te değilse tam yolunu yazın (ör. C:\\Users\\ad\\.cargo\\bin\\turk.exe)."
+        },
+        "turk.denetim.etkin": {
+          "type": "boolean",
+          "default": true,
+          "description": ".turk dosyası açılınca ve kaydedilince turk denetle çalıştırılıp hatalar ve uyarılar gösterilsin."
+        }
+      }
+    }
   }
 }

@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **VS Code eklentisinde `turk denetle` hataları (0.7.4)** — `editors/vscode-turk` 0.2.0:
+  `.turk` dosyası açılınca ve kaydedilince `turk denetle --json` çalışır; hatalar ve uyarılar
+  satırların altında ve Sorunlar panelinde görünür. Derleme adımı ve npm bağımlılığı olmayan
+  düz JavaScript. Yalnızca güvenilen çalışma alanında çalışır; `turk.yol` yalnızca kullanıcı
+  ayarından okunur, program kabuksuz çalıştırılır. Yeni `turk denetle --json` bulguları satır
+  ve sütunla tek satırlık JSON olarak verir. `.türk` uzantısı da eklentide tanınır.
 - **`turk denetle` uyarıları (linter, 0.7.4)** — hatalardan ayrı, çalışmayı engellemeyen
   dört uyarı: kullanılmayan yerel değişken (işlev içinde atanıp okunmayan; globali
   değiştirdiğini sanan atamayı da yakalar), kullanılmayan parametre, `döndür` / `kır` /

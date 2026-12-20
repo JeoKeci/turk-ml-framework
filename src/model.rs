@@ -944,6 +944,23 @@ impl Sequential {
         Ok((batch_loss, grad))
     }
 
+    /// Son katmanın aktivasyonu ile kayıp birleşik bir türev veriyorsa
+    /// (softmax + çapraz entropi, sigmoid + ikili çapraz entropi) son katmanın
+    /// aktivasyon girdisine göre gradyan, `p − y`; bkz. `Loss::logit_gradyani`.
+    fn birlesik_logit_gradyani(
+        &self,
+        y_true: &ArrayView2<Float>,
+        y_pred: &ArrayView2<Float>,
+    ) -> Result<Option<Array2<Float>>> {
+        let aktivasyon = match self.layers.last() {
+            Some(son) => son.activation_type(),
+            None => return Ok(None),
+        };
+        let kayip = self.loss_fn()?;
+        let sonuc = kayip.logit_gradyani(aktivasyon, y_true, y_pred);
+        sonuc.transpose()
+    }
+
     /// Modelin derlenip derlenmediğini kontrol eder
     pub fn is_compiled(&self) -> bool {
         self.compiled
@@ -996,6 +1013,17 @@ impl Sequential {
     /// # Parametreler
     /// - `grad`: Gradyan tensörü
     pub fn backward<'a>(&mut self, grad: &'a ArrayView2<'a, Float>) -> Result<Array2<Float>> {
+        self.geri_yayilim(grad, None)
+    }
+
+    /// `backward` gibi; `logit_grad` verilirse son katman, kayıp gradyanı
+    /// yerine aktivasyon girdisine göre bu hazır gradyanı kullanır (katman
+    /// destekliyorsa; bkz. `Layer::backward_logit`).
+    fn geri_yayilim(
+        &mut self,
+        grad: &ArrayView2<Float>,
+        logit_grad: Option<&Array2<Float>>,
+    ) -> Result<Array2<Float>> {
         self.ensure_compiled()?;
 
         // Son ileri yayılımın ara girdileri kullanılır; ileri geçiş
@@ -1018,8 +1046,15 @@ impl Sequential {
 
         for i in (0..n_layers).rev() {
             let layer = &self.layers[i];
-            let (grad_input, grad_weights, grad_biases) =
-                layer.backward(&self.ara_girdiler[i].view(), &grad_output.view())?;
+            let girdi = self.ara_girdiler[i].view();
+            let birlesik = match logit_grad {
+                Some(dz) if i + 1 == n_layers => layer.backward_logit(&girdi, &dz.view()),
+                _ => None,
+            };
+            let (grad_input, grad_weights, grad_biases) = match birlesik {
+                Some(sonuc) => sonuc?,
+                None => layer.backward(&girdi, &grad_output.view())?,
+            };
             // Dondurulmuş (trainable=false) katmanlar güncellenmez
             if layer.is_trainable() {
                 gradyanlar.push((i, grad_weights, grad_biases));
@@ -1415,11 +1450,12 @@ impl Sequential {
             let y_pred = self.forward(&x_batch.view())?;
 
             let (batch_loss, grad) = self.batch_loss_and_grad(&y_batch.view(), &y_pred.view())?;
+            let logit_grad = self.birlesik_logit_gradyani(&y_batch.view(), &y_pred.view())?;
             kayip_sonlu_mu(batch_loss)?;
             // Örnek sayısıyla ağırlıklı: küçük son batch ortalamayı çarpıtmaz
             total_loss += batch_loss * batch_indices.len() as Float;
 
-            self.backward(&grad.view())?;
+            self.geri_yayilim(&grad.view(), logit_grad.as_ref())?;
 
             // Ağırlıkları ve bias'ları güncelle
             self.update()?;
@@ -1784,11 +1820,12 @@ impl Sequential {
             let (x_batch, y_batch) = batch_result?;
             let y_pred = self.forward(&x_batch.view())?;
             let (batch_loss, grad) = self.batch_loss_and_grad(&y_batch.view(), &y_pred.view())?;
+            let logit_grad = self.birlesik_logit_gradyani(&y_batch.view(), &y_pred.view())?;
             kayip_sonlu_mu(batch_loss)?;
             total_loss += batch_loss * x_batch.nrows() as Float;
             ornek_sayisi += x_batch.nrows();
 
-            self.backward(&grad.view())?;
+            self.geri_yayilim(&grad.view(), logit_grad.as_ref())?;
             self.update()?;
 
             batch_count += 1;
@@ -2349,6 +2386,7 @@ mod tests {
     use crate::aktivasyon::Activation;
     use crate::initializers::{GlorotUniform, Zeros};
     use crate::layer::{BatchNormalization, Dropout};
+    use crate::loss::{BinaryCrossentropy, CategoricalCrossEntropy, SparseCategoricalCrossentropy};
     use crate::metrics::Accuracy;
     use crate::optimizer::SGD;
     use ndarray::{arr2, Array2};
@@ -3055,6 +3093,101 @@ mod tests {
         // forward olmadan backward açık hata verir
         model.set_training_mode(false);
         assert!(model.backward(&grad.view()).is_err());
+    }
+
+    /// Tek Dense katmanlı model: ağırlıklar verilen, bias sıfır, SGD lr = 1.
+    fn tek_katmanli(akt: Activation, w: Array2<Float>, kayip: Box<dyn Loss>) -> Sequential {
+        let mut katman = dense(w.nrows(), w.ncols(), akt);
+        katman.set_weights(&w.view()).unwrap();
+        let opt = Box::new(sgd(1.0));
+        let mut model = Sequential::new();
+        model.add(katman).compile_with_loss(opt, kayip);
+        model
+    }
+
+    // Kendinden emin yanlış tahmin: x = [1], z = x·W = [0, 30], doğru sınıf 0.
+    // p_0 ≈ 9e-14, kayıbın 1e-7 kırpma eşiğinin çok altında. Kayıp gradyanı
+    // kırpılıp softmax Jacobian'ı ile çarpılınca adım ~1e-6 kalıyordu; birleşik
+    // türev p − y ile adım tam olmalı.
+
+    #[test]
+    fn softmax_capraz_entropi_emin_yanlista_gradyan_kaybolmaz() {
+        // n = 2 (N·C): dz ≈ [−0,5, 0,5] → W = [[0,5, 29,5]]
+        let mut model = tek_katmanli(
+            Activation::Softmax,
+            arr2(&[[0.0, 30.0]]),
+            Box::new(CategoricalCrossEntropy),
+        );
+        let x = arr2(&[[1.0]]);
+        let y = arr2(&[[1.0, 0.0]]);
+        model.fit(&x.view(), &y.view(), 1, 1, None).unwrap();
+        let w = model.layers[0].get_weights().unwrap();
+        assert!((w[[0, 0]] - 0.5).abs() < 1e-4, "W = {w:?}");
+        assert!((w[[0, 1]] - 29.5).abs() < 1e-4, "W = {w:?}");
+    }
+
+    #[test]
+    fn softmax_seyrek_capraz_entropi_emin_yanlista_gradyan_kaybolmaz() {
+        // n = 1: dz ≈ [−1, 1] → W = [[1, 29]]
+        let mut model = tek_katmanli(
+            Activation::Softmax,
+            arr2(&[[0.0, 30.0]]),
+            Box::new(SparseCategoricalCrossentropy),
+        );
+        let x = arr2(&[[1.0]]);
+        let y = arr2(&[[0.0]]);
+        model.fit(&x.view(), &y.view(), 1, 1, None).unwrap();
+        let w = model.layers[0].get_weights().unwrap();
+        assert!((w[[0, 0]] - 1.0).abs() < 1e-4, "W = {w:?}");
+        assert!((w[[0, 1]] - 29.0).abs() < 1e-4, "W = {w:?}");
+    }
+
+    #[test]
+    fn sigmoid_ikili_capraz_entropi_emin_yanlista_gradyan_kaybolmaz() {
+        // z = 30, y = 0: σ(30) f64'te 1 − 9e-14, f32'de tam 1. Birleşik türev
+        // σ(z) − y ≈ 1 → W = [[29]]. Kırpılmış yolla adım f64'te ~1e-6, f32'de 0.
+        let mut model = tek_katmanli(
+            Activation::Sigmoid,
+            arr2(&[[30.0]]),
+            Box::new(BinaryCrossentropy),
+        );
+        let x = arr2(&[[1.0]]);
+        let y = arr2(&[[0.0]]);
+        model.fit(&x.view(), &y.view(), 1, 1, None).unwrap();
+        let w = model.layers[0].get_weights().unwrap();
+        assert!((w[[0, 0]] - 29.0).abs() < 1e-4, "W = {w:?}");
+    }
+
+    /// Olağan bölgede (küçük logit) birleşik türev, kayıp gradyanı ile
+    /// aktivasyon türevinin zinciriyle aynı adımı attırmalı.
+    fn zincirle_ayni_adim(akt: Activation, kayip: &str, w: Array2<Float>, y: Array2<Float>) {
+        let x = arr2(&[[0.5, -1.0], [1.5, 0.2]]);
+        let yeni_kayip = || crate::loss::create_loss(kayip).unwrap();
+        // Birleşik yol (fit)
+        let mut a = tek_katmanli(akt, w.clone(), yeni_kayip());
+        a.fit(&x.view(), &y.view(), 1, 2, None).unwrap();
+        // Zincir kuralı yolu (kayıp gradyanı + backward)
+        let mut b = tek_katmanli(akt, w, yeni_kayip());
+        let p = b.forward(&x.view()).unwrap();
+        let (_, g) = b.batch_loss_and_grad(&y.view(), &p.view()).unwrap();
+        b.backward(&g.view()).unwrap();
+        let wa = a.layers[0].get_weights().unwrap();
+        let wb = b.layers[0].get_weights().unwrap();
+        for (u, v) in wa.iter().zip(wb.iter()) {
+            assert!((u - v).abs() < 1e-5, "{kayip}: {wa:?} ≠ {wb:?}");
+        }
+    }
+
+    #[test]
+    fn birlesik_turev_olagan_bolgede_zincir_kuraliyla_ayni() {
+        let w = arr2(&[[0.3, -0.2], [-0.4, 0.25]]);
+        let y2 = arr2(&[[0.0, 1.0], [1.0, 0.0]]);
+        zincirle_ayni_adim(Activation::Softmax, "capraz_entropi", w.clone(), y2);
+        let sinif = arr2(&[[1.0], [0.0]]);
+        zincirle_ayni_adim(Activation::Softmax, "seyrek_capraz_entropi", w, sinif);
+        let w1 = arr2(&[[0.3], [-0.4]]);
+        let y1 = arr2(&[[1.0], [0.0]]);
+        zincirle_ayni_adim(Activation::Sigmoid, "ikili_capraz_entropi", w1, y1);
     }
 
     #[test]

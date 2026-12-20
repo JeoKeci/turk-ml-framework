@@ -316,6 +316,58 @@ mod tests {
         assert!(hata.to_string().contains("onayı olmadan"), "{hata}");
     }
 
+    fn vekil_adimi_var(metin: &str) -> bool {
+        plan_olustur(metin).is_some_and(|p| p.iter().any(|a| a.vekil_temizlik))
+    }
+
+    /// Kod üzerinde çalışma niyeti taşıyan cümleler süreç sonlandırma adımı üretmez (S-02, T2).
+    #[test]
+    fn kod_cumleleri_surec_sonlandirma_uretmez() {
+        const KOD_CUMLELERI: &[&str] = &[
+            "projeyi derle ve optimize et",
+            "projeyi derle ve uyarıları temizle",
+            "kodu optimize et ve sonra cargo check yap",
+            "src/lib.rs dosyasını refaktör et ve optimize et",
+            "Projedeki uyarıları kontrol et ve kod_ustasi ile temizle",
+            "Sistemi kontrol et, temizle ve ardından src/lib.rs dosyasını refaktör edip kararlı derle",
+            "gereksiz importları temizle ve projeyi derle",
+            "kodun bellek kullanımını optimize et ve derle",
+            "testleri temizle ve ardından cargo test çalıştır",
+            "hataları kontrol et ve kodu temizle",
+            "src/main.rs dosyasını temizle ve sonra derle",
+            "uyarıları temizle ve ardından kararlı derle",
+            "fonksiyonları optimize et ve projeyi kontrol et",
+            "sistemi temizle ve projeyi derle",
+            "Cargo.toml dosyasını kontrol et ve temizle",
+            "kodu siber temaya göre refaktör et ve optimize et",
+        ];
+        for m in KOD_CUMLELERI {
+            assert!(!vekil_adimi_var(m), "süreç sonlandırma adımı üretmemeli: «{m}»");
+        }
+    }
+
+    /// Açık sistem temizliği istekleri süreç sonlandırma adımı üretmeye devam eder.
+    #[test]
+    fn acik_sistem_istekleri_vekil_uretir() {
+        for m in [
+            "sistemi kontrol et ve temizle",
+            "vekil ile sistemi temizle ve durumu kontrol et",
+            "belleği boşalt ve sistem durumunu kontrol et",
+            "sistem durumunu kontrol et ve ardından RAM'i temizle",
+        ] {
+            assert!(vekil_adimi_var(m), "süreç sonlandırma adımı üretmeli: «{m}»");
+        }
+    }
+
+    /// `cok_adimli_mi` de aynı kararı kullanır: kod cümlesindeki «optimize» tek başına
+    /// ikinci bir iş sınıfı saymaz.
+    #[test]
+    fn cok_adimli_mi_kod_optimizasyonunu_vekil_saymaz() {
+        assert!(!cok_adimli_mi("projeyi derle ve optimize et"));
+        assert!(!cok_adimli_mi("projeyi derle ve uyarıları temizle"));
+        assert!(cok_adimli_mi("sistemi kontrol et ve temizle"));
+    }
+
     #[test]
     fn test_tek_adim_zincir_degil() {
         assert!(!cok_adimli_mi("sistem durumu"));

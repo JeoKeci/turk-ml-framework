@@ -3,7 +3,7 @@
 use crate::otomasyon::araclar::{self, AracKomut};
 use crate::otomasyon::guvenlik::{self, Onay};
 use crate::otomasyon::kod_ustasi;
-use crate::otomasyon::vekil::os_seviyesi_kontrol;
+use crate::otomasyon::vekil::{secili_surecleri_sonlandir, SurecKimligi};
 use turk::error::{Result, TurkError};
 
 /// Tek zincir adımı
@@ -14,6 +14,10 @@ pub struct ZincirAdimi {
     pub yol: Option<String>,
     pub arac: Option<AracKomut>,
     pub vekil_temizlik: bool,
+    /// Vekil adımında sonlandırılacak süreçler. Onay isteği oluşturulurken bir kez alınır
+    /// (`vekil_adaylarini_al`), onay penceresinde gösterilir ve yürütmede yalnız bu liste
+    /// kullanılır: onaydan sonra aday yeniden seçilmez.
+    pub adaylar: Vec<SurecKimligi>,
 }
 
 /// Zincir yürütme sonucu
@@ -166,6 +170,7 @@ pub fn plan_olustur(metin: &str) -> Option<Vec<ZincirAdimi>> {
             yol: None,
             arac: Some(AracKomut::SistemDurumu),
             vekil_temizlik: false,
+            adaylar: Vec::new(),
         });
     }
 
@@ -176,6 +181,7 @@ pub fn plan_olustur(metin: &str) -> Option<Vec<ZincirAdimi>> {
             yol: None,
             arac: None,
             vekil_temizlik: true,
+            adaylar: Vec::new(),
         });
     }
 
@@ -189,6 +195,7 @@ pub fn plan_olustur(metin: &str) -> Option<Vec<ZincirAdimi>> {
                 istek: refaktor_istegi(metin),
             }),
             vekil_temizlik: false,
+            adaylar: Vec::new(),
         });
     } else if k.contains("dosya") && k.contains("oku") {
         plan.push(ZincirAdimi {
@@ -197,6 +204,7 @@ pub fn plan_olustur(metin: &str) -> Option<Vec<ZincirAdimi>> {
             yol: Some(yol.clone()),
             arac: None,
             vekil_temizlik: false,
+            adaylar: Vec::new(),
         });
     }
 
@@ -211,6 +219,7 @@ pub fn plan_olustur(metin: &str) -> Option<Vec<ZincirAdimi>> {
                 enjekte_hedef: None,
             }),
             vekil_temizlik: false,
+            adaylar: Vec::new(),
         });
     }
 
@@ -231,6 +240,7 @@ pub fn plan_olustur(metin: &str) -> Option<Vec<ZincirAdimi>> {
                     || k.contains("temizle"),
             }),
             vekil_temizlik: false,
+            adaylar: Vec::new(),
         });
     }
 
@@ -247,6 +257,20 @@ fn adim_log(adim_no: usize, toplam: usize, aciklama: &str) -> String {
 
 fn adim_basarili_log(adim_no: usize, toplam: usize, aciklama: &str) -> String {
     format!("✓ [ZİNCİR] Adım {adim_no}/{toplam}: {aciklama} tamamlandı")
+}
+
+/// Plandaki Vekil adımlarının süreç listesini `kaynak`tan bir kez alır.
+///
+/// Onay isteği oluşturulmadan hemen önce çağrılır; kullanıcı bu listeyi onay penceresinde
+/// görür ve `zincir_yurut` yalnız bu listeyi sonlandırır. `kaynak` üretimde
+/// `vekil::surec_adaylari`, testte sabit bir liste.
+pub(crate) fn vekil_adaylarini_al(
+    plan: &mut [ZincirAdimi],
+    kaynak: impl Fn() -> Vec<SurecKimligi>,
+) {
+    for adim in plan.iter_mut().filter(|a| a.vekil_temizlik) {
+        adim.adaylar = kaynak();
+    }
 }
 
 /// Planı sırayla yürüt — her adım başarılı olunca sonrakine geç.
@@ -277,10 +301,13 @@ pub fn zincir_yurut(plan: &[ZincirAdimi], onay: Option<&Onay>) -> Result<ZincirS
                     "Güvenlik: süreç sonlandırma kullanıcı onayı olmadan çalıştırılamaz.".into(),
                 )
             })?;
-            match os_seviyesi_kontrol(onay) {
+            // Yalnız onay penceresinde gösterilen liste; burada yeniden aday seçilmez.
+            match secili_surecleri_sonlandir(&adim.adaylar, onay) {
                 Ok(liste) => {
-                    if liste.is_empty() {
-                        "Vekil: temizlenecek ağır süreç bulunamadı.".into()
+                    if adim.adaylar.is_empty() {
+                        "Vekil: sonlandırılacak süreç yoktu; hiçbir süreç sonlandırılmadı.".into()
+                    } else if liste.is_empty() {
+                        "Vekil: onaylanan süreçlerin hiçbiri sonlandırılmadı (kapanmış ya da kimliği değişmiş).".into()
                     } else {
                         format!("Vekil temizlik: sonlandırılan — {}", liste.join(", "))
                     }
@@ -350,6 +377,7 @@ mod tests {
             yol: None,
             arac,
             vekil_temizlik,
+            adaylar: Vec::new(),
         }
     }
 
@@ -440,6 +468,89 @@ mod tests {
         assert!(!cok_adimli_mi("projeyi derle ve optimize et"));
         assert!(!cok_adimli_mi("projeyi derle ve uyarıları temizle"));
         assert!(cok_adimli_mi("sistemi kontrol et ve temizle"));
+    }
+
+    /// 30 sn yaşayan, adı korumalı listeye takılmayan bir alt süreç.
+    fn uzun_alt_surec() -> std::process::Child {
+        #[cfg(windows)]
+        let mut komut = {
+            let mut k = std::process::Command::new("ping");
+            k.args(["-n", "30", "127.0.0.1"]);
+            k
+        };
+        #[cfg(not(windows))]
+        let mut komut = {
+            let mut k = std::process::Command::new("sleep");
+            k.arg("30");
+            k
+        };
+        komut
+            .stdout(std::process::Stdio::null())
+            .spawn()
+            .expect("alt süreç başlatılamadı")
+    }
+
+    fn sonlandi_mi(cocuk: &mut std::process::Child) -> bool {
+        for _ in 0..50 {
+            if cocuk.try_wait().expect("try_wait").is_some() {
+                return true;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+        false
+    }
+
+    /// Zincirdeki Vekil adımı yalnız adıma gömülü (onay penceresinde gösterilen) listeyi
+    /// sonlandırır; listede olmayan süreç yaşamaya devam eder (S-02, L1).
+    #[test]
+    fn zincir_yalniz_onaylanan_listeyi_sonlandirir() {
+        guvenlik::test_ortami();
+        let mut onaylanan = uzun_alt_surec();
+        let mut digeri = uzun_alt_surec();
+        let mut vekil = adim(None, true);
+        vekil.adaylar = vec![SurecKimligi::calisan(onaylanan.id()).expect("kimlik")];
+        let onay = Onay::kullanici_onayladi();
+        let sonuc = zincir_yurut(&[vekil], Some(&onay)).unwrap();
+        assert!(
+            sonlandi_mi(&mut onaylanan),
+            "onaylanan süreç sonlandırılmadı: {sonuc:?}"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        assert!(
+            digeri.try_wait().unwrap().is_none(),
+            "listede olmayan süreç sonlandırıldı"
+        );
+        let _ = digeri.kill();
+        let _ = digeri.wait();
+    }
+
+    /// Aday listesi boşsa Vekil adımı hiçbir süreci sonlandırmaz ve yeniden aday seçmez.
+    #[test]
+    fn bos_listeli_vekil_adimi_hicbir_sey_sonlandirmaz() {
+        guvenlik::test_ortami();
+        let onay = Onay::kullanici_onayladi();
+        let sonuc = zincir_yurut(&[adim(None, true)], Some(&onay)).unwrap();
+        assert!(
+            sonuc
+                .ham_ciktilar
+                .iter()
+                .any(|c| c.contains("hiçbir süreç sonlandırılmadı")),
+            "{sonuc:?}"
+        );
+    }
+
+    /// Liste yalnız Vekil adımlarına, adım başına bir kez alınır.
+    #[test]
+    fn vekil_adaylari_yalniz_vekil_adimina_alinir() {
+        let mut plan = vec![adim(Some(AracKomut::SistemDurumu), false), adim(None, true)];
+        let cagri = std::cell::Cell::new(0);
+        vekil_adaylarini_al(&mut plan, || {
+            cagri.set(cagri.get() + 1);
+            vec![SurecKimligi::test_icin(4120, "chrome.exe", 1_700_000_000)]
+        });
+        assert_eq!(cagri.get(), 1);
+        assert!(plan[0].adaylar.is_empty());
+        assert_eq!(plan[1].adaylar.len(), 1);
     }
 
     #[test]

@@ -22,6 +22,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 use sysinfo::{Disks, MemoryRefreshKind, ProcessRefreshKind, RefreshKind, System};
 use turk_sistem::arayuz::{palet, tasarim, Alan, Ayarlar, PaletOgesi, Renkler};
+use turk_sistem::asistan::onay_penceresi::OnayPenceresi;
 use turk_sistem::otomasyon::notlar::{self, HafizaEslesme};
 use turk_sistem::rehber::{self, TurHedefi};
 use turk_sistem::{
@@ -255,8 +256,8 @@ enum TurkSinyal {
         zincir_loglari: Vec<String>,
         alper_basarili: bool,
         semantik: Vec<String>,
-        /// Onay bekleyen işlemin satırları (onay penceresi açılır)
-        onay: Option<Vec<String>>,
+        /// Onay bekleyen işlemin içeriği (onay penceresi açılır)
+        onay: Option<OnayPenceresi>,
     },
     Hata(String),
 }
@@ -304,7 +305,7 @@ struct TurkSistemGui {
     /// Otonom modu açmadan önce gösterilen onay penceresi
     vekil_otonom_onay_penceresi: bool,
     /// Asistanın onay bekleyen işlemi (araç ya da zincir)
-    onay_bekleyen: Option<Vec<String>>,
+    onay_bekleyen: Option<ekranlar::OnayGorunumu>,
     vekil_tx: tokio::sync::mpsc::Sender<VekilKomut>,
     vekil_rx: tokio::sync::mpsc::Receiver<VekilOlay>,
 
@@ -437,7 +438,7 @@ impl TurkSistemGui {
             vekil_otonom_mod: false,
             vekil_adaylari: Vec::new(),
             vekil_otonom_onay_penceresi: false,
-            onay_bekleyen: None,
+            onay_bekleyen: ekranlar::onay_onizlemesi(),
             vekil_tx,
             vekil_rx,
             anim_zaman: 0.0,
@@ -452,7 +453,7 @@ impl TurkSistemGui {
             semantik_bellek,
             zincir_muhur: None,
             rehber_sekme: RehberSekme::Yetenekler,
-            tur_adim: if rehber::tur_goruldu_mu() {
+            tur_adim: if rehber::tur_goruldu_mu() || ekranlar::onay_onizlemesi_acik() {
                 None
             } else {
                 Some(0)
@@ -993,7 +994,7 @@ impl TurkSistemGui {
                         if onay.is_some() {
                             log_satirlari.push("⚠ Onay bekleniyor — onay penceresine bak.".into());
                         }
-                        self.onay_bekleyen = onay;
+                        self.onay_bekleyen = onay.map(ekranlar::OnayGorunumu::yeni);
                         for z in &zincir_loglari {
                             log_satirlari.push(z.clone());
                         }

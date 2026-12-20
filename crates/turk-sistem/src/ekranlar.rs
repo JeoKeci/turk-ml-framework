@@ -15,6 +15,7 @@ use turk_sistem::arayuz::tasarim::{
     bosluk, doluluk_rengi, karistir, log_satir_turu, satir_rengi, yaricap, yazi, TemaTuru,
     DURUM_CUBUGU_YUKSEKLIK, GEZINME_GENISLIK, OLCEK_ARALIK, UST_CUBUK_YUKSEKLIK,
 };
+use turk_sistem::asistan::onay_penceresi::{self, OnayPenceresi};
 
 const KOMUT_GIRDI_ID: &str = "turk_komut_kutusu";
 
@@ -1866,18 +1867,32 @@ impl TurkSistemGui {
     /// Araç / zincir onayı ve Vekil otonom mod onayı pencereleri.
     fn onay_pencereleri(&mut self, ctx: &egui::Context) {
         let r = self.renk;
-        if let Some(satirlar) = self.onay_bekleyen.clone() {
+        if let Some(mut gorunum) = self.onay_bekleyen.take() {
             let mut karar: Option<bool> = None;
+            let mesgul = self.turk_dusunuyor;
+            let ekran = ctx.content_rect();
+            // Pencere küçük ekranda da düğmeleri gösterir: içerik alanı ekranın yarısını aşmaz.
+            let genislik = (ekran.width() - 2.0 * bosluk::XL).clamp(320.0, 640.0);
+            let icerik_yuksekligi = (ekran.height() * 0.5).clamp(160.0, 460.0);
             egui::Window::new("⚠ Onayın gerekiyor")
                 .collapsible(false)
                 .resizable(false)
+                .min_width(genislik)
+                .max_width(genislik)
                 .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
                 .show(ctx, |ui| {
-                    ui.set_max_width(560.0);
+                    let adim = gorunum.pencere.adimlar.len();
                     ikincil(
                         ui,
                         &r,
-                        "Bu işlem dosya yazar, süreç başlatır ya da sonlandırır:",
+                        if adim > 1 {
+                            format!(
+                                "Bu {adim} adımlı işlem dosya yazar, süreç başlatır ya da \
+                                 sonlandırır. Her adımı ve tam metnini gözden geçir:"
+                            )
+                        } else {
+                            "Bu işlem dosya yazar, süreç başlatır ya da sonlandırır:".to_string()
+                        },
                     );
                     ui.add_space(bosluk::S);
                     egui::Frame::NONE
@@ -1886,18 +1901,16 @@ impl TurkSistemGui {
                         .inner_margin(Margin::same(bosluk::S as i8))
                         .show(ui, |ui| {
                             ui.set_width(ui.available_width());
-                            // Komut ve içerik kısaltılmadan gösterilir; uzunsa kaydırılır.
                             egui::ScrollArea::vertical()
-                                .id_salt("turk_onay_satirlari")
-                                .max_height(320.0)
+                                .id_salt("turk_onay_adimlari")
+                                .max_height(icerik_yuksekligi)
                                 .auto_shrink([false, true])
-                                .show(ui, |ui| {
-                                    for s in &satirlar {
-                                        let metin = RichText::new(s).monospace().color(r.metin);
-                                        ui.add(egui::Label::new(metin).wrap());
-                                    }
-                                });
+                                .show(ui, |ui| onay_adimlarini_ciz(ui, &r, &mut gorunum));
                         });
+                    if let Some(kok) = &gorunum.pencere.kok_notu {
+                        ui.add_space(bosluk::XS);
+                        ikincil(ui, &r, kok);
+                    }
                     ui.add_space(bosluk::S);
                     soluk(
                         ui,
@@ -1906,7 +1919,6 @@ impl TurkSistemGui {
                     );
                     ui.add_space(bosluk::M);
                     ui.horizontal(|ui| {
-                        let mesgul = self.turk_dusunuyor;
                         if birincil_dugme(ui, &r, "Onayla", !mesgul).clicked() {
                             karar = Some(true);
                         }
@@ -1921,7 +1933,7 @@ impl TurkSistemGui {
             match karar {
                 Some(true) => self.onay_ver(),
                 Some(false) => self.onay_reddet(),
-                None => {}
+                None => self.onay_bekleyen = Some(gorunum),
             }
         }
 
@@ -2113,4 +2125,129 @@ pub(super) fn kayip_grafigi(
             );
         }
     });
+}
+
+// ── Onay penceresi içeriği ─────────────────────────────────────────────────────
+
+/// Tam metin kutusunun en fazla yüksekliği; daha uzun metin kutu içinde kaydırılır.
+const TAM_METIN_YUKSEKLIK: f32 = 170.0;
+
+/// Onay penceresinin içeriği ve tam metinlerin pencere genişliğine göre bölünmüş satırları.
+/// Satırlar yalnız genişlik değişince yeniden bölünür; megabaytlık içerik her karede
+/// baştan işlenmez.
+pub(crate) struct OnayGorunumu {
+    pub(crate) pencere: OnayPenceresi,
+    /// (sütun sayısı, adım başına bölünmüş satırlar)
+    bolunmus: Option<(usize, Vec<Vec<String>>)>,
+}
+
+impl OnayGorunumu {
+    pub(crate) fn yeni(pencere: OnayPenceresi) -> Self {
+        Self {
+            pencere,
+            bolunmus: None,
+        }
+    }
+
+    fn satirlar(&mut self, sutun: usize) -> &[Vec<String>] {
+        if self.bolunmus.as_ref().map(|(s, _)| *s) != Some(sutun) {
+            let v = self
+                .pencere
+                .adimlar
+                .iter()
+                .map(|a| {
+                    a.tam_metin
+                        .as_ref()
+                        .map(|t| onay_penceresi::satirlara_bol(&t.metin, sutun))
+                        .unwrap_or_default()
+                })
+                .collect();
+            self.bolunmus = Some((sutun, v));
+        }
+        &self.bolunmus.as_ref().expect("bölünmüş satırlar").1
+    }
+}
+
+/// Adımlar: özet, altında (varsa) başlıklı tam metin kutusu. Tam metin eş aralıklı yazıyla
+/// sabit genişlikte satırlara bölünür ve yalnız görünen satırlar çizilir.
+fn onay_adimlarini_ciz(ui: &mut egui::Ui, r: &Renkler, g: &mut OnayGorunumu) {
+    let yazi_tipi = egui::FontId::monospace(yazi::KOD);
+    let (harf, satir_yuk) =
+        ui.fonts_mut(|f| (f.glyph_width(&yazi_tipi, 'M'), f.row_height(&yazi_tipi)));
+    // Kutunun iç boşluğu ve kaydırma çubuğu için pay bırakılır.
+    let sutun = (((ui.available_width() - 2.0 * bosluk::S - 14.0) / harf).floor() as usize).max(20);
+    let zincir = g.pencere.zincir;
+    let basliklar: Vec<(String, Option<(String, bool)>)> = g
+        .pencere
+        .adimlar
+        .iter()
+        .enumerate()
+        .map(|(i, a)| {
+            let tam = a
+                .tam_metin
+                .as_ref()
+                .map(|t| (t.baslik(zincir.then_some(i + 1)), t.gizli_karakter));
+            (a.ozet.clone(), tam)
+        })
+        .collect();
+    let satirlar = g.satirlar(sutun);
+    for (i, (ozet, tam)) in basliklar.into_iter().enumerate() {
+        if i > 0 {
+            ui.add_space(bosluk::XS);
+            ui.separator();
+        }
+        ui.add(egui::Label::new(RichText::new(ozet).monospace().color(r.metin)).wrap());
+        let Some((baslik, gizli)) = tam else { continue };
+        ui.add_space(bosluk::XS);
+        ui.horizontal_wrapped(|ui| {
+            ui.label(RichText::new(baslik).small().color(r.metin_ikincil));
+            if gizli {
+                ui.label(
+                    RichText::new("⚠ gizli karakter var, ⟦U+…⟧ olarak gösterildi")
+                        .small()
+                        .color(r.uyari),
+                );
+            }
+        });
+        let bolum = &satirlar[i];
+        egui::Frame::NONE
+            .fill(r.zemin)
+            .stroke(Stroke::new(1.0, r.kenar))
+            .corner_radius(yaricap::KUCUK)
+            .inner_margin(Margin::same(bosluk::XS as i8))
+            .show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                egui::ScrollArea::vertical()
+                    .id_salt(("turk_onay_tam_metin", i))
+                    .max_height(TAM_METIN_YUKSEKLIK)
+                    .auto_shrink([false, true])
+                    .show_rows(ui, satir_yuk, bolum.len(), |ui, aralik| {
+                        for s in &bolum[aralik] {
+                            ui.add(
+                                egui::Label::new(
+                                    RichText::new(s).font(yazi_tipi.clone()).color(r.metin),
+                                )
+                                .extend(),
+                            );
+                        }
+                    });
+            });
+    }
+}
+
+/// Yalnız hata ayıklama derlemesi: `TURK_ONAY_ONIZLEME=zincir|uzun` ile uygulama onay
+/// penceresi örnek içerikle açık başlar (arayüzü elle ve farklı işletim sistemlerinde görsel
+/// denemek için). Örnek işlem asistana verilmez; «Onayla» hiçbir şey çalıştırmaz.
+pub(crate) fn onay_onizlemesi() -> Option<OnayGorunumu> {
+    if !onay_onizlemesi_acik() {
+        return None;
+    }
+    let tur = std::env::var("TURK_ONAY_ONIZLEME").ok()?;
+    let islem = onay_penceresi::ornek_islem(&tur)?;
+    Some(OnayGorunumu::yeni(islem.onay_penceresi()))
+}
+
+/// Önizleme kipi açık mı (tanıtım turu o zaman gösterilmez).
+pub(crate) fn onay_onizlemesi_acik() -> bool {
+    cfg!(debug_assertions) && std::env::var_os("TURK_ONAY_ONIZLEME").is_some()
 }

@@ -1,5 +1,6 @@
 //! TÜRK beyin katmanı — 3 aşamalı düşünce döngüsü (reasoning loop).
 
+use super::onay_penceresi::{gorunur_metin, OnayAdimi, OnayPenceresi, TamMetin};
 use super::otonom_zincir_planlayici::{self, ZincirAdimi, ZincirSonuc};
 use crate::otomasyon::araclar::{self, AracCagrisiJson, AracKomut};
 use crate::otomasyon::guvenlik;
@@ -74,9 +75,9 @@ impl BekleyenIslem {
         }
     }
 
-    /// Onay penceresi satırları: her adımın özeti, altında kısaltılmamış ayrıntısı (tam kabuk
-    /// komutu, yazılacak içerik); dosya yazan adım varsa yazmaya izin verilen klasörler.
-    pub fn onay_penceresi_satirlari(&self) -> Vec<String> {
+    /// Onay penceresi: her adımın özeti, altında kısaltılmamış tam metni (tam kabuk komutu,
+    /// yazılacak içerik); dosya yazan adım varsa yazmaya izin verilen klasörler.
+    pub fn onay_penceresi(&self) -> OnayPenceresi {
         let araclar: Vec<Option<&AracKomut>> = match self {
             Self::Arac { arac, .. } => vec![Some(arac)],
             Self::Zincir { plan, .. } => plan
@@ -84,26 +85,38 @@ impl BekleyenIslem {
                 .map(|a| a.arac.as_ref().filter(|_| !a.vekil_temizlik))
                 .collect(),
         };
-        let mut satirlar = Vec::new();
-        for (ozet, arac) in self.ozet_satirlari().into_iter().zip(&araclar) {
-            let ayrinti = arac.and_then(AracKomut::onay_ayrintisi).unwrap_or("");
-            satirlar.push(ozet);
-            if !ayrinti.is_empty() {
-                satirlar.push(format!("── tam metin ──\n{ayrinti}"));
-            }
+        let adimlar = self
+            .ozet_satirlari()
+            .into_iter()
+            .zip(&araclar)
+            .map(|(ozet, arac)| OnayAdimi {
+                ozet: gorunur_metin(&ozet).0,
+                tam_metin: arac
+                    .and_then(AracKomut::onay_ayrintisi)
+                    .filter(|m| !m.is_empty())
+                    .map(TamMetin::yeni),
+            })
+            .collect();
+        let kok_notu = araclar
+            .iter()
+            .flatten()
+            .any(|a| a.kok_sinirina_bagli())
+            .then(|| {
+                let kokler: Vec<String> = guvenlik::ayar()
+                    .izinli_kokler
+                    .iter()
+                    .map(|k| k.display().to_string())
+                    .collect();
+                format!(
+                    "Dosya araçları yalnız şu klasörlere yazar: {}",
+                    kokler.join(" · ")
+                )
+            });
+        OnayPenceresi {
+            adimlar,
+            zincir: matches!(self, Self::Zincir { .. }),
+            kok_notu,
         }
-        if araclar.iter().flatten().any(|a| a.kok_sinirina_bagli()) {
-            let kokler: Vec<String> = guvenlik::ayar()
-                .izinli_kokler
-                .iter()
-                .map(|k| k.display().to_string())
-                .collect();
-            satirlar.push(format!(
-                "Dosya araçları yalnız şu klasörlere yazar: {}",
-                kokler.join(" · ")
-            ));
-        }
-        satirlar
     }
 
     fn etiket(&self) -> String {
@@ -690,7 +703,7 @@ mod tests {
             },
         };
         assert!(!islem.ozet_satirlari()[0].contains("echo son"));
-        let tam = islem.onay_penceresi_satirlari().join("\n");
+        let tam = islem.onay_penceresi().satirlar().join("\n");
         assert!(tam.contains(&komut), "{tam}");
         assert!(!tam.contains("klasörlere yazar"), "{tam}");
 
@@ -698,7 +711,7 @@ mod tests {
             girdi: String::new(),
             arac: AracKomut::TerminalKomut { komut: "ls".into() },
         };
-        assert_eq!(kisa.onay_penceresi_satirlari(), kisa.ozet_satirlari());
+        assert_eq!(kisa.onay_penceresi().satirlar(), kisa.ozet_satirlari());
 
         let yaz = BekleyenIslem::Arac {
             girdi: String::new(),
@@ -707,10 +720,280 @@ mod tests {
                 icerik: "gizli satır".into(),
             },
         };
-        let tam = yaz.onay_penceresi_satirlari().join("\n");
+        let tam = yaz.onay_penceresi().satirlar().join("\n");
         assert!(tam.contains("gizli satır"), "{tam}");
         assert!(tam.contains("klasörlere yazar"), "{tam}");
         assert!(tam.contains(&kok.display().to_string()), "{tam}");
+    }
+
+    fn zincir_adimi(etiket: &str, arac: Option<AracKomut>, vekil: bool) -> ZincirAdimi {
+        ZincirAdimi {
+            etiket: etiket.into(),
+            aciklama: format!("{etiket} açıklaması"),
+            yol: None,
+            arac,
+            vekil_temizlik: vekil,
+        }
+    }
+
+    /// Birden fazla dosya yazan, kabuk komutu, Vekil ve araçsız adım içeren zincirde her adım
+    /// kendi özetiyle, kendi tam metniyle ve doğru sırada gösterilir; içerikler karışmaz.
+    #[test]
+    fn zincir_onay_penceresi_her_adimi_kendi_ayrintisiyla_gosterir() {
+        let kok = guvenlik::test_ortami();
+        let a_icerik = "# A dosyası\nalfa satırı";
+        let b_icerik = "# B dosyası\nbeta satırı";
+        let kod = "fn topla(a: i32, b: i32) -> i32 {\n    a + b\n}\n";
+        let komut = format!("echo {}; echo zincir-sonu", "z".repeat(250));
+        let plan = vec![
+            zincir_adimi(
+                "a_yaz",
+                Some(AracKomut::DosyaYaz {
+                    yol: kok.join("a.md").display().to_string(),
+                    icerik: a_icerik.into(),
+                }),
+                false,
+            ),
+            zincir_adimi("vekil", None, true),
+            zincir_adimi(
+                "b_olustur",
+                Some(AracKomut::DosyaOlustur {
+                    yol: kok.join("b.md").display().to_string(),
+                    icerik: b_icerik.into(),
+                }),
+                false,
+            ),
+            zincir_adimi(
+                "kod",
+                Some(AracKomut::KodYaz {
+                    yol: kok.join("c.rs").display().to_string(),
+                    icerik: kod.into(),
+                    enjekte_hedef: None,
+                }),
+                false,
+            ),
+            zincir_adimi("sistem", Some(AracKomut::SistemDurumu), false),
+            zincir_adimi(
+                "komut",
+                Some(AracKomut::TerminalKomut {
+                    komut: komut.clone(),
+                }),
+                false,
+            ),
+            zincir_adimi("atla", None, false),
+        ];
+        let islem = BekleyenIslem::Zincir {
+            girdi: String::new(),
+            plan,
+        };
+        let p = islem.onay_penceresi();
+        assert!(p.zincir);
+        assert_eq!(p.adimlar.len(), 7);
+
+        // Özetler numaralı, sırası plandaki gibi.
+        let beklenen_ozet = [
+            "1. Dosyaya yaz: ",
+            "2. Vekil: ",
+            "3. Dosya oluştur: ",
+            "4. Kod dosyası yaz: ",
+            "5. Sistem durumunu oku",
+            "6. Kabuk komutu çalıştır: ",
+            "7. atla açıklaması",
+        ];
+        for (a, b) in p.adimlar.iter().zip(beklenen_ozet) {
+            assert!(a.ozet.starts_with(b), "{} ≠ {b}", a.ozet);
+        }
+        assert!(p.adimlar[0].ozet.contains("a.md") && p.adimlar[2].ozet.contains("b.md"));
+        assert!(p.adimlar[3].ozet.contains("c.rs (3 satır"));
+
+        // Tam metin her adımın kendi içeriği; Vekil, okuma ve araçsız adımda yok.
+        let tam: Vec<Option<&str>> = p
+            .adimlar
+            .iter()
+            .map(|a| a.tam_metin.as_ref().map(|t| t.metin.as_str()))
+            .collect();
+        assert_eq!(
+            tam,
+            vec![
+                Some(a_icerik),
+                None,
+                Some(b_icerik),
+                Some(kod),
+                None,
+                Some(komut.as_str()),
+                None
+            ]
+        );
+        assert_eq!(p.tam_metinli_adim(), 4);
+        let t = p.adimlar[3].tam_metin.as_ref().unwrap();
+        assert_eq!((t.satir, t.karakter), (3, kod.chars().count()));
+        assert!(!t.gizli_karakter);
+
+        // Düz metinde her tam metin kendi özetinin hemen altında, sonraki özetten önce;
+        // başlık adım numarasını taşır. İzinli klasör notu bir kez, en sonda.
+        let satirlar = p.satirlar();
+        let konum = |aranan: &str| {
+            satirlar
+                .iter()
+                .position(|s| s.contains(aranan))
+                .unwrap_or_else(|| panic!("«{aranan}» yok: {satirlar:#?}"))
+        };
+        assert!(konum("1. Dosyaya yaz") < konum("alfa satırı"));
+        assert!(konum("alfa satırı") < konum("2. Vekil"));
+        assert!(konum("3. Dosya oluştur") < konum("beta satırı"));
+        assert!(konum("beta satırı") < konum("4. Kod dosyası"));
+        assert!(konum("4. Kod dosyası") < konum("a + b"));
+        assert!(konum("a + b") < konum("5. Sistem"));
+        assert!(konum("6. Kabuk") < konum("zincir-sonu"));
+        assert!(satirlar[konum("alfa satırı")].starts_with("── 1. adımın tam metni"));
+        assert!(satirlar[konum("beta satırı")].starts_with("── 3. adımın tam metni"));
+        assert!(satirlar[konum("zincir-sonu")].starts_with("── 6. adımın tam metni"));
+        assert_eq!(
+            satirlar
+                .iter()
+                .filter(|s| s.contains("klasörlere yazar"))
+                .count(),
+            1
+        );
+        assert!(satirlar
+            .last()
+            .unwrap()
+            .contains(&kok.display().to_string()));
+    }
+
+    /// Planlayıcının ürettiği zincir (sistem kontrolü → kod yazma → derleme): onay penceresi
+    /// her adımı gösterir, yazılacak kod tam görünür; sohbet özeti de tüm adımları listeler.
+    #[test]
+    fn planlanan_zincir_onay_penceresinde_tam_gorunur() {
+        guvenlik::test_ortami();
+        let mut beyin = AsistanBeyni::yeni();
+        let y = beyin
+            .dusunce_dongusu(
+                "Sistemi kontrol et ve ardından src/ornek.rs dosyasına kod yaz, sonra derle",
+                "",
+            )
+            .unwrap();
+        let islem = beyin.bekleyen_islem().expect("zincir onay bekler").clone();
+        let BekleyenIslem::Zincir { plan, .. } = &islem else {
+            panic!("zincir bekleniyordu: {islem:?}");
+        };
+        let etiketler: Vec<&str> = plan.iter().map(|a| a.etiket.as_str()).collect();
+        assert_eq!(etiketler, ["sistem_kontrol", "kod_enjekte", "otonom_derle"]);
+
+        let p = islem.onay_penceresi();
+        assert_eq!(p.adimlar.len(), 3);
+        assert!(p.adimlar[0].ozet.starts_with("1. Sistem durumunu oku"));
+        assert!(p.adimlar[1]
+            .ozet
+            .starts_with("2. Kod dosyası yaz: src/ornek.rs"));
+        assert!(p.adimlar[2].ozet.starts_with("3. Otonom derleme döngüsü"));
+        assert_eq!(
+            p.adimlar[1].tam_metin.as_ref().map(|t| t.metin.as_str()),
+            Some(crate::otomasyon::kod_ustasi::MERHABA_DUNYA_RS)
+        );
+        assert!(p.adimlar[0].tam_metin.is_none() && p.adimlar[2].tam_metin.is_none());
+        assert!(p.kok_notu.is_some());
+
+        for ozet in islem.ozet_satirlari() {
+            assert!(y.contains(&format!("• {ozet}")), "{ozet} sohbette yok: {y}");
+        }
+        assert!(beyin.bekleyeni_reddet().is_some());
+    }
+
+    /// Onaylanan çok dosyalı zincir, pencerede gösterilen içeriği aynen yazar; denetim kaydında
+    /// onay istenen ve onaylanan adımlar aynıdır.
+    #[test]
+    fn onaylanan_zincir_gosterilen_icerigi_yazar() {
+        let kok = guvenlik::test_ortami().join("zincir_yaz");
+        std::fs::create_dir_all(&kok).unwrap();
+        let icerikler = [
+            ("bir.txt", "birinci dosya\nikinci satır"),
+            ("iki.txt", "ikinci dosya — çğışöü"),
+            ("uc.txt", "üçüncü dosya"),
+        ];
+        let plan: Vec<ZincirAdimi> = icerikler
+            .iter()
+            .map(|(ad, icerik)| {
+                zincir_adimi(
+                    ad,
+                    Some(AracKomut::DosyaYaz {
+                        yol: kok.join(ad).display().to_string(),
+                        icerik: (*icerik).into(),
+                    }),
+                    false,
+                )
+            })
+            .collect();
+        let mut beyin = AsistanBeyni::yeni();
+        beyin.onaya_birak(BekleyenIslem::Zincir {
+            girdi: "üç dosya yaz".into(),
+            plan,
+        });
+        let p = beyin.bekleyen_islem().unwrap().onay_penceresi();
+        let gosterilen: Vec<String> = p
+            .adimlar
+            .iter()
+            .map(|a| a.tam_metin.as_ref().unwrap().metin.clone())
+            .collect();
+        for (ad, _) in &icerikler {
+            assert!(!kok.join(ad).exists(), "onaydan önce yazılmamalı: {ad}");
+        }
+
+        beyin.bekleyeni_onayla().unwrap();
+        for ((ad, icerik), goster) in icerikler.iter().zip(&gosterilen) {
+            let yazilan = std::fs::read_to_string(kok.join(ad)).unwrap();
+            assert_eq!(&yazilan, icerik);
+            assert_eq!(&yazilan, goster);
+        }
+
+        let denetim = std::fs::read_to_string(guvenlik::ayar().denetim_dosyasi).unwrap();
+        let bul = |olay: &str| {
+            denetim
+                .lines()
+                .rev()
+                .filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok())
+                .find(|v| {
+                    v["olay"] == olay
+                        && v["ayrinti"].as_str().is_some_and(|a| a.contains("bir.txt"))
+                })
+                .unwrap_or_else(|| panic!("{olay} kaydı yok"))
+        };
+        let istendi = bul("onay_istendi");
+        let onaylandi = bul("onaylandi");
+        assert_eq!(istendi["ayrinti"], onaylandi["ayrinti"]);
+        let ayrinti = onaylandi["ayrinti"].as_str().unwrap();
+        for (i, (ad, _)) in icerikler.iter().enumerate() {
+            assert!(
+                ayrinti.contains(&format!("{}. Dosyaya yaz: ", i + 1)),
+                "{ayrinti}"
+            );
+            assert!(ayrinti.contains(ad), "{ayrinti}");
+        }
+    }
+
+    /// Gizli karakterli kısa komut: özet de tam metin de karakteri görünür gösterir, uyarı açılır.
+    #[test]
+    fn gizli_karakterli_komut_isaretlenir() {
+        guvenlik::test_ortami();
+        let islem = BekleyenIslem::Arac {
+            girdi: String::new(),
+            arac: AracKomut::TerminalKomut {
+                komut: "echo zararsız\u{202E}fr- mr\u{202C}".into(),
+            },
+        };
+        let p = islem.onay_penceresi();
+        assert!(
+            !p.adimlar[0].ozet.contains('\u{202E}'),
+            "{}",
+            p.adimlar[0].ozet
+        );
+        assert!(p.adimlar[0].ozet.contains("⟦U+202E⟧"));
+        let t = p.adimlar[0]
+            .tam_metin
+            .as_ref()
+            .expect("gizli karakterde tam metin");
+        assert!(t.gizli_karakter);
+        assert_eq!(t.metin, "echo zararsız⟦U+202E⟧fr- mr⟦U+202C⟧");
     }
 
     #[test]

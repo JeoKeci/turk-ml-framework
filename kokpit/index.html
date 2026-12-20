@@ -383,6 +383,20 @@
       return String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;")
         .replace(/"/g,"&quot;").replace(/'/g,"&#39;");
     }
+    // Dış kaynaktan (Wikipedia arama özeti vb.) gelen HTML parçasını düz metne çevirir.
+    // Tek geçişli /<[^>]+>/ silme, "<<i>b>" gibi iç içe girdide yeni bir etiket
+    // ("<b>") bırakır. Bu yüzden etiketler değişiklik kalmayana dek silinir, sonra
+    // eşi olmayan < ve > de atılır: çıktıda hiçbir zaman < ya da > kalmaz.
+    // Çıktı yine de DOM'a yazılmadan önce escapeHtml / renderMarkdownLite'tan geçer.
+    function htmlToPlainText(s) {
+      let out = String(s ?? "");
+      let prev;
+      do {
+        prev = out;
+        out = out.replace(/<[^<>]*>/g, "");
+      } while (out !== prev);
+      return out.replace(/[<>]/g, "");
+    }
     // Dış kaynaklardan gelen bağlantılar: yalnızca http(s), öznitelik için kaçışlanmış
     function safeUrl(u) {
       try {
@@ -890,7 +904,7 @@
       const data = await (await fetch(url)).json();
       return (data?.query?.search || []).map((h) => ({
         title: h.title,
-        snippet: String(h.snippet || "").replace(/<[^>]+>/g, ""),
+        snippet: htmlToPlainText(h.snippet),
         pageid: h.pageid,
       }));
     }
@@ -1254,7 +1268,7 @@
             if (seen.has(key)) continue;
             seen.add(key);
             const title = hit.title;
-            const snippet = String(hit.snippet || "").replace(/<[^>]+>/g, "");
+            const snippet = htmlToPlainText(hit.snippet);
             const href = "https://tr.wikipedia.org/wiki/" + encodeURIComponent(title.replace(/ /g, "_"));
             items.push({ title, snippet, href });
             if (items.length >= 8) break;

@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+
+- **Kokpit: Wikipedia özetlerinde eksik etiket temizliği** — `kokpit/index.html` arama
+  özetlerindeki HTML etiketlerini tek geçişli `/<[^>]+>/g` ile siliyordu; `<<i>b>`
+  gibi iç içe girdi bu geçişten sonra yeni bir etiket bırakır (CodeQL
+  `js/incomplete-multi-character-sanitization`, uyarı 1 ve 2). İki yer de artık
+  `htmlToPlainText` kullanıyor: etiketler değişiklik kalmayana dek silinir, eşi olmayan
+  `<` ve `>` atılır. Bu metin zaten `escapeHtml` / `renderMarkdownLite` ile kaçışlandığı
+  için sayfada çalıştırılabilir bir açık yoktu; düzeltme ikinci savunma hattıdır. Testler:
+  `node --test kokpit/testler/*.test.mjs` (CI'da «Kokpit JS testleri»).
+
 ### Added
 
 - **`turk denetle` uyarıları (linter, 0.7.4)** — hatalardan ayrı, çalışmayı engellemeyen

@@ -13,6 +13,14 @@ use super::web::{canli_hava_durumu_cek, hava_sorgusu_mu, sehir_ayikla};
 use serde::Deserialize;
 use turk::error::Result;
 
+/// Onay özetinde kabuk komutu ve isteklerin gösterilen en fazla karakter sayısı.
+const OZET_SINIRI: usize = 200;
+
+/// Metin onay özetine sığmıyor ve kısaltılıyorsa `true`.
+fn ozette_kisalir(m: &str) -> bool {
+    m.chars().count() > OZET_SINIRI
+}
+
 /// LLM'den beklenen JSON araç çağrısı
 #[derive(Debug, Clone, Deserialize)]
 pub struct AracCagrisiJson {
@@ -112,9 +120,8 @@ impl AracKomut {
     /// Onay penceresinde ve denetim kaydında gösterilen tek satırlık açıklama.
     pub fn ozet(&self) -> String {
         fn kisalt(m: &str) -> String {
-            const SINIR: usize = 200;
-            if m.chars().count() > SINIR {
-                format!("{}…", m.chars().take(SINIR).collect::<String>())
+            if ozette_kisalir(m) {
+                format!("{}…", m.chars().take(OZET_SINIRI).collect::<String>())
             } else {
                 m.to_string()
             }
@@ -171,6 +178,31 @@ impl AracKomut {
                 kisalt(istek)
             ),
         }
+    }
+
+    /// Özette görünmeyen tam metin: kısaltılmış kabuk komutu ya da refaktör isteği, yazılacak
+    /// içerik. Onay penceresinde özetin altında kısaltılmadan gösterilir.
+    pub fn onay_ayrintisi(&self) -> Option<&str> {
+        match self {
+            Self::TerminalKomut { komut } if ozette_kisalir(komut) => Some(komut.as_str()),
+            Self::ProjeRefaktor { istek, .. } if ozette_kisalir(istek) => Some(istek.as_str()),
+            Self::DosyaYaz { icerik, .. }
+            | Self::DosyaOlustur { icerik, .. }
+            | Self::KodYaz { icerik, .. } => Some(icerik.as_str()),
+            _ => None,
+        }
+    }
+
+    /// Araç dosya yazıyorsa ve yazma yolu güvenlik katmanının izinli köklerine bağlıysa `true`.
+    pub fn kok_sinirina_bagli(&self) -> bool {
+        matches!(
+            self,
+            Self::DosyaYaz { .. }
+                | Self::DosyaOlustur { .. }
+                | Self::KodYaz { .. }
+                | Self::OtonomDerle { .. }
+                | Self::ProjeRefaktor { .. }
+        )
     }
 
     pub fn json_den(cagri: &AracCagrisiJson) -> Option<Self> {
@@ -915,6 +947,26 @@ mod tests {
             enjekte_hedef: None
         }
         .onay_gerekir());
+    }
+
+    #[test]
+    fn onay_ayrintisi_uzun_komutu_kisaltmaz() {
+        let komut = format!("echo {}; rm -rf gizli", "a".repeat(250));
+        let arac = AracKomut::TerminalKomut {
+            komut: komut.clone(),
+        };
+        assert!(!arac.ozet().contains("rm -rf gizli"));
+        assert_eq!(arac.onay_ayrintisi(), Some(komut.as_str()));
+        let yaz = AracKomut::DosyaYaz {
+            yol: "a.txt".into(),
+            icerik: "satır 1\nsatır 2".into(),
+        };
+        assert_eq!(yaz.onay_ayrintisi(), Some("satır 1\nsatır 2"));
+        assert!(yaz.kok_sinirina_bagli());
+        assert!(!arac.kok_sinirina_bagli());
+        let kisa = AracKomut::TerminalKomut { komut: "ls".into() };
+        assert_eq!(kisa.onay_ayrintisi(), None);
+        assert_eq!(AracKomut::SistemDurumu.onay_ayrintisi(), None);
     }
 
     #[test]

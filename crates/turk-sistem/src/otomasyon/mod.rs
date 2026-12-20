@@ -36,7 +36,7 @@ pub use sistem::{
 };
 pub use vekil::{
     os_seviyesi_kontrol, secili_surecleri_sonlandir, surec_adaylari, vekil_metin_karari,
-    SistemVekili, VekilKomut, VekilMetinKarari, VekilOlay, TURK_VEKIL_OPTIMIZE_MESAJ,
-    TURK_VEKIL_UYARI_MESAJ,
+    SistemVekili, VekilKomut, VekilMetinKarari, VekilOlay, TURK_VEKIL_ADAYSIZ_MESAJ,
+    TURK_VEKIL_OPTIMIZE_MESAJ, TURK_VEKIL_UYARI_MESAJ,
 };
 pub use web::{canli_hava_durumu_cek, hava_sorgusu_mu, sehir_ayikla};

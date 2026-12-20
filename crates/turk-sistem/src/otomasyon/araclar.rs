@@ -280,10 +280,18 @@ impl AracKomut {
 ///
 /// Onay gerektiren araçlar (`AracKomut::onay_gerekir`) buraya yalnızca kullanıcı
 /// onayından sonra gelmelidir; bu kararı `AsistanBeyni` verir. Her çağrı denetim
-/// kaydına yazılır.
+/// kaydına yazılır; onay gerektiren bir araç için başlangıç kaydı yazılamazsa araç
+/// çalıştırılmaz.
 pub fn arac_calistir(arac: &AracKomut) -> Result<String> {
     if arac.onay_gerekir() {
-        guvenlik::denetim_kaydet("calistiriliyor", arac.etiket(), &arac.ozet());
+        guvenlik::denetim_kaydet_zorunlu("calistiriliyor", arac.etiket(), &arac.ozet()).map_err(
+            |e| {
+                turk::error::TurkError::RuntimeError(format!(
+                    "Güvenlik: {e}. Denetim kaydı olmadan «{}» çalıştırılmadı.",
+                    arac.etiket()
+                ))
+            },
+        )?;
     }
     let sonuc = arac_calistir_ic(arac);
     if arac.onay_gerekir() {

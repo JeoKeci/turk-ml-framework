@@ -318,6 +318,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Kokpit: otonom refaktör başarısızlıkta geri alır** — `proje_refaktor` aracı kaynak dosyayı
+  değiştirip derleme temiz bitmediğinde (ya da bir adım hata verdiğinde) değişikliği yerinde
+  bırakıyordu; otomatik onarımın dokunduğu başka dosyalar da öyle kalıyordu. Artık hat,
+  yazdığı her dosyanın özgün hâlini kaydeder ve başarısızlıkta hepsini geri yükler, oluşturduğu
+  dosyaları siler. `cargo check` derleyici mesajı vermeden başarısız bittiğinde otonom derleme
+  döngüsü «✓ hata yok» yerine başarısızlık raporlar. Bağımlı dosya taramasının metin tabanlı
+  bir tahmin olduğu log'da ve belgede açıkça yazılır.
+- **Kokpit: denetim kaydı yazılamazsa kritik işlem başlamaz** — onay gerektiren bir araç
+  (dosya yazma, kabuk komutu, derleme, refaktör) ve Vekil'in süreç sonlandırması, başlangıç
+  kaydı denetim dosyasına yazılamazsa çalıştırılmaz. Bilgi amaçlı kayıtlar eskisi gibi uyarıyla
+  geçer.
+
 - **Softmax / sigmoid + çapraz entropi: kendinden emin yanlış tahminde gradyan kayboluyordu** —
   kayıp olasılığı 1e-7'de kırpıp `−y/p` döndürüyor, softmax Jacobian'ı (ya da sigmoid türevi)
   bunu kırpılmamış `p` ile çarpıyordu. Doğru sınıfın olasılığı 1e-7'nin altına düşünce (logit

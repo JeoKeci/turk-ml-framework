@@ -1,6 +1,6 @@
 //! TÜRK terminal derleyici otomasyonu — cargo check ve kendi kendini onarma döngüsü.
 
-use super::kod_ustasi::{cozumle_yol, dosya_oku, dosya_yaz};
+use super::kod_ustasi::{cozumle_yol, dosya_oku, dosya_yaz, DegisiklikKaydi};
 use super::sistem::proje_kok_dizini;
 use serde_json::Value;
 use std::collections::HashSet;
@@ -169,13 +169,18 @@ fn json_mesajlari_ayikla(cikti: &str) -> (Vec<DerlemeHatasi>, Vec<DerlemeHatasi>
     (hatalar, uyarilar)
 }
 
+/// Derleyici mesajındaki dosya adının diskteki yolu (`hata_onar`ın yazdığı dosya).
+fn hata_dosya_yolu(hata: &DerlemeHatasi) -> PathBuf {
+    cozumle_yol(&hata.dosya).unwrap_or_else(|_| proje_kok_dizini().join(&hata.dosya))
+}
+
 /// Tek bir hatayı sezgisel olarak onarmaya çalışır.
 pub fn hata_onar(hata: &DerlemeHatasi) -> Result<String, String> {
     if hata.dosya == "?" || hata.satir == 0 {
         return Err("Geçersiz hata konumu.".into());
     }
 
-    let yol = cozumle_yol(&hata.dosya).unwrap_or_else(|_| proje_kok_dizini().join(&hata.dosya));
+    let yol = hata_dosya_yolu(hata);
     if !yol.is_file() {
         return Err(format!("Dosya bulunamadı: {}", yol.display()));
     }
@@ -245,6 +250,18 @@ pub fn otonom_derle_dongusu_bagimlilar(
     uyarilari_temizle: bool,
     oncelikli_dosyalar: Option<&[String]>,
 ) -> Result<String, String> {
+    otonom_derle_dongusu_ic(proje_yolu, uyarilari_temizle, oncelikli_dosyalar, None)
+        .map(|(log, _)| log)
+}
+
+/// Döngünün kendisi: (log, proje temiz derlendi mi). `kayit` verilirse otomatik onarımın
+/// yazacağı her dosya yazılmadan önce kayda geçer; çağıran başarısızlıkta geri alabilir.
+pub(crate) fn otonom_derle_dongusu_ic(
+    proje_yolu: &str,
+    uyarilari_temizle: bool,
+    oncelikli_dosyalar: Option<&[String]>,
+    mut kayit: Option<&mut DegisiklikKaydi>,
+) -> Result<(String, bool), String> {
     let mut log = vec![format!(
         "▸ [DERLE] otonom cargo check başlatıldı ({})",
         proje_dizini(proje_yolu).display()
@@ -266,19 +283,28 @@ pub fn otonom_derle_dongusu_bagimlilar(
             log.push(format!(
                 "✓ [DERLE] proje temiz — deneme {deneme}/{MAX_ONARIM_DENEMESI}"
             ));
-            return Ok(log.join("\n"));
+            return Ok((log.join("\n"), true));
         }
 
         let hedefler: Vec<DerlemeHatasi> = if !sonuc.hatalar.is_empty() {
             hatalari_onceliklendir(sonuc.hatalar, oncelikli_dosyalar)
         } else if uyarilari_temizle {
             hatalari_onceliklendir(sonuc.uyarilar, oncelikli_dosyalar)
-        } else {
+        } else if sonuc.basarili {
             log.push(format!(
                 "✓ [DERLE] hata yok ({} uyarı atlandı)",
                 sonuc.uyarilar.len()
             ));
-            return Ok(log.join("\n"));
+            return Ok((log.join("\n"), true));
+        } else {
+            // cargo başarısız bitti ama ayrıştırılabilir derleyici hatası yok (ör. derleme
+            // betiği ya da bağımlılık çözümü hatası): bunu temiz diye raporlama.
+            log.push(
+                "✗ [DERLE] cargo check başarısız bitti; derleyici hatası ayrıştırılamadı — \
+                 çıktıyı elle incele."
+                    .into(),
+            );
+            return Ok((log.join("\n"), false));
         };
 
         log.push(format!(
@@ -292,6 +318,14 @@ pub fn otonom_derle_dongusu_bagimlilar(
                 "▸ [DERLE] {}:{} → {}",
                 hata.dosya, hata.satir, hata.mesaj
             ));
+            if let Some(k) = kayit.as_deref_mut() {
+                if let Err(e) = k.kaydet(&hata_dosya_yolu(hata).to_string_lossy()) {
+                    log.push(format!(
+                        "▸ [DERLE] onarım atlandı (geri alma kaydı yok): {e}"
+                    ));
+                    continue;
+                }
+            }
             match hata_onar(hata) {
                 Ok(bildirim) => {
                     log.push(bildirim);
@@ -309,7 +343,7 @@ pub fn otonom_derle_dongusu_bagimlilar(
         log.push("▸ [DERLE] onarım uygulandı, yeniden kontrol ediliyor...".into());
     }
 
-    Ok(log.join("\n"))
+    Ok((log.join("\n"), false))
 }
 
 fn hatalari_onceliklendir(

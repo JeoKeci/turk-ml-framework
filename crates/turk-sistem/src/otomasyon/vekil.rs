@@ -150,7 +150,11 @@ async fn optimizasyon_calistir(tx: &mpsc::Sender<VekilOlay>, secili: Option<Vec<
             Some(liste) => secili_surecleri_sonlandir(&liste),
             None => os_seviyesi_kontrol(),
         }) {
-        Ok(handle) => handle.join().ok().and_then(|r| r.ok()).unwrap_or_default(),
+        Ok(handle) => handle
+            .join()
+            .ok()
+            .and_then(|r| r.map_err(|e| log::warn!("Vekil: {e}")).ok())
+            .unwrap_or_default(),
         Err(_) => Vec::new(),
     };
     let _ = tx
@@ -168,7 +172,23 @@ pub fn os_seviyesi_kontrol() -> Result<Vec<String>, String> {
 }
 
 /// Onaylanan süreçleri sonlandırır; PID artık başka bir sürece aitse dokunmaz.
+///
+/// Başlamadan önce denetim kaydına yazar; kayıt yazılamazsa hiçbir süreci sonlandırmaz.
 pub fn secili_surecleri_sonlandir(secili: &[(u32, String)]) -> Result<Vec<String>, String> {
+    if secili.is_empty() {
+        return Ok(Vec::new());
+    }
+    guvenlik::denetim_kaydet_zorunlu(
+        "sonlandirma_basliyor",
+        "vekil",
+        &secili
+            .iter()
+            .take(MAX_SONLANDIRMA)
+            .map(|(pid, ad)| format!("{ad} (PID {pid})"))
+            .collect::<Vec<_>>()
+            .join(", "),
+    )
+    .map_err(|e| format!("Güvenlik: {e}. Hiçbir süreç sonlandırılmadı."))?;
     let mut sys = System::new_all();
     sys.refresh_processes();
     let mut sonlandirilan = Vec::new();

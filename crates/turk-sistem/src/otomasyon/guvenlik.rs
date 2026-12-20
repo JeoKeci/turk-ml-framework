@@ -222,28 +222,47 @@ pub fn atomik_yaz(hedef: &Path, bayt: &[u8]) -> std::io::Result<()> {
     sonuc
 }
 
-/// Denetim kaydına bir satır ekler. Kayıt yazılamazsa sessizce geçer (log'a yazar).
+/// Denetim kaydına bir satır ekler. Kayıt yazılamazsa uyarı log'una yazar ve devam eder.
+///
+/// Bilgi amaçlı olaylar içindir (onay istendi, reddedildi, tamamlandı…). Kritik bir
+/// işlemden *önce* yazılan kayıt için `denetim_kaydet_zorunlu` kullanılır.
 pub fn denetim_kaydet(olay: &str, arac: &str, ayrinti: &str) {
-    let dosya = ayar().denetim_dosyasi;
+    if let Err(e) = denetim_kaydet_zorunlu(olay, arac, ayrinti) {
+        log::warn!("{e}");
+    }
+}
+
+/// Denetim kaydına bir satır ekler; yazılamazsa hata döndürür.
+///
+/// Dosya yazan, komut çalıştıran ya da süreç sonlandıran işlemler başlamadan önce bununla
+/// kayıt düşer ve hata alırsa işlemi başlatmaz: denetim kaydı olmadan kritik işlem yapılmaz.
+pub fn denetim_kaydet_zorunlu(olay: &str, arac: &str, ayrinti: &str) -> Result<(), String> {
+    denetim_dosyasina_yaz(&ayar().denetim_dosyasi, olay, arac, ayrinti)
+}
+
+fn denetim_dosyasina_yaz(
+    dosya: &Path,
+    olay: &str,
+    arac: &str,
+    ayrinti: &str,
+) -> Result<(), String> {
     let satir = serde_json::json!({
         "zaman": chrono::Local::now().to_rfc3339(),
         "olay": olay,
         "arac": arac,
         "ayrinti": ayrinti,
     });
-    let sonuc = (|| -> std::io::Result<()> {
+    (|| -> std::io::Result<()> {
         if let Some(ust) = dosya.parent() {
             std::fs::create_dir_all(ust)?;
         }
         let mut f = std::fs::OpenOptions::new()
             .create(true)
             .append(true)
-            .open(&dosya)?;
+            .open(dosya)?;
         writeln!(f, "{satir}")
-    })();
-    if let Err(e) = sonuc {
-        log::warn!("denetim kaydı yazılamadı ({}): {e}", dosya.display());
-    }
+    })()
+    .map_err(|e| format!("denetim kaydı yazılamadı ({}): {e}", dosya.display()))
 }
 
 /// Komutu süre sınırıyla çalıştırır; süre dolarsa süreci ve alt süreçlerini sonlandırır
@@ -528,6 +547,21 @@ mod tests {
         assert_eq!(std::fs::read_to_string(&hedef).unwrap(), "yeni");
         assert_eq!(std::fs::read_to_string(&dis).unwrap(), "dokunma");
         let _ = std::fs::remove_file(&bag);
+    }
+
+    #[test]
+    fn denetim_kaydi_yazilamazsa_hata_doner() {
+        let kok = test_ortami();
+        // Denetim dosyasının yerinde bir dizin var: kayıt açılamaz.
+        let dizin = kok.join("denetim_dizin_engel");
+        std::fs::create_dir_all(&dizin).unwrap();
+        let sonuc = denetim_dosyasina_yaz(&dizin, "calistiriliyor", "birim", "x");
+        assert!(sonuc.unwrap_err().contains("denetim kaydı yazılamadı"));
+        let dosya = kok.join("denetim_zorunlu.jsonl");
+        denetim_dosyasina_yaz(&dosya, "calistiriliyor", "birim", "x").unwrap();
+        assert!(std::fs::read_to_string(&dosya)
+            .unwrap()
+            .contains("\"olay\":\"calistiriliyor\""));
     }
 
     #[test]

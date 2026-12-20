@@ -41,6 +41,13 @@ Son yayımlanan sürüm [0.4.0]'dır.
   doğrulamayı kullanır. `turk-sistem` iç API'si değişti (yayımlanmayan crate):
   `surec_adaylari()`, `VekilOlay::KritikYuk { adaylar }` ve `VekilKomut::OptimizasyonOnayla`
   artık `Vec<SurecKimligi>` taşır. Denetim bulgusu S-02 (K1).
+- **Kokpit: zincirde sonlandırılacak süreçler onayda gösteriliyor ve yalnız onlar
+  sonlandırılıyor** — Zincirdeki Vekil adımı onay penceresinde yalnız «en fazla 3 süreci
+  sonlandır» yazıyordu; hangi süreçlerin kapanacağı onaydan sonra, yürütme anında
+  seçiliyordu. Liste artık onay isteği oluşturulurken bir kez alınıyor, pencerede her süreç
+  adı ve PID'iyle görünüyor ve yürütme yalnız bu listeyi (kimliği hâlâ tutanları)
+  sonlandırıyor; onaydan sonra aday yeniden seçilmiyor. `ZincirAdimi`'ne `adaylar` alanı
+  eklendi (`turk-sistem` iç API'si). Denetim bulgusu S-02 (L1).
 
 ### Added
 

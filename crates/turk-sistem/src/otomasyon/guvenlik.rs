@@ -231,15 +231,20 @@ pub fn denetim_kaydet(olay: &str, arac: &str, ayrinti: &str) {
         "arac": arac,
         "ayrinti": ayrinti,
     });
+    // Satır tek parça yazılır ve yazımlar sıraya girer: Vekil, asistan ve zincir aynı anda
+    // kayıt düşerse satırlar birbirine karışmaz (her satır geçerli JSON kalır).
+    static YAZIM: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let satir = format!("{satir}\n");
     let sonuc = (|| -> std::io::Result<()> {
         if let Some(ust) = dosya.parent() {
             std::fs::create_dir_all(ust)?;
         }
+        let _sira = YAZIM.lock().unwrap_or_else(|e| e.into_inner());
         let mut f = std::fs::OpenOptions::new()
             .create(true)
             .append(true)
             .open(&dosya)?;
-        writeln!(f, "{satir}")
+        f.write_all(satir.as_bytes())
     })();
     if let Err(e) = sonuc {
         log::warn!("denetim kaydı yazılamadı ({}): {e}", dosya.display());
@@ -408,6 +413,37 @@ pub fn harf_duyarsiz_bul(metin: &str, aranan: &str) -> Option<(usize, usize)> {
 
 #[cfg(test)]
 mod tests {
+
+    /// Aynı anda yazan iş parçacıkları denetim kaydında satırları karıştırmaz.
+    #[test]
+    fn denetim_kaydi_eszamanli_yazimda_karismaz() {
+        test_ortami();
+        let uzun = "ç".repeat(4_000);
+        let iscilar: Vec<_> = (0..8)
+            .map(|i| {
+                let uzun = uzun.clone();
+                std::thread::spawn(move || {
+                    for k in 0..25 {
+                        denetim_kaydet("eszamanli_test", &format!("i{i}"), &format!("{k} {uzun}"));
+                    }
+                })
+            })
+            .collect();
+        for i in iscilar {
+            i.join().unwrap();
+        }
+        let metin = std::fs::read_to_string(ayar().denetim_dosyasi).unwrap();
+        let mut sayi = 0;
+        for satir in metin.lines() {
+            let v: serde_json::Value =
+                serde_json::from_str(satir).unwrap_or_else(|e| panic!("bozuk satır ({e})"));
+            if v["olay"] == "eszamanli_test" {
+                sayi += 1;
+            }
+        }
+        assert_eq!(sayi, 200);
+    }
+
     use super::*;
 
     #[test]

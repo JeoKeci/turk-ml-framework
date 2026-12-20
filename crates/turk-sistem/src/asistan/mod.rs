@@ -2,6 +2,7 @@
 
 mod beyin;
 mod hafiza;
+pub mod onay_penceresi;
 mod otonom_zincir_planlayici;
 
 pub use beyin::{
@@ -65,10 +66,10 @@ impl TurkSistem {
     }
 
     /// Onay bekleyen işlemin satırları (onay penceresi için); yoksa `None`.
-    pub fn bekleyen_onay(&self) -> Option<Vec<String>> {
+    pub fn bekleyen_onay(&self) -> Option<onay_penceresi::OnayPenceresi> {
         self.asistan
             .bekleyen_islem()
-            .map(BekleyenIslem::onay_penceresi_satirlari)
+            .map(BekleyenIslem::onay_penceresi)
     }
 
     /// Onay bekleyen işlemi çalıştırır. Yalnızca kullanıcının açık onayıyla çağrılmalı.

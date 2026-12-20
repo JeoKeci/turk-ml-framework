@@ -272,12 +272,11 @@ fn denetim_dosyasina_yaz(
         "arac": arac,
         "ayrinti": ayrinti,
     });
-    (|| -> std::io::Result<()> {
     // Satır tek parça yazılır ve yazımlar sıraya girer: Vekil, asistan ve zincir aynı anda
     // kayıt düşerse satırlar birbirine karışmaz (her satır geçerli JSON kalır).
     static YAZIM: std::sync::Mutex<()> = std::sync::Mutex::new(());
     let satir = format!("{satir}\n");
-    let sonuc = (|| -> std::io::Result<()> {
+    (|| -> std::io::Result<()> {
         if let Some(ust) = dosya.parent() {
             std::fs::create_dir_all(ust)?;
         }
@@ -286,15 +285,9 @@ fn denetim_dosyasina_yaz(
             .create(true)
             .append(true)
             .open(dosya)?;
-        writeln!(f, "{satir}")
+        f.write_all(satir.as_bytes())
     })()
     .map_err(|e| format!("denetim kaydı yazılamadı ({}): {e}", dosya.display()))
-            .open(&dosya)?;
-        f.write_all(satir.as_bytes())
-    })();
-    if let Err(e) = sonuc {
-        log::warn!("denetim kaydı yazılamadı ({}): {e}", dosya.display());
-    }
 }
 
 /// Komutu süre sınırıyla çalıştırır; süre dolarsa süreci ve alt süreçlerini sonlandırır

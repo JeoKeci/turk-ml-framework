@@ -1,7 +1,7 @@
 //! TÜRK araç (tool calling) kaydı — JSON ve doğal dil → sistem eylemleri.
 
 use super::derleyici::otonom_derle_rapor;
-use super::guvenlik::{self, harf_duyarsiz_bul, kucuk_harf};
+use super::guvenlik::{self, harf_duyarsiz_bul, kucuk_harf, Onay};
 use super::kod_ustasi::{self, kod_yaz_uygula};
 use super::notlar::hafiza_tara_ozet;
 use super::refaktor::proje_refaktor_yurut;
@@ -278,12 +278,19 @@ impl AracKomut {
 
 /// Aracı çalıştır ve ham sonuç döndür.
 ///
-/// Onay gerektiren araçlar (`AracKomut::onay_gerekir`) buraya yalnızca kullanıcı
-/// onayından sonra gelmelidir; bu kararı `AsistanBeyni` verir. Her çağrı denetim
-/// kaydına yazılır; onay gerektiren bir araç için başlangıç kaydı yazılamazsa araç
-/// çalıştırılmaz.
-pub fn arac_calistir(arac: &AracKomut) -> Result<String> {
+/// Onay gerektiren araçlar (`AracKomut::onay_gerekir`) yalnızca bir `Onay` ile çalışır;
+/// onu kullanıcı onayından sonra `AsistanBeyni` üretir. `None` ile yalnızca salt okunur
+/// araçlar çalışır, ötekiler engellenir. Her çağrı denetim kaydına yazılır; onay gerektiren
+/// bir araç için başlangıç kaydı yazılamazsa araç çalıştırılmaz.
+pub fn arac_calistir(arac: &AracKomut, onay: Option<&Onay>) -> Result<String> {
     if arac.onay_gerekir() {
+        if onay.is_none() {
+            guvenlik::denetim_kaydet("engellendi", arac.etiket(), "kullanıcı onayı yok");
+            return Err(turk::error::TurkError::RuntimeError(format!(
+                "Güvenlik: «{}» kullanıcı onayı olmadan çalıştırılamaz.",
+                arac.etiket()
+            )));
+        }
         guvenlik::denetim_kaydet_zorunlu("calistiriliyor", arac.etiket(), &arac.ozet()).map_err(
             |e| {
                 turk::error::TurkError::RuntimeError(format!(
@@ -838,6 +845,33 @@ TÜRK Komutları (yerel, API yok):
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn onay_gerektiren_arac_onaysiz_calismaz() {
+        let hedef = guvenlik::test_ortami().join("arac_onaysiz.txt");
+        let _ = std::fs::remove_file(&hedef);
+        let arac = AracKomut::DosyaYaz {
+            yol: hedef.to_string_lossy().into_owned(),
+            icerik: "x".into(),
+        };
+        let hata = arac_calistir(&arac, None).unwrap_err();
+        assert!(hata.to_string().contains("onayı olmadan"), "{hata}");
+        assert!(!hedef.exists());
+        let kayit = std::fs::read_to_string(guvenlik::ayar().denetim_dosyasi).unwrap();
+        assert!(kayit
+            .lines()
+            .any(|l| l.contains("\"olay\":\"engellendi\"") && l.contains("dosya_yaz")));
+
+        let onay = Onay::kullanici_onayladi();
+        arac_calistir(&arac, Some(&onay)).unwrap();
+        assert_eq!(std::fs::read_to_string(&hedef).unwrap(), "x");
+    }
+
+    #[test]
+    fn salt_okunur_arac_onaysiz_calisir() {
+        guvenlik::test_ortami();
+        assert!(arac_calistir(&AracKomut::SistemDurumu, None).is_ok());
+    }
 
     #[test]
     fn test_json_arac() {

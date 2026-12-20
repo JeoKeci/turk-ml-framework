@@ -38,7 +38,7 @@ pub fn dosya_oku(yol: &str) -> Result<String, String> {
 ///
 /// Hedef çalışma kökü dışındaysa yazmaz. Var olan dosyanın önce yedeği alınır
 /// (`guvenlik::yedek_al`), sonra içerik geçici dosya + `rename` ile yerine konur.
-pub fn dosya_yaz(yol: &str, icerik: &str) -> Result<(), String> {
+pub(crate) fn dosya_yaz(yol: &str, icerik: &str) -> Result<(), String> {
     let path = guvenlik::yazma_yolu_dogrula(&cozumle_yol(yol)?)?;
     guvenlik::yedek_al(&path)?;
     if let Some(ust) = path.parent() {
@@ -59,14 +59,14 @@ pub fn dosya_yaz(yol: &str, icerik: &str) -> Result<(), String> {
 /// `geri_al` bütün dosyaları işlem öncesi hâline döndürür (işlemin oluşturduğu dosyaları
 /// siler). Geri yükleme de `dosya_yaz` gibi güvenlik katmanının yol sınırından geçer.
 #[derive(Debug, Default)]
-pub struct DegisiklikKaydi {
+pub(crate) struct DegisiklikKaydi {
     ozgun: Vec<(PathBuf, Option<Vec<u8>>)>,
 }
 
 impl DegisiklikKaydi {
     /// Dosyanın şimdiki içeriğini (dosya yoksa yokluğunu) kaydeder. Aynı dosya ikinci kez
     /// kaydedilmez; ilk kayıt işlem öncesi hâldir.
-    pub fn kaydet(&mut self, yol: &str) -> Result<(), String> {
+    pub(crate) fn kaydet(&mut self, yol: &str) -> Result<(), String> {
         let tam = guvenlik::kanonik_hedef(&cozumle_yol(yol)?);
         if self.ozgun.iter().any(|(p, _)| *p == tam) {
             return Ok(());
@@ -84,14 +84,14 @@ impl DegisiklikKaydi {
     }
 
     /// Kayıtlı dosya yoksa `true`.
-    pub fn bos_mu(&self) -> bool {
+    pub(crate) fn bos_mu(&self) -> bool {
         self.ozgun.is_empty()
     }
 
     /// Kaydedilen dosyaları ters sırayla işlem öncesi hâline döndürür ve geri yüklenen
     /// yolları döndürür. Bir dosya geri yüklenemezse ötekilerle devam eder; sonunda
     /// geri yüklenemeyenleri hata olarak bildirir.
-    pub fn geri_al(&self) -> Result<Vec<String>, String> {
+    pub(crate) fn geri_al(&self) -> Result<Vec<String>, String> {
         let mut geri_yuklenen = Vec::new();
         let mut hatalar = Vec::new();
         for (yol, icerik) in self.ozgun.iter().rev() {
@@ -133,7 +133,11 @@ impl DegisiklikKaydi {
 }
 
 /// Hedef satır/fonksiyon bulunduktan sonra altına yeni kod enjekte eder.
-pub fn kod_enjekte_et(yol: &str, hedef_satir: &str, yeni_kod: &str) -> Result<String, String> {
+pub(crate) fn kod_enjekte_et(
+    yol: &str,
+    hedef_satir: &str,
+    yeni_kod: &str,
+) -> Result<String, String> {
     let hedef_satir = hedef_satir.trim();
     if hedef_satir.is_empty() {
         return Err("Enjeksiyon hedefi boş.".into());
@@ -168,7 +172,7 @@ pub fn kod_enjekte_et(yol: &str, hedef_satir: &str, yeni_kod: &str) -> Result<St
 }
 
 /// Kod yazma aracı — dosya oluşturur veya üzerine yazar.
-pub fn kod_yaz_uygula(
+pub(crate) fn kod_yaz_uygula(
     yol: &str,
     icerik: &str,
     enjekte_hedef: Option<&str>,

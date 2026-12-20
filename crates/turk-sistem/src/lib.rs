@@ -18,10 +18,10 @@ pub use asistan::{
     SISTEM_PROMPT,
 };
 pub use otomasyon::{
-    arac_calistir, canli_hava_durumu_cek, cpu_kullanim_guncelle, cpu_kullanim_oku, dosya_olustur,
-    dosya_yaz, dosyalari_listele, proje_derle, proje_kontrol, sistem_durumu,
-    terminal_komutu_calistir, AracCagrisiJson, AracKomut, SistemDurumu, SistemVekili, VekilKomut,
-    VekilOlay, TURK_VEKIL_ADAYSIZ_MESAJ, TURK_VEKIL_OPTIMIZE_MESAJ, TURK_VEKIL_UYARI_MESAJ,
+    arac_calistir, canli_hava_durumu_cek, cpu_kullanim_guncelle, cpu_kullanim_oku,
+    dosyalari_listele, sistem_durumu, AracCagrisiJson, AracKomut, Onay, SistemDurumu, SistemVekili,
+    VekilKomut, VekilOlay, TURK_VEKIL_ADAYSIZ_MESAJ, TURK_VEKIL_OPTIMIZE_MESAJ,
+    TURK_VEKIL_UYARI_MESAJ,
 };
 
 pub use ses::{

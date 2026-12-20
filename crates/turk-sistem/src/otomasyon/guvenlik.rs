@@ -51,6 +51,26 @@ fn ayar_kilidi() -> &'static RwLock<GuvenlikAyari> {
     AYAR.get_or_init(|| RwLock::new(GuvenlikAyari::varsayilan()))
 }
 
+/// Kullanıcı onayının kanıtı.
+///
+/// Dosya yazan, komut çalıştıran ya da süreç sonlandıran her genel giriş noktası
+/// (`arac_calistir`, `zincir_yurut`) onay gerektiren bir iş için bunu ister. Değer yalnızca
+/// bu crate'in onay akışlarında üretilir (`AsistanBeyni::bekleyeni_onayla`; Vekil'de onay
+/// penceresinden gelen `VekilKomut` mesajları) ve crate dışında oluşturulamaz, kopyalanamaz.
+/// Alttaki yazma, komut ve süreç fonksiyonları `pub(crate)`'tir; böylece onay sınırı
+/// derleyiciyle zorlanır, tek bir GUI kontrolüne bağlı kalmaz (anayasa §6B).
+#[derive(Debug)]
+pub struct Onay {
+    _ozel: (),
+}
+
+impl Onay {
+    /// Yalnızca kullanıcının açık onayından hemen sonra çağrılır.
+    pub(crate) fn kullanici_onayladi() -> Self {
+        Self { _ozel: () }
+    }
+}
+
 /// Geçerli ayarların kopyası.
 pub fn ayar() -> GuvenlikAyari {
     ayar_kilidi()

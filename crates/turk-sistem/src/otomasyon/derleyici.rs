@@ -50,7 +50,7 @@ fn proje_dizini(yol: &str) -> PathBuf {
 }
 
 /// Proje kökünde cargo check çalıştırır (senkron — arka plan thread'inde çağrılır).
-pub fn cargo_check_json(proje_yolu: &str) -> Result<CargoCheckSonuc, String> {
+pub(crate) fn cargo_check_json(proje_yolu: &str) -> Result<CargoCheckSonuc, String> {
     let dir = proje_dizini(proje_yolu);
     if !dir.join("Cargo.toml").is_file() {
         return Err(format!("Cargo.toml bulunamadı: {}", dir.display()));
@@ -76,16 +76,6 @@ pub fn cargo_check_json(proje_yolu: &str) -> Result<CargoCheckSonuc, String> {
         hatalar,
         uyarilar,
     })
-}
-
-/// Asenkron sarmalayıcı — GUI thread'ini bloklamaz.
-pub fn cargo_check_json_async(proje_yolu: String) -> Result<CargoCheckSonuc, String> {
-    std::thread::Builder::new()
-        .name("turk-cargo-check".into())
-        .spawn(move || cargo_check_json(&proje_yolu))
-        .map_err(|e| format!("cargo thread başlatılamadı: {e}"))?
-        .join()
-        .map_err(|_| "cargo thread panikledi.".to_string())?
 }
 
 fn json_mesajlari_ayikla(cikti: &str) -> (Vec<DerlemeHatasi>, Vec<DerlemeHatasi>) {
@@ -175,7 +165,7 @@ fn hata_dosya_yolu(hata: &DerlemeHatasi) -> PathBuf {
 }
 
 /// Tek bir hatayı sezgisel olarak onarmaya çalışır.
-pub fn hata_onar(hata: &DerlemeHatasi) -> Result<String, String> {
+pub(crate) fn hata_onar(hata: &DerlemeHatasi) -> Result<String, String> {
     if hata.dosya == "?" || hata.satir == 0 {
         return Err("Geçersiz hata konumu.".into());
     }
@@ -240,12 +230,15 @@ fn kaydet_ve_bildir(
 }
 
 /// Otonom derleme + self-healing döngüsü.
-pub fn otonom_derle_dongusu(proje_yolu: &str, uyarilari_temizle: bool) -> Result<String, String> {
+pub(crate) fn otonom_derle_dongusu(
+    proje_yolu: &str,
+    uyarilari_temizle: bool,
+) -> Result<String, String> {
     otonom_derle_dongusu_bagimlilar(proje_yolu, uyarilari_temizle, None)
 }
 
 /// Bağımlı dosyalar öncelikli otonom derleme döngüsü (refaktör hattı).
-pub fn otonom_derle_dongusu_bagimlilar(
+pub(crate) fn otonom_derle_dongusu_bagimlilar(
     proje_yolu: &str,
     uyarilari_temizle: bool,
     oncelikli_dosyalar: Option<&[String]>,
@@ -378,7 +371,7 @@ fn dosya_eslesir(hata_dosya: &str, oncelik: &str) -> bool {
 }
 
 /// Araç çıktısı için özet rapor.
-pub fn otonom_derle_rapor(proje_yolu: &str, uyarilari_temizle: bool) -> String {
+pub(crate) fn otonom_derle_rapor(proje_yolu: &str, uyarilari_temizle: bool) -> String {
     match otonom_derle_dongusu(proje_yolu, uyarilari_temizle) {
         Ok(rapor) => rapor,
         Err(e) => format!("✗ [DERLE] otonom derleme başarısız: {e}"),

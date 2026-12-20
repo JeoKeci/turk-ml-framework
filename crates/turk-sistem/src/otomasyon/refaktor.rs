@@ -30,7 +30,7 @@ struct RefaktorPlani {
 /// Hat, değiştirdiği her dosyanın (kaynak dosya ve otomatik onarımın dokunduğu dosyalar)
 /// özgün hâlini kaydeder. Herhangi bir adım hata verirse ya da derleme temiz bitmezse
 /// bütün değişiklikler geri alınır; dosyalar refaktör öncesi hâline döner.
-pub fn proje_refaktor_yurut(yol: &str, kullanici_istek: &str) -> Result<String, String> {
+pub(crate) fn proje_refaktor_yurut(yol: &str, kullanici_istek: &str) -> Result<String, String> {
     refaktor_yurut_ic(yol, kullanici_istek, |bagimlilar, kayit| {
         otonom_derle_dongusu_ic(".", false, Some(bagimlilar), Some(kayit))
     })

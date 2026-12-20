@@ -329,6 +329,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (dosya yazma, kabuk komutu, derleme, refaktör) ve Vekil'in süreç sonlandırması, başlangıç
   kaydı denetim dosyasına yazılamazsa çalıştırılmaz. Bilgi amaçlı kayıtlar eskisi gibi uyarıyla
   geçer.
+- **Kokpit: onay sınırı derleyiciyle zorlanır** — dosya yazan, komut çalıştıran ya da süreç
+  sonlandıran araçlar yalnızca kullanıcı onayından sonra üretilen bir `Onay` değeriyle çalışır
+  (`arac_calistir`, `zincir_yurut`); alttaki yazma, komut ve süreç fonksiyonları crate dışına
+  kapatıldı. Onaysız denemeler hata verir ve denetim kaydına `engellendi` olarak düşer
+  ([ADR-0011](docs/adr/0011-otomasyon-onay-siniri.md)).
 
 - **Softmax / sigmoid + çapraz entropi: kendinden emin yanlış tahminde gradyan kayboluyordu** —
   kayıp olasılığı 1e-7'de kırpıp `−y/p` döndürüyor, softmax Jacobian'ı (ya da sigmoid türevi)

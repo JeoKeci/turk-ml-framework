@@ -171,7 +171,7 @@ pub fn dosyalari_listele(yol: &str) -> Vec<String> {
 }
 
 /// Metni dosyaya yazar
-pub fn dosya_yaz(yol: &str, icerik: &str) -> String {
+pub(crate) fn dosya_yaz(yol: &str, icerik: &str) -> String {
     if yol.trim().is_empty() {
         return "Hata: dosya yolu boş.".into();
     }
@@ -192,7 +192,7 @@ pub fn dosya_yaz(yol: &str, icerik: &str) -> String {
 }
 
 /// Not/dosya oluşturur — üst dizinleri açar, uzantı yoksa `.txt` ekler.
-pub fn dosya_olustur(yol: &str, icerik: &str) -> String {
+pub(crate) fn dosya_olustur(yol: &str, icerik: &str) -> String {
     let hedef = if yol.trim().is_empty() {
         varsayilan_not_yolu()
     } else {
@@ -268,7 +268,7 @@ pub const PROJE_KONTROL_TEMIZ_MESAJ: &str =
     "Projede herhangi bir Rust hatası bulunamadı, kanka! 🏎️";
 
 /// `cargo check --message-format=json` — hataları satır ve açıklama ile raporlar.
-pub fn proje_kontrol(yol: &str) -> String {
+pub(crate) fn proje_kontrol(yol: &str) -> String {
     let dir = if yol.trim().is_empty() || yol == "." {
         proje_kok_dizini()
     } else {
@@ -390,7 +390,7 @@ fn cargo_json_hatalari(cikti: &str) -> Vec<(String, u32, String)> {
 }
 
 /// Proje dizininde `cargo check` çalıştırır (hızlı derleme doğrulaması)
-pub fn proje_derle(yol: &str) -> String {
+pub(crate) fn proje_derle(yol: &str) -> String {
     let yol = if yol.trim().is_empty() { "." } else { yol };
     let dir = Path::new(yol);
     if !dir.is_dir() {
@@ -425,7 +425,7 @@ pub fn proje_derle(yol: &str) -> String {
 }
 
 /// Shell komutu çalıştırır ve stdout/stderr çıktısını döndürür
-pub fn terminal_komutu_calistir(komut: &str) -> String {
+pub(crate) fn terminal_komutu_calistir(komut: &str) -> String {
     match surec_baslat(komut) {
         Ok(cikti) => cikti,
         Err(e) => format!("Komut hatası: {e}"),
@@ -433,7 +433,7 @@ pub fn terminal_komutu_calistir(komut: &str) -> String {
 }
 
 /// Shell komutu başlat (geliştirici otomasyonu) — `Result` sürümü
-pub fn surec_baslat(komut: &str) -> Result<String> {
+pub(crate) fn surec_baslat(komut: &str) -> Result<String> {
     let komut = komut.trim();
     if komut.is_empty() {
         return Err(TurkError::ValueError("Boş komut.".into()));

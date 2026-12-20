@@ -146,9 +146,15 @@ fn yuk_karari(cpu: f32, ram: f32, disk: f32) -> (bool, bool) {
 async fn optimizasyon_calistir(tx: &mpsc::Sender<VekilOlay>, secili: Option<Vec<(u32, String)>>) {
     let sonlandirilan = match std::thread::Builder::new()
         .name("turk-os-kontrol".into())
-        .spawn(move || match secili {
-            Some(liste) => secili_surecleri_sonlandir(&liste),
-            None => os_seviyesi_kontrol(),
+        .spawn(move || {
+            // Buraya iki yoldan gelinir: kullanıcının onay penceresinde seçtiği süreçler
+            // (`VekilKomut::OptimizasyonOnayla`) ya da kullanıcının onay penceresiyle açtığı
+            // otonom mod (`VekilKomut::OtonomMod(true)`). İkisi de GUI'deki açık onaydır.
+            let onay = guvenlik::Onay::kullanici_onayladi();
+            match secili {
+                Some(liste) => secili_surecleri_sonlandir(&liste, &onay),
+                None => os_seviyesi_kontrol(&onay),
+            }
         }) {
         Ok(handle) => handle
             .join()
@@ -166,15 +172,18 @@ async fn optimizasyon_calistir(tx: &mpsc::Sender<VekilOlay>, secili: Option<Vec<
 ///
 /// Onaysız çağrılmaz: zincirde plan onayından sonra, Vekil'de ise yalnızca kullanıcının
 /// onay penceresiyle açtığı otonom modda çalışır. Her sonlandırma denetim kaydına yazılır.
-pub fn os_seviyesi_kontrol() -> Result<Vec<String>, String> {
+pub(crate) fn os_seviyesi_kontrol(onay: &guvenlik::Onay) -> Result<Vec<String>, String> {
     let adaylar = surec_adaylari();
-    secili_surecleri_sonlandir(&adaylar)
+    secili_surecleri_sonlandir(&adaylar, onay)
 }
 
 /// Onaylanan süreçleri sonlandırır; PID artık başka bir sürece aitse dokunmaz.
 ///
 /// Başlamadan önce denetim kaydına yazar; kayıt yazılamazsa hiçbir süreci sonlandırmaz.
-pub fn secili_surecleri_sonlandir(secili: &[(u32, String)]) -> Result<Vec<String>, String> {
+pub(crate) fn secili_surecleri_sonlandir(
+    secili: &[(u32, String)],
+    _onay: &guvenlik::Onay,
+) -> Result<Vec<String>, String> {
     if secili.is_empty() {
         return Ok(Vec::new());
     }

@@ -88,7 +88,17 @@ fn vekil_niyeti(metin: &str) -> bool {
     if tam(&["vekil", "vekili", "vekile"]) {
         return true;
     }
-    let temizlik_fiili = onekle(&["temiz", "optimiz", "boşalt", "bosalt"]);
+    // Fiil biçimleri: «temizle», «temizleyip», «optimize», «boşalt»… «temizlik»,
+    // «optimizasyon», «temizleme seçenekleri» gibi adlar eylem değildir.
+    let temizlik_fiili = kelimeler.iter().any(|w| {
+        ["temizle", "optimize", "boşalt", "bosalt"]
+            .iter()
+            .any(|o| w.starts_with(o))
+            && !w.ends_with("ma")
+            && !w.ends_with("me")
+            && !w.contains("leme")
+            && !w.contains("tma")
+    });
     let sistem_nesnesi = onekle(&[
         "sistem", "bellek", "belleğ", "belleg", "işlemci", "islemci", "süreç", "surec",
     ]) || tam(&["ram", "cpu", "yük", "yükü", "yükünü", "yuk", "yuku"]);
@@ -376,6 +386,7 @@ mod tests {
     /// Kod üzerinde çalışma niyeti taşıyan cümleler süreç sonlandırma adımı üretmez (S-02, T2).
     #[test]
     fn kod_cumleleri_surec_sonlandirma_uretmez() {
+        // Son dört satır: temizlik/optimizasyon *adı* geçen, eylem istemeyen cümleler.
         const KOD_CUMLELERI: &[&str] = &[
             "projeyi derle ve optimize et",
             "projeyi derle ve uyarıları temizle",
@@ -393,6 +404,10 @@ mod tests {
             "sistemi temizle ve projeyi derle",
             "Cargo.toml dosyasını kontrol et ve temizle",
             "kodu siber temaya göre refaktör et ve optimize et",
+            "sistemi kontrol et ve temizlik seçeneklerini göster",
+            "sistemi kontrol et ve temizleme seçeneklerini listele",
+            "sistem durumunu kontrol et ve optimizasyon önerilerini göster",
+            "sistemi kontrol et ve bellek boşaltma ayarlarını göster",
         ];
         for m in KOD_CUMLELERI {
             assert!(

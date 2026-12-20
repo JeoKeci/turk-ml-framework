@@ -150,10 +150,6 @@ impl SistemVekili {
         (tx_komut, rx_olay)
     }
 
-    pub fn otonom_mod_ayarla(aktif: bool) {
-        OTONOM_MOD_AKTIF.store(aktif, Ordering::SeqCst);
-    }
-
     pub fn otonom_mod_aktif() -> bool {
         OTONOM_MOD_AKTIF.load(Ordering::SeqCst)
     }

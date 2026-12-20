@@ -989,13 +989,13 @@ mod tests {
             "{}",
             p.adimlar[0].ozet
         );
-        assert!(p.adimlar[0].ozet.contains("⟦U+202E⟧"));
+        assert!(p.adimlar[0].ozet.contains("‹U+202E›"));
         let t = p.adimlar[0]
             .tam_metin
             .as_ref()
             .expect("gizli karakterde tam metin");
         assert!(t.gizli_karakter);
-        assert_eq!(t.metin, "echo zararsız⟦U+202E⟧fr- mr⟦U+202C⟧");
+        assert_eq!(t.metin, "echo zararsız‹U+202E›fr- mr‹U+202C›");
     }
 
     #[test]

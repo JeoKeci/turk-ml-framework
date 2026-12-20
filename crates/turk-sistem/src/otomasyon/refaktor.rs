@@ -1,7 +1,7 @@
 //! TÜRK otonom proje refaktörü — çoklu dosya analizi, kod enjeksiyonu ve derleme zinciri.
 
-use super::derleyici::otonom_derle_dongusu_bagimlilar;
-use super::kod_ustasi::{cozumle_yol, dosya_oku, dosya_yaz, kod_enjekte_et};
+use super::derleyici::otonom_derle_dongusu_ic;
+use super::kod_ustasi::{cozumle_yol, dosya_oku, dosya_yaz, kod_enjekte_et, DegisiklikKaydi};
 use super::sistem::proje_kok_dizini;
 use std::collections::HashSet;
 use std::fs;
@@ -26,9 +26,53 @@ struct RefaktorPlani {
 }
 
 /// Tam refaktör hattı: oku → planla → enjekte → bağımlılık tara → otonom derle.
-pub fn proje_refaktor_yurut(yol: &str, kullanici_istek: &str) -> Result<String, String> {
-    let mut log = vec![REFAKTOR_BASLANGIC.to_string()];
+///
+/// Hat, değiştirdiği her dosyanın (kaynak dosya ve otomatik onarımın dokunduğu dosyalar)
+/// özgün hâlini kaydeder. Herhangi bir adım hata verirse ya da derleme temiz bitmezse
+/// bütün değişiklikler geri alınır; dosyalar refaktör öncesi hâline döner.
+pub(crate) fn proje_refaktor_yurut(yol: &str, kullanici_istek: &str) -> Result<String, String> {
+    refaktor_yurut_ic(yol, kullanici_istek, |bagimlilar, kayit| {
+        otonom_derle_dongusu_ic(".", false, Some(bagimlilar), Some(kayit))
+    })
+}
 
+/// Refaktör hattı; `derle` (olası bağımlılar, değişiklik kaydı) → (log, temiz mi).
+fn refaktor_yurut_ic<F>(yol: &str, kullanici_istek: &str, derle: F) -> Result<String, String>
+where
+    F: FnOnce(&[String], &mut DegisiklikKaydi) -> Result<(String, bool), String>,
+{
+    let mut log = vec![REFAKTOR_BASLANGIC.to_string()];
+    let mut kayit = DegisiklikKaydi::default();
+
+    match refaktor_adimlari(yol, kullanici_istek, &mut log, &mut kayit, derle) {
+        Ok(true) => {
+            log.push(REFAKTOR_BASARI.into());
+            Ok(log.join("\n"))
+        }
+        Ok(false) => {
+            log.push(geri_alma_raporu(
+                &kayit,
+                "Derleme temiz bitmedi; refaktör uygulanmadı",
+            ));
+            Ok(log.join("\n"))
+        }
+        Err(e) => Err(format!(
+            "{e}\n{}",
+            geri_alma_raporu(&kayit, "Refaktör yarıda kaldı")
+        )),
+    }
+}
+
+fn refaktor_adimlari<F>(
+    yol: &str,
+    kullanici_istek: &str,
+    log: &mut Vec<String>,
+    kayit: &mut DegisiklikKaydi,
+    derle: F,
+) -> Result<bool, String>
+where
+    F: FnOnce(&[String], &mut DegisiklikKaydi) -> Result<(String, bool), String>,
+{
     let icerik = dosya_oku(yol)?;
     let satir_sayisi = icerik.lines().count();
     let plan = akil_suzgeci(&icerik, yol, kullanici_istek)?;
@@ -37,6 +81,9 @@ pub fn proje_refaktor_yurut(yol: &str, kullanici_istek: &str) -> Result<String, 
         "▸ [REFAKTÖR] Analiz: {yol} — {satir_sayisi} satır | {}",
         plan.aciklama
     ));
+
+    // İlk yazmadan önce özgün hâli kaydet; sonraki her adım buna geri dönebilir.
+    kayit.kaydet(yol)?;
 
     if plan.yorum_temizligi {
         let temiz = yorum_satirlari_temizle(&icerik);
@@ -55,35 +102,49 @@ pub fn proje_refaktor_yurut(yol: &str, kullanici_istek: &str) -> Result<String, 
     let bagimlilar = proje_geneli_tara(yol, &plan.enjekte_kod)?;
     if bagimlilar.is_empty() {
         log.push(
-            "▸ [REFAKTÖR] Doğrudan bağımlı dosya bulunamadı — proje geneli kontrol edilecek."
+            "▸ [REFAKTÖR] Metin taramasında olası bağımlı dosya bulunamadı — derleme bütün \
+             projeyi kontrol edecek."
                 .into(),
         );
     } else {
         log.push(format!(
-            "▸ [REFAKTÖR] {} bağımlı dosya tespit edildi: {}",
+            "▸ [REFAKTÖR] {} olası bağımlı dosya (metin taraması, tam liste değil; derleme \
+             bütün projeyi kontrol eder): {}",
             bagimlilar.len(),
             bagimlilar.join(", ")
         ));
     }
 
     log.push("▸ [REFAKTÖR] Otonom derleme zinciri başlatılıyor...".into());
-    let derleme = otonom_derle_dongusu_bagimlilar(".", false, Some(&bagimlilar))?;
-    let basarili = derleme.contains("✓ [DERLE] proje temiz");
+    let (derleme, temiz) = derle(&bagimlilar, kayit)?;
     log.push(derleme);
-
-    if basarili {
-        log.push(REFAKTOR_BASARI.into());
-    } else {
-        log.push(
-            "▸ [REFAKTÖR] Enjeksiyon tamamlandı; derleme döngüsü kalan uyarı/hata raporladı."
-                .into(),
-        );
-    }
-
-    Ok(log.join("\n"))
+    Ok(temiz)
 }
 
-/// `src/` altındaki dosyaları asenkron tarar; hedef dosyaya referans verenleri döndürür.
+/// Değişiklikleri geri alır ve sonucu tek satırda anlatır.
+fn geri_alma_raporu(kayit: &DegisiklikKaydi, neden: &str) -> String {
+    if kayit.bos_mu() {
+        return format!("✗ [REFAKTÖR] {neden}; hiçbir dosya değiştirilmemişti.");
+    }
+    match kayit.geri_al() {
+        Ok(dosyalar) => format!(
+            "✗ [REFAKTÖR] {neden}; değişiklikler geri alındı: {}",
+            dosyalar.join(", ")
+        ),
+        Err(e) => format!("✗ [REFAKTÖR] {neden}; GERİ ALMA TAMAMLANAMADI: {e}"),
+    }
+}
+
+/// `src/` altındaki dosyaları ayrı bir thread'de tarar; hedef dosyaya referans veriyor
+/// *olabilecek* dosyaları döndürür.
+///
+/// Sınırlama: bu bir Rust sözdizimi (AST) analizi değil, metin aramasıdır. Hedefin modül
+/// yolu ya da tanımladığı simge adları dosya metninde geçiyorsa dosya bağımlı sayılır.
+/// Yeniden adlandırılmış içe aktarmaları, makrolarla üretilen adları, glob içe aktarmaları
+/// ve `src/` dışındaki dosyaları kaçırabilir; yorum ya da dize içindeki eşleşmeleri de
+/// bağımlılık sayar. Sonuç yalnızca otomatik onarımın hangi dosyalara önce bakacağını
+/// belirler; doğruluk güvencesi bütün projeyi derleyen `cargo check` ve başarısızlıkta
+/// geri almadır.
 pub fn proje_geneli_tara(hedef_yol: &str, eklenen_kod: &str) -> Result<Vec<String>, String> {
     let hedef = hedef_yol.to_string();
     let kod = eklenen_kod.to_string();
@@ -382,6 +443,110 @@ mod tests {
     fn test_akil_suzgeci_siber() {
         let plan = akil_suzgeci("fn main() {}", "test.rs", "siber özellik ekle").unwrap();
         assert!(plan.enjekte_kod.contains("turk_siber_etiket"));
+    }
+
+    use crate::otomasyon::guvenlik;
+
+    const OZGUN: &str = "fn ana() {\n    let x = 1;\n}\n";
+
+    /// Test kökünde özgün içerikli bir hedef ve bir "bağımlı" dosya hazırlar.
+    fn hazirla(ad: &str) -> (PathBuf, PathBuf) {
+        let kok = guvenlik::test_ortami();
+        let hedef = kok.join(format!("refaktor_{ad}.rs"));
+        let bagimli = kok.join(format!("refaktor_{ad}_bagimli.rs"));
+        fs::write(&hedef, OZGUN).unwrap();
+        fs::write(&bagimli, "fn bagimli() {}\n").unwrap();
+        (hedef, bagimli)
+    }
+
+    /// Otomatik onarımı taklit eder: bağımlı dosyayı kayda geçirip değiştirir, yeni bir
+    /// dosya oluşturur.
+    fn onarim_taklidi(bagimli: &Path, kayit: &mut DegisiklikKaydi) -> PathBuf {
+        let b = bagimli.to_string_lossy();
+        kayit.kaydet(&b).unwrap();
+        dosya_yaz(&b, "fn bagimli() { bozuk onarim }\n").unwrap();
+        let yeni = bagimli.with_extension("yeni.rs");
+        let _ = fs::remove_file(&yeni);
+        kayit.kaydet(&yeni.to_string_lossy()).unwrap();
+        dosya_yaz(&yeni.to_string_lossy(), "fn uretilen() {}\n").unwrap();
+        yeni
+    }
+
+    #[test]
+    fn derleme_basarisizsa_butun_degisiklikler_geri_alinir() {
+        let (hedef, bagimli) = hazirla("basarisiz");
+        let mut uretilen = None;
+        let log = refaktor_yurut_ic(&hedef.to_string_lossy(), "siber özellik ekle", |_, k| {
+            // Derleme anında enjeksiyon dosyada olmalı.
+            assert!(fs::read_to_string(&hedef)
+                .unwrap()
+                .contains("turk_siber_etiket"));
+            uretilen = Some(onarim_taklidi(&bagimli, k));
+            Ok(("✗ [DERLE] hata".into(), false))
+        })
+        .unwrap();
+        assert!(log.contains("değişiklikler geri alındı"), "{log}");
+        assert!(!log.contains(REFAKTOR_BASARI));
+        assert_eq!(fs::read_to_string(&hedef).unwrap(), OZGUN);
+        assert_eq!(fs::read_to_string(&bagimli).unwrap(), "fn bagimli() {}\n");
+        assert!(!uretilen.unwrap().exists());
+    }
+
+    #[test]
+    fn derleme_hata_verirse_geri_alinir_ve_hata_doner() {
+        let (hedef, bagimli) = hazirla("hata");
+        let hata = refaktor_yurut_ic(&hedef.to_string_lossy(), "yardımcı fonksiyon", |_, k| {
+            onarim_taklidi(&bagimli, k);
+            Err("cargo çalıştırılamadı".into())
+        })
+        .unwrap_err();
+        assert!(hata.contains("cargo çalıştırılamadı"), "{hata}");
+        assert!(hata.contains("değişiklikler geri alındı"), "{hata}");
+        assert_eq!(fs::read_to_string(&hedef).unwrap(), OZGUN);
+        assert_eq!(fs::read_to_string(&bagimli).unwrap(), "fn bagimli() {}\n");
+    }
+
+    #[test]
+    fn yorum_temizligi_sonrasi_basarisizlik_da_geri_alinir() {
+        let kok = guvenlik::test_ortami();
+        let hedef = kok.join("refaktor_yorum.rs");
+        let ozgun = "fn a() {}\n//\n\nfn b() {}\n";
+        fs::write(&hedef, ozgun).unwrap();
+        let log = refaktor_yurut_ic(&hedef.to_string_lossy(), "yorumları temizle", |_, _| {
+            Ok((String::new(), false))
+        })
+        .unwrap();
+        assert!(log.contains("yorum satırları temizlendi"), "{log}");
+        assert_eq!(fs::read_to_string(&hedef).unwrap(), ozgun);
+    }
+
+    #[test]
+    fn derleme_temizse_degisiklik_kalir() {
+        let (hedef, _) = hazirla("temiz");
+        let log = refaktor_yurut_ic(&hedef.to_string_lossy(), "siber özellik ekle", |_, _| {
+            Ok(("✓ [DERLE] proje temiz".into(), true))
+        })
+        .unwrap();
+        assert!(log.contains(REFAKTOR_BASARI), "{log}");
+        assert!(fs::read_to_string(&hedef)
+            .unwrap()
+            .contains("turk_siber_etiket"));
+    }
+
+    #[test]
+    fn enjeksiyon_hedefi_yoksa_dosyaya_dokunulmaz() {
+        let kok = guvenlik::test_ortami();
+        let hedef = kok.join("refaktor_bos.rs");
+        fs::write(&hedef, "").unwrap();
+        let hata = refaktor_yurut_ic(&hedef.to_string_lossy(), "siber", |_, _| {
+            panic!("derlemeye gelinmemeli")
+        })
+        .unwrap_err();
+        assert!(
+            hata.contains("geri alındı") || hata.contains("değiştirilmemişti"),
+            "{hata}"
+        );
+        assert_eq!(fs::read_to_string(&hedef).unwrap(), "");
     }
 
     #[test]

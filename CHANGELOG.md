@@ -318,6 +318,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Kokpit: otonom refaktör başarısızlıkta geri alır** — `proje_refaktor` aracı kaynak dosyayı
+  değiştirip derleme temiz bitmediğinde (ya da bir adım hata verdiğinde) değişikliği yerinde
+  bırakıyordu; otomatik onarımın dokunduğu başka dosyalar da öyle kalıyordu. Artık hat,
+  yazdığı her dosyanın özgün hâlini kaydeder ve başarısızlıkta hepsini geri yükler, oluşturduğu
+  dosyaları siler. `cargo check` derleyici mesajı vermeden başarısız bittiğinde otonom derleme
+  döngüsü «✓ hata yok» yerine başarısızlık raporlar. Bağımlı dosya taramasının metin tabanlı
+  bir tahmin olduğu log'da ve belgede açıkça yazılır.
+- **Kokpit: denetim kaydı yazılamazsa kritik işlem başlamaz** — onay gerektiren bir araç
+  (dosya yazma, kabuk komutu, derleme, refaktör) ve Vekil'in süreç sonlandırması, başlangıç
+  kaydı denetim dosyasına yazılamazsa çalıştırılmaz. Bilgi amaçlı kayıtlar eskisi gibi uyarıyla
+  geçer.
+- **Kokpit: onay sınırı derleyiciyle zorlanır** — dosya yazan, komut çalıştıran ya da süreç
+  sonlandıran araçlar yalnızca kullanıcı onayından sonra üretilen bir `Onay` değeriyle çalışır
+  (`arac_calistir`, `zincir_yurut`); alttaki yazma, komut ve süreç fonksiyonları crate dışına
+  kapatıldı. Onaysız denemeler hata verir ve denetim kaydına `engellendi` olarak düşer
+  ([ADR-0011](docs/adr/0011-otomasyon-onay-siniri.md)).
+
 - **Kokpit onay penceresi uzun ve çok adımlı işlemlerde kullanılabilir** — zincirde her adımın
   tam metni (yazılacak dosya, kabuk komutu) artık kendi özetinin altında, «3. adımın tam metni ·
   40 satır · 1.950 karakter» başlıklı ayrı bir kaydırma kutusunda; uzun bir dosya sonraki adımları

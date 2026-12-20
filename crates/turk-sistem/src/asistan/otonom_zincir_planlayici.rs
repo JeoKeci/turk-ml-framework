@@ -1,9 +1,10 @@
 //! ALPER v0.3 — çok adımlı otonom araç zincirleme (Chain of Thought).
 
 use crate::otomasyon::araclar::{self, AracKomut};
+use crate::otomasyon::guvenlik::{self, Onay};
 use crate::otomasyon::kod_ustasi;
 use crate::otomasyon::vekil::os_seviyesi_kontrol;
-use turk::error::Result;
+use turk::error::{Result, TurkError};
 
 /// Tek zincir adımı
 #[derive(Debug, Clone)]
@@ -186,7 +187,10 @@ fn adim_basarili_log(adim_no: usize, toplam: usize, aciklama: &str) -> String {
 }
 
 /// Planı sırayla yürüt — her adım başarılı olunca sonrakine geç.
-pub fn zincir_yurut(plan: &[ZincirAdimi]) -> Result<ZincirSonuc> {
+///
+/// Dosya yazan, komut çalıştıran ya da süreç sonlandıran adımlar yalnızca `onay` ile
+/// çalışır; `None` ile böyle bir adıma gelinirse zincir hata verir.
+pub fn zincir_yurut(plan: &[ZincirAdimi], onay: Option<&Onay>) -> Result<ZincirSonuc> {
     let toplam = plan.len();
     let mut adim_loglari = Vec::new();
     let mut ham_ciktilar = Vec::new();
@@ -204,7 +208,13 @@ pub fn zincir_yurut(plan: &[ZincirAdimi]) -> Result<ZincirSonuc> {
         adim_loglari.push(adim_log(no, toplam, &adim.aciklama));
 
         let sonuc = if adim.vekil_temizlik {
-            match os_seviyesi_kontrol() {
+            let onay = onay.ok_or_else(|| {
+                guvenlik::denetim_kaydet("engellendi", "vekil", "zincir: kullanıcı onayı yok");
+                TurkError::RuntimeError(
+                    "Güvenlik: süreç sonlandırma kullanıcı onayı olmadan çalıştırılamaz.".into(),
+                )
+            })?;
+            match os_seviyesi_kontrol(onay) {
                 Ok(liste) => {
                     if liste.is_empty() {
                         "Vekil: temizlenecek ağır süreç bulunamadı.".into()
@@ -218,7 +228,7 @@ pub fn zincir_yurut(plan: &[ZincirAdimi]) -> Result<ZincirSonuc> {
             let yol = adim.yol.as_deref().unwrap_or(".");
             kod_ustasi::dosya_oku(yol).unwrap_or_else(|e| format!("Okuma hatası: {e}"))
         } else if let Some(ref arac) = adim.arac {
-            araclar::arac_calistir(arac)?
+            araclar::arac_calistir(arac, onay)?
         } else {
             "Atlandı.".into()
         };
@@ -252,9 +262,10 @@ pub fn zincir_yurut(plan: &[ZincirAdimi]) -> Result<ZincirSonuc> {
     })
 }
 
-/// Plan + yürütme — beyin giriş noktası.
+/// Plan + yürütme, onaysız: yalnızca salt okunur adımlar çalışır; onay gerektiren bir
+/// adıma gelinirse zincir hata verir. Onaylı yürütme `AsistanBeyni` üzerinden yapılır.
 pub fn otonom_zincir_planla_ve_yurut(metin: &str) -> Option<Result<ZincirSonuc>> {
-    plan_olustur(metin).map(|p| zincir_yurut(&p))
+    plan_olustur(metin).map(|p| zincir_yurut(&p, None))
 }
 
 #[cfg(test)]
@@ -267,6 +278,42 @@ mod tests {
         assert!(cok_adimli_mi(m));
         let plan = plan_olustur(m).unwrap();
         assert!(plan.len() >= 3);
+    }
+
+    fn adim(arac: Option<AracKomut>, vekil_temizlik: bool) -> ZincirAdimi {
+        ZincirAdimi {
+            etiket: "test".into(),
+            aciklama: "test adımı".into(),
+            yol: None,
+            arac,
+            vekil_temizlik,
+        }
+    }
+
+    #[test]
+    fn onaysiz_zincir_yazan_adimi_calistirmaz() {
+        let hedef = guvenlik::test_ortami().join("zincir_onaysiz.rs");
+        let _ = std::fs::remove_file(&hedef);
+        let plan = vec![
+            adim(Some(AracKomut::SistemDurumu), false),
+            adim(
+                Some(AracKomut::KodYaz {
+                    yol: hedef.to_string_lossy().into_owned(),
+                    icerik: "fn x() {}\n".into(),
+                    enjekte_hedef: None,
+                }),
+                false,
+            ),
+        ];
+        assert!(zincir_yurut(&plan, None).is_err());
+        assert!(!hedef.exists());
+    }
+
+    #[test]
+    fn onaysiz_zincir_surec_sonlandirmaz() {
+        guvenlik::test_ortami();
+        let hata = zincir_yurut(&[adim(None, true)], None).unwrap_err();
+        assert!(hata.to_string().contains("onayı olmadan"), "{hata}");
     }
 
     #[test]

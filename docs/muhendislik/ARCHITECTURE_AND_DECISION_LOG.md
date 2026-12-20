@@ -67,3 +67,4 @@ Aşağıdakiler mevcut kod hakkında peşin hüküm değil, denetimde doğrulana
 | [0008](../adr/0008-kademeli-tipleme.md) | Kademeli tipleme ve büyük harfli tip adları | Accepted (geriye dönük) | 2026-12-16 | — |
 | [0009](../adr/0009-bilerek-ertelenenler.md) | 0.7.x'te bilerek ertelenenler | Accepted (geriye dönük) | 2026-12-16 | — |
 | [0010](../adr/0010-gpu-arka-uclari.md) | GPU arka uçları: wgpu ve ayrı CUDA özelliği | Accepted (geriye dönük) | 2026-12-15 | — |
+| [0011](../adr/0011-otomasyon-onay-siniri.md) | Otomasyon araçlarında derleyiciyle zorlanan onay sınırı | Accepted | 2026-12-20 | — |

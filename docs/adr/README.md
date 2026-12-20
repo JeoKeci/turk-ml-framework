@@ -18,3 +18,4 @@ Yeni bir ADR eklerken bir sonraki numarayı alın, bu dizine ve karar kaydı bel
 | [0008](0008-kademeli-tipleme.md) | Kademeli tipleme ve büyük harfli tip adları | Accepted (geriye dönük) |
 | [0009](0009-bilerek-ertelenenler.md) | 0.7.x'te bilerek ertelenenler | Accepted (geriye dönük) |
 | [0010](0010-gpu-arka-uclari.md) | GPU arka uçları: wgpu ve ayrı CUDA özelliği | Accepted (geriye dönük) |
+| [0011](0011-otomasyon-onay-siniri.md) | Otomasyon araçlarında derleyiciyle zorlanan onay sınırı | Accepted |

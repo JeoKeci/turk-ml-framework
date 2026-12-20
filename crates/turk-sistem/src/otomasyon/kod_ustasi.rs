@@ -38,7 +38,7 @@ pub fn dosya_oku(yol: &str) -> Result<String, String> {
 ///
 /// Hedef çalışma kökü dışındaysa yazmaz. Var olan dosyanın önce yedeği alınır
 /// (`guvenlik::yedek_al`), sonra içerik geçici dosya + `rename` ile yerine konur.
-pub fn dosya_yaz(yol: &str, icerik: &str) -> Result<(), String> {
+pub(crate) fn dosya_yaz(yol: &str, icerik: &str) -> Result<(), String> {
     let path = guvenlik::yazma_yolu_dogrula(&cozumle_yol(yol)?)?;
     guvenlik::yedek_al(&path)?;
     if let Some(ust) = path.parent() {
@@ -53,8 +53,91 @@ pub fn dosya_yaz(yol: &str, icerik: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// Çok adımlı bir işlemin (ör. refaktör) değiştirdiği dosyaların özgün hâli.
+///
+/// İşlem her dosyaya ilk kez yazmadan önce `kaydet` çağrılır; işlem başarısız olursa
+/// `geri_al` bütün dosyaları işlem öncesi hâline döndürür (işlemin oluşturduğu dosyaları
+/// siler). Geri yükleme de `dosya_yaz` gibi güvenlik katmanının yol sınırından geçer.
+#[derive(Debug, Default)]
+pub(crate) struct DegisiklikKaydi {
+    ozgun: Vec<(PathBuf, Option<Vec<u8>>)>,
+}
+
+impl DegisiklikKaydi {
+    /// Dosyanın şimdiki içeriğini (dosya yoksa yokluğunu) kaydeder. Aynı dosya ikinci kez
+    /// kaydedilmez; ilk kayıt işlem öncesi hâldir.
+    pub(crate) fn kaydet(&mut self, yol: &str) -> Result<(), String> {
+        let tam = guvenlik::kanonik_hedef(&cozumle_yol(yol)?);
+        if self.ozgun.iter().any(|(p, _)| *p == tam) {
+            return Ok(());
+        }
+        let icerik = if tam.is_file() {
+            Some(
+                std::fs::read(&tam)
+                    .map_err(|e| format!("Geri alma kaydı okunamadı ({}): {e}", tam.display()))?,
+            )
+        } else {
+            None
+        };
+        self.ozgun.push((tam, icerik));
+        Ok(())
+    }
+
+    /// Kayıtlı dosya yoksa `true`.
+    pub(crate) fn bos_mu(&self) -> bool {
+        self.ozgun.is_empty()
+    }
+
+    /// Kaydedilen dosyaları ters sırayla işlem öncesi hâline döndürür ve geri yüklenen
+    /// yolları döndürür. Bir dosya geri yüklenemezse ötekilerle devam eder; sonunda
+    /// geri yüklenemeyenleri hata olarak bildirir.
+    pub(crate) fn geri_al(&self) -> Result<Vec<String>, String> {
+        let mut geri_yuklenen = Vec::new();
+        let mut hatalar = Vec::new();
+        for (yol, icerik) in self.ozgun.iter().rev() {
+            let sonuc = match icerik {
+                Some(bayt) => guvenlik::yazma_yolu_dogrula(yol).and_then(|p| {
+                    guvenlik::atomik_yaz(&p, bayt).map_err(|e| format!("{}: {e}", p.display()))
+                }),
+                None if yol.exists() => guvenlik::yazma_yolu_dogrula(yol).and_then(|p| {
+                    std::fs::remove_file(&p).map_err(|e| format!("{}: {e}", p.display()))
+                }),
+                None => Ok(()),
+            };
+            match sonuc {
+                Ok(()) => {
+                    guvenlik::denetim_kaydet(
+                        "geri_alindi",
+                        "kod_ustasi",
+                        &yol.display().to_string(),
+                    );
+                    geri_yuklenen.push(yol.display().to_string());
+                }
+                Err(e) => {
+                    guvenlik::denetim_kaydet("geri_alma_hatasi", "kod_ustasi", &e);
+                    hatalar.push(e);
+                }
+            }
+        }
+        if hatalar.is_empty() {
+            Ok(geri_yuklenen)
+        } else {
+            Err(format!(
+                "{} dosya geri yüklenemedi ({}). Yedekler: {}",
+                hatalar.len(),
+                hatalar.join("; "),
+                guvenlik::ayar().yedek_dizini.display()
+            ))
+        }
+    }
+}
+
 /// Hedef satır/fonksiyon bulunduktan sonra altına yeni kod enjekte eder.
-pub fn kod_enjekte_et(yol: &str, hedef_satir: &str, yeni_kod: &str) -> Result<String, String> {
+pub(crate) fn kod_enjekte_et(
+    yol: &str,
+    hedef_satir: &str,
+    yeni_kod: &str,
+) -> Result<String, String> {
     let hedef_satir = hedef_satir.trim();
     if hedef_satir.is_empty() {
         return Err("Enjeksiyon hedefi boş.".into());
@@ -89,7 +172,7 @@ pub fn kod_enjekte_et(yol: &str, hedef_satir: &str, yeni_kod: &str) -> Result<St
 }
 
 /// Kod yazma aracı — dosya oluşturur veya üzerine yazar.
-pub fn kod_yaz_uygula(
+pub(crate) fn kod_yaz_uygula(
     yol: &str,
     icerik: &str,
     enjekte_hedef: Option<&str>,
@@ -185,6 +268,30 @@ mod tests {
                     && fs::read_to_string(g.path()).unwrap() == "fn eski() {}\n"
             });
         assert!(yedek_var);
+    }
+
+    #[test]
+    fn degisiklik_kaydi_ozgun_hale_dondurur() {
+        let kok = guvenlik::test_ortami();
+        let var_olan = kok.join("kayit_var_olan.rs");
+        let yeni = kok.join("kayit_yeni.rs");
+        fs::write(&var_olan, "fn ozgun() {}\n").unwrap();
+        let _ = fs::remove_file(&yeni);
+
+        let mut kayit = DegisiklikKaydi::default();
+        assert!(kayit.bos_mu());
+        kayit.kaydet(&var_olan.to_string_lossy()).unwrap();
+        dosya_yaz(&var_olan.to_string_lossy(), "fn ara() {}\n").unwrap();
+        // İkinci kayıt ilk (özgün) hâli ezmez.
+        kayit.kaydet(&var_olan.to_string_lossy()).unwrap();
+        dosya_yaz(&var_olan.to_string_lossy(), "fn son() {}\n").unwrap();
+        kayit.kaydet(&yeni.to_string_lossy()).unwrap();
+        dosya_yaz(&yeni.to_string_lossy(), "fn yeni() {}\n").unwrap();
+
+        let geri = kayit.geri_al().unwrap();
+        assert_eq!(geri.len(), 2);
+        assert_eq!(fs::read_to_string(&var_olan).unwrap(), "fn ozgun() {}\n");
+        assert!(!yeni.exists(), "işlemin oluşturduğu dosya silinmeli");
     }
 
     #[test]

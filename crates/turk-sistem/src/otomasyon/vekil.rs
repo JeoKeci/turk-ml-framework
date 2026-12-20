@@ -146,11 +146,21 @@ fn yuk_karari(cpu: f32, ram: f32, disk: f32) -> (bool, bool) {
 async fn optimizasyon_calistir(tx: &mpsc::Sender<VekilOlay>, secili: Option<Vec<(u32, String)>>) {
     let sonlandirilan = match std::thread::Builder::new()
         .name("turk-os-kontrol".into())
-        .spawn(move || match secili {
-            Some(liste) => secili_surecleri_sonlandir(&liste),
-            None => os_seviyesi_kontrol(),
+        .spawn(move || {
+            // Buraya iki yoldan gelinir: kullanıcının onay penceresinde seçtiği süreçler
+            // (`VekilKomut::OptimizasyonOnayla`) ya da kullanıcının onay penceresiyle açtığı
+            // otonom mod (`VekilKomut::OtonomMod(true)`). İkisi de GUI'deki açık onaydır.
+            let onay = guvenlik::Onay::kullanici_onayladi();
+            match secili {
+                Some(liste) => secili_surecleri_sonlandir(&liste, &onay),
+                None => os_seviyesi_kontrol(&onay),
+            }
         }) {
-        Ok(handle) => handle.join().ok().and_then(|r| r.ok()).unwrap_or_default(),
+        Ok(handle) => handle
+            .join()
+            .ok()
+            .and_then(|r| r.map_err(|e| log::warn!("Vekil: {e}")).ok())
+            .unwrap_or_default(),
         Err(_) => Vec::new(),
     };
     let _ = tx
@@ -162,13 +172,32 @@ async fn optimizasyon_calistir(tx: &mpsc::Sender<VekilOlay>, secili: Option<Vec<
 ///
 /// Onaysız çağrılmaz: zincirde plan onayından sonra, Vekil'de ise yalnızca kullanıcının
 /// onay penceresiyle açtığı otonom modda çalışır. Her sonlandırma denetim kaydına yazılır.
-pub fn os_seviyesi_kontrol() -> Result<Vec<String>, String> {
+pub(crate) fn os_seviyesi_kontrol(onay: &guvenlik::Onay) -> Result<Vec<String>, String> {
     let adaylar = surec_adaylari();
-    secili_surecleri_sonlandir(&adaylar)
+    secili_surecleri_sonlandir(&adaylar, onay)
 }
 
 /// Onaylanan süreçleri sonlandırır; PID artık başka bir sürece aitse dokunmaz.
-pub fn secili_surecleri_sonlandir(secili: &[(u32, String)]) -> Result<Vec<String>, String> {
+///
+/// Başlamadan önce denetim kaydına yazar; kayıt yazılamazsa hiçbir süreci sonlandırmaz.
+pub(crate) fn secili_surecleri_sonlandir(
+    secili: &[(u32, String)],
+    _onay: &guvenlik::Onay,
+) -> Result<Vec<String>, String> {
+    if secili.is_empty() {
+        return Ok(Vec::new());
+    }
+    guvenlik::denetim_kaydet_zorunlu(
+        "sonlandirma_basliyor",
+        "vekil",
+        &secili
+            .iter()
+            .take(MAX_SONLANDIRMA)
+            .map(|(pid, ad)| format!("{ad} (PID {pid})"))
+            .collect::<Vec<_>>()
+            .join(", "),
+    )
+    .map_err(|e| format!("Güvenlik: {e}. Hiçbir süreç sonlandırılmadı."))?;
     let mut sys = System::new_all();
     sys.refresh_processes();
     let mut sonlandirilan = Vec::new();

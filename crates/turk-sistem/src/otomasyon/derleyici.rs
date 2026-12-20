@@ -1,6 +1,6 @@
 //! TÜRK terminal derleyici otomasyonu — cargo check ve kendi kendini onarma döngüsü.
 
-use super::kod_ustasi::{cozumle_yol, dosya_oku, dosya_yaz};
+use super::kod_ustasi::{cozumle_yol, dosya_oku, dosya_yaz, DegisiklikKaydi};
 use super::sistem::proje_kok_dizini;
 use serde_json::Value;
 use std::collections::HashSet;
@@ -50,7 +50,7 @@ fn proje_dizini(yol: &str) -> PathBuf {
 }
 
 /// Proje kökünde cargo check çalıştırır (senkron — arka plan thread'inde çağrılır).
-pub fn cargo_check_json(proje_yolu: &str) -> Result<CargoCheckSonuc, String> {
+pub(crate) fn cargo_check_json(proje_yolu: &str) -> Result<CargoCheckSonuc, String> {
     let dir = proje_dizini(proje_yolu);
     if !dir.join("Cargo.toml").is_file() {
         return Err(format!("Cargo.toml bulunamadı: {}", dir.display()));
@@ -76,16 +76,6 @@ pub fn cargo_check_json(proje_yolu: &str) -> Result<CargoCheckSonuc, String> {
         hatalar,
         uyarilar,
     })
-}
-
-/// Asenkron sarmalayıcı — GUI thread'ini bloklamaz.
-pub fn cargo_check_json_async(proje_yolu: String) -> Result<CargoCheckSonuc, String> {
-    std::thread::Builder::new()
-        .name("turk-cargo-check".into())
-        .spawn(move || cargo_check_json(&proje_yolu))
-        .map_err(|e| format!("cargo thread başlatılamadı: {e}"))?
-        .join()
-        .map_err(|_| "cargo thread panikledi.".to_string())?
 }
 
 fn json_mesajlari_ayikla(cikti: &str) -> (Vec<DerlemeHatasi>, Vec<DerlemeHatasi>) {
@@ -169,13 +159,18 @@ fn json_mesajlari_ayikla(cikti: &str) -> (Vec<DerlemeHatasi>, Vec<DerlemeHatasi>
     (hatalar, uyarilar)
 }
 
+/// Derleyici mesajındaki dosya adının diskteki yolu (`hata_onar`ın yazdığı dosya).
+fn hata_dosya_yolu(hata: &DerlemeHatasi) -> PathBuf {
+    cozumle_yol(&hata.dosya).unwrap_or_else(|_| proje_kok_dizini().join(&hata.dosya))
+}
+
 /// Tek bir hatayı sezgisel olarak onarmaya çalışır.
-pub fn hata_onar(hata: &DerlemeHatasi) -> Result<String, String> {
+pub(crate) fn hata_onar(hata: &DerlemeHatasi) -> Result<String, String> {
     if hata.dosya == "?" || hata.satir == 0 {
         return Err("Geçersiz hata konumu.".into());
     }
 
-    let yol = cozumle_yol(&hata.dosya).unwrap_or_else(|_| proje_kok_dizini().join(&hata.dosya));
+    let yol = hata_dosya_yolu(hata);
     if !yol.is_file() {
         return Err(format!("Dosya bulunamadı: {}", yol.display()));
     }
@@ -235,16 +230,31 @@ fn kaydet_ve_bildir(
 }
 
 /// Otonom derleme + self-healing döngüsü.
-pub fn otonom_derle_dongusu(proje_yolu: &str, uyarilari_temizle: bool) -> Result<String, String> {
+pub(crate) fn otonom_derle_dongusu(
+    proje_yolu: &str,
+    uyarilari_temizle: bool,
+) -> Result<String, String> {
     otonom_derle_dongusu_bagimlilar(proje_yolu, uyarilari_temizle, None)
 }
 
 /// Bağımlı dosyalar öncelikli otonom derleme döngüsü (refaktör hattı).
-pub fn otonom_derle_dongusu_bagimlilar(
+pub(crate) fn otonom_derle_dongusu_bagimlilar(
     proje_yolu: &str,
     uyarilari_temizle: bool,
     oncelikli_dosyalar: Option<&[String]>,
 ) -> Result<String, String> {
+    otonom_derle_dongusu_ic(proje_yolu, uyarilari_temizle, oncelikli_dosyalar, None)
+        .map(|(log, _)| log)
+}
+
+/// Döngünün kendisi: (log, proje temiz derlendi mi). `kayit` verilirse otomatik onarımın
+/// yazacağı her dosya yazılmadan önce kayda geçer; çağıran başarısızlıkta geri alabilir.
+pub(crate) fn otonom_derle_dongusu_ic(
+    proje_yolu: &str,
+    uyarilari_temizle: bool,
+    oncelikli_dosyalar: Option<&[String]>,
+    mut kayit: Option<&mut DegisiklikKaydi>,
+) -> Result<(String, bool), String> {
     let mut log = vec![format!(
         "▸ [DERLE] otonom cargo check başlatıldı ({})",
         proje_dizini(proje_yolu).display()
@@ -266,19 +276,28 @@ pub fn otonom_derle_dongusu_bagimlilar(
             log.push(format!(
                 "✓ [DERLE] proje temiz — deneme {deneme}/{MAX_ONARIM_DENEMESI}"
             ));
-            return Ok(log.join("\n"));
+            return Ok((log.join("\n"), true));
         }
 
         let hedefler: Vec<DerlemeHatasi> = if !sonuc.hatalar.is_empty() {
             hatalari_onceliklendir(sonuc.hatalar, oncelikli_dosyalar)
         } else if uyarilari_temizle {
             hatalari_onceliklendir(sonuc.uyarilar, oncelikli_dosyalar)
-        } else {
+        } else if sonuc.basarili {
             log.push(format!(
                 "✓ [DERLE] hata yok ({} uyarı atlandı)",
                 sonuc.uyarilar.len()
             ));
-            return Ok(log.join("\n"));
+            return Ok((log.join("\n"), true));
+        } else {
+            // cargo başarısız bitti ama ayrıştırılabilir derleyici hatası yok (ör. derleme
+            // betiği ya da bağımlılık çözümü hatası): bunu temiz diye raporlama.
+            log.push(
+                "✗ [DERLE] cargo check başarısız bitti; derleyici hatası ayrıştırılamadı — \
+                 çıktıyı elle incele."
+                    .into(),
+            );
+            return Ok((log.join("\n"), false));
         };
 
         log.push(format!(
@@ -292,6 +311,14 @@ pub fn otonom_derle_dongusu_bagimlilar(
                 "▸ [DERLE] {}:{} → {}",
                 hata.dosya, hata.satir, hata.mesaj
             ));
+            if let Some(k) = kayit.as_deref_mut() {
+                if let Err(e) = k.kaydet(&hata_dosya_yolu(hata).to_string_lossy()) {
+                    log.push(format!(
+                        "▸ [DERLE] onarım atlandı (geri alma kaydı yok): {e}"
+                    ));
+                    continue;
+                }
+            }
             match hata_onar(hata) {
                 Ok(bildirim) => {
                     log.push(bildirim);
@@ -309,7 +336,7 @@ pub fn otonom_derle_dongusu_bagimlilar(
         log.push("▸ [DERLE] onarım uygulandı, yeniden kontrol ediliyor...".into());
     }
 
-    Ok(log.join("\n"))
+    Ok((log.join("\n"), false))
 }
 
 fn hatalari_onceliklendir(
@@ -344,7 +371,7 @@ fn dosya_eslesir(hata_dosya: &str, oncelik: &str) -> bool {
 }
 
 /// Araç çıktısı için özet rapor.
-pub fn otonom_derle_rapor(proje_yolu: &str, uyarilari_temizle: bool) -> String {
+pub(crate) fn otonom_derle_rapor(proje_yolu: &str, uyarilari_temizle: bool) -> String {
     match otonom_derle_dongusu(proje_yolu, uyarilari_temizle) {
         Ok(rapor) => rapor,
         Err(e) => format!("✗ [DERLE] otonom derleme başarısız: {e}"),

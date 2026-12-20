@@ -3,7 +3,7 @@
 use super::onay_penceresi::{gorunur_metin, OnayAdimi, OnayPenceresi, TamMetin};
 use super::otonom_zincir_planlayici::{self, ZincirAdimi, ZincirSonuc};
 use crate::otomasyon::araclar::{self, AracCagrisiJson, AracKomut};
-use crate::otomasyon::guvenlik;
+use crate::otomasyon::guvenlik::{self, Onay};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 use turk::error::{Result, TurkError};
@@ -167,11 +167,13 @@ impl AsistanBeyni {
         );
         match islem {
             BekleyenIslem::Arac { girdi, arac } => {
-                let ham = araclar::arac_calistir(&arac)?;
+                let onay = Onay::kullanici_onayladi();
+                let ham = araclar::arac_calistir(&arac, Some(&onay))?;
                 Ok(self.arac_sonucunu_yorumla(&girdi, &arac, &ham))
             }
             BekleyenIslem::Zincir { girdi, plan } => {
-                let sonuc = otonom_zincir_planlayici::zincir_yurut(&plan)?;
+                let onay = Onay::kullanici_onayladi();
+                let sonuc = otonom_zincir_planlayici::zincir_yurut(&plan, Some(&onay))?;
                 Ok(zincir_yanit_bicimlendir(&girdi, sonuc))
             }
         }
@@ -266,7 +268,7 @@ impl AsistanBeyni {
                         plan,
                     }));
                 }
-                let sonuc = otonom_zincir_planlayici::zincir_yurut(&plan)?;
+                let sonuc = otonom_zincir_planlayici::zincir_yurut(&plan, None)?;
                 return Ok(zincir_yanit_bicimlendir(girdi, sonuc));
             }
         }
@@ -303,7 +305,7 @@ impl AsistanBeyni {
                 }
 
                 // Aşama 2: Rust otomasyonu
-                let ham_sonuc = araclar::arac_calistir(&arac_komut)?;
+                let ham_sonuc = araclar::arac_calistir(&arac_komut, None)?;
 
                 // Aşama 3: Sonucu beyne geri besle → kullanıcıya özet cevap
                 Ok(self.arac_sonucunu_yorumla(girdi, &arac_komut, &ham_sonuc))

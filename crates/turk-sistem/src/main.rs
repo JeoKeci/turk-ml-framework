@@ -24,7 +24,7 @@ use sysinfo::{Disks, MemoryRefreshKind, ProcessRefreshKind, RefreshKind, System}
 use turk_sistem::arayuz::{palet, tasarim, Alan, Ayarlar, PaletOgesi, Renkler};
 use turk_sistem::asistan::onay_penceresi::OnayPenceresi;
 use turk_sistem::otomasyon::notlar::{self, HafizaEslesme};
-use turk_sistem::otomasyon::{OnayKaynagi, OnayKimligi};
+use turk_sistem::otomasyon::{OnayIstegi, OnayKaynagi, OnayKimligi};
 use turk_sistem::rehber::{self, TurHedefi};
 use turk_sistem::{
     cpu_kullanim_guncelle, konusmayi_metne_cevir, whisper_hazir_mi, Kulak, SesSinyal, SistemVekili,
@@ -303,12 +303,11 @@ struct TurkSistemGui {
 
     // TÜRK proaktif vekil (tokio mpsc — çift yönlü)
     kritik_yuk: bool,
-    vekil_onay_bekliyor: bool,
-    /// Onaylanırsa sonlandırılacak süreçler (PID + ad + başlangıç zamanı)
-    vekil_adaylari: Vec<turk_sistem::otomasyon::SurecKimligi>,
+    /// Vekil'in sonlandırmayı önerdiği süreçlerin onay isteği (onay bekleniyorsa)
+    vekil_istek: Option<OnayIstegi>,
     vekil_otonom_mod: bool,
-    /// Otonom modu açmadan önce gösterilen onay penceresi
-    vekil_otonom_onay_penceresi: bool,
+    /// Otonom yetki isteği: varsa onay penceresi açıktır
+    vekil_otonom_istek: Option<OnayIstegi>,
     /// Asistanın onay bekleyen işlemi (araç ya da zincir)
     onay_bekleyen: Option<ekranlar::OnayGorunumu>,
     vekil_tx: tokio::sync::mpsc::Sender<VekilKomut>,
@@ -439,10 +438,9 @@ impl TurkSistemGui {
             ses_ceviriyor: false,
             ses_rx: None,
             kritik_yuk: false,
-            vekil_onay_bekliyor: false,
+            vekil_istek: None,
             vekil_otonom_mod: false,
-            vekil_adaylari: Vec::new(),
-            vekil_otonom_onay_penceresi: false,
+            vekil_otonom_istek: None,
             onay_bekleyen: ekranlar::onay_onizlemesi(),
             vekil_tx,
             vekil_rx,
@@ -598,16 +596,15 @@ impl TurkSistemGui {
                     cpu,
                     ram,
                     disk,
-                    adaylar,
+                    istek,
                 }) => {
                     self.kritik_yuk = true;
-                    self.vekil_onay_bekliyor = !adaylar.is_empty();
-                    let uyari = if adaylar.is_empty() {
-                        TURK_VEKIL_ADAYSIZ_MESAJ
-                    } else {
+                    let uyari = if istek.is_some() {
                         TURK_VEKIL_UYARI_MESAJ
+                    } else {
+                        TURK_VEKIL_ADAYSIZ_MESAJ
                     };
-                    self.vekil_adaylari = adaylar;
+                    self.vekil_istek = istek;
                     self.log_ekle(format!(
                         "🚨 YÜKSEK YÜK — CPU:{cpu:.0}% RAM:{ram:.0}% Disk:{disk:.0}%"
                     ));
@@ -620,15 +617,13 @@ impl TurkSistemGui {
                 Ok(VekilOlay::YukNormaleDondu) => {
                     if self.kritik_yuk {
                         self.kritik_yuk = false;
-                        self.vekil_onay_bekliyor = false;
-                        self.vekil_adaylari.clear();
+                        // Yük geçti: bekleyen öneri artık geçersiz; düşürülür, yürütülmez.
+                        self.vekil_istek = None;
                         self.log_ekle("▸ Sistem yükü normale döndü.");
                         ctx.request_repaint();
                     }
                 }
                 Ok(VekilOlay::OptimizasyonTamamlandi { sonlandirilan }) => {
-                    self.vekil_onay_bekliyor = false;
-                    self.vekil_adaylari.clear();
                     self.log_ekle(TURK_VEKIL_OPTIMIZE_MESAJ.trim());
                     if !sonlandirilan.is_empty() {
                         self.log_ekle(format!(
@@ -648,48 +643,75 @@ impl TurkSistemGui {
     fn vekil_komut_isle(&mut self, metin: &str) {
         use turk_sistem::otomasyon::{vekil_metin_karari, VekilMetinKarari};
         match vekil_metin_karari(metin) {
-            VekilMetinKarari::OtonomAc => {
-                // Otonom mod onay sormadan süreç sonlandırır: önce onay penceresi
-                self.vekil_otonom_onay_penceresi = true;
-            }
-            VekilMetinKarari::OtonomKapat => self.vekil_otonom_ayarla(false),
+            VekilMetinKarari::OtonomAc => self.vekil_otonom_iste(),
+            VekilMetinKarari::OtonomKapat => self.vekil_otonom_kapat(),
             VekilMetinKarari::OtonomAnlasilmadi => self.log_ekle(
                 "▸ [TÜRK Vekil] Otonom mod komutu anlaşılmadı: «vekil otonom aç» ya da «vekil otonom kapat» yaz.",
             ),
-            VekilMetinKarari::SonlandirmaOnayi if self.vekil_onay_bekliyor => {
-                self.vekil_sonlandirmayi_onayla();
+            VekilMetinKarari::SonlandirmaOnayi if self.vekil_istek.is_some() => {
+                self.vekil_sonlandirmayi_onayla(OnayKaynagi::Sohbet);
             }
             _ => {}
         }
     }
 
-    fn vekil_otonom_ayarla(&mut self, aktif: bool) {
-        self.vekil_otonom_mod = aktif;
-        let _ = self.vekil_tx.try_send(VekilKomut::OtonomMod(aktif));
-        self.log_ekle(format!(
-            "▸ [TÜRK Vekil] Otonom mod {}",
-            if aktif { "AÇIK" } else { "KAPALI" }
-        ));
+    /// Otonom yetki isteği kurulur ve onay penceresi açılır (zaten açıksa aynı istek kalır).
+    fn vekil_otonom_iste(&mut self) {
+        if self.vekil_otonom_istek.is_none() {
+            self.vekil_otonom_istek = Some(SistemVekili::otonom_yetki_iste());
+        }
     }
 
-    fn vekil_sonlandirmayi_onayla(&mut self) {
-        let secili = std::mem::take(&mut self.vekil_adaylari);
-        self.vekil_onay_bekliyor = false;
-        let adlar = secili
+    /// Otonom penceresindeki karar. Onay yalnız pencerenin gösterdiği isteğe verilir.
+    fn vekil_otonom_karari(&mut self, onay: bool) {
+        let Some(istek) = self.vekil_otonom_istek.take() else {
+            return;
+        };
+        if !onay {
+            istek.reddet(OnayKaynagi::Pencere, ISTEMCI);
+            self.log_ekle("▸ [TÜRK Vekil] Otonom mod açılmadı.");
+            return;
+        }
+        match istek.onayla(OnayKaynagi::Pencere, ISTEMCI) {
+            Ok(onaylanmis) => {
+                let _ = self.vekil_tx.try_send(VekilKomut::Yurut(onaylanmis));
+                self.vekil_otonom_mod = true;
+                self.log_ekle("▸ [TÜRK Vekil] Otonom mod AÇIK");
+            }
+            Err(e) => self.log_ekle(format!("✗ [TÜRK Vekil] {e}")),
+        }
+    }
+
+    /// Otonom yetkiyi bırakır; yetki azaltmak onay gerektirmez.
+    fn vekil_otonom_kapat(&mut self) {
+        let _ = self.vekil_tx.try_send(VekilKomut::OtonomKapat);
+        self.vekil_otonom_mod = false;
+        self.log_ekle("▸ [TÜRK Vekil] Otonom mod KAPALI");
+    }
+
+    fn vekil_sonlandirmayi_onayla(&mut self, kaynak: OnayKaynagi) {
+        let Some(istek) = self.vekil_istek.take() else {
+            return;
+        };
+        let adlar = istek
+            .surecler()
             .iter()
             .map(ToString::to_string)
             .collect::<Vec<_>>()
             .join(", ");
-        let _ = self
-            .vekil_tx
-            .try_send(VekilKomut::OptimizasyonOnayla(secili));
-        self.log_ekle(format!("▸ [TÜRK Vekil] Sonlandırma onaylandı: {adlar}"));
+        match istek.onayla(kaynak, ISTEMCI) {
+            Ok(onaylanmis) => {
+                let _ = self.vekil_tx.try_send(VekilKomut::Yurut(onaylanmis));
+                self.log_ekle(format!("▸ [TÜRK Vekil] Sonlandırma onaylandı: {adlar}"));
+            }
+            Err(e) => self.log_ekle(format!("✗ [TÜRK Vekil] {e}")),
+        }
     }
 
     fn vekil_sonlandirmayi_reddet(&mut self) {
-        self.vekil_adaylari.clear();
-        self.vekil_onay_bekliyor = false;
-        turk_sistem::otomasyon::guvenlik::istemci_olayi_kaydet("reddedildi", "vekil", "");
+        if let Some(istek) = self.vekil_istek.take() {
+            istek.reddet(OnayKaynagi::Pencere, ISTEMCI);
+        }
         self.log_ekle("▸ [TÜRK Vekil] Sonlandırma reddedildi; hiçbir süreç kapatılmadı.");
     }
 
@@ -866,7 +888,7 @@ impl TurkSistemGui {
             .turk_sistem
             .lock()
             .ok()
-            .and_then(|mut m| m.reddet(kimlik, ISTEMCI));
+            .and_then(|mut m| m.reddet(kimlik, OnayKaynagi::Pencere, ISTEMCI));
         if let Some(y) = yanit {
             if let Ok(mut g) = self.sohbet.lock() {
                 g.push(("TÜRK".into(), y));
@@ -1134,10 +1156,10 @@ impl TurkSistemGui {
 
     fn vekil_otonom_degistir(&mut self) {
         if self.vekil_otonom_mod {
-            self.vekil_otonom_ayarla(false);
+            self.vekil_otonom_kapat();
         } else {
             // Açmak onay ister
-            self.vekil_otonom_onay_penceresi = true;
+            self.vekil_otonom_iste();
         }
     }
 

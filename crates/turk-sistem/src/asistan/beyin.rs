@@ -4,8 +4,8 @@ use super::onay_penceresi::{gorunur_metin, OnayAdimi, OnayPenceresi, TamMetin};
 use super::otonom_zincir_planlayici::{self, ZincirAdimi, ZincirSonuc};
 use crate::otomasyon::araclar::{self, AracCagrisiJson, AracKomut};
 use crate::otomasyon::guvenlik::{self, KayitKaynagi};
-use crate::otomasyon::onay::{IstekIcerigi, OnayIstegi, OnayKaynagi, OnayKimligi};
-use crate::otomasyon::vekil::{self, SurecKimligi};
+use crate::otomasyon::onay::{OnayIstegi, OnayKaynagi, OnayKimligi, Yurutme};
+use crate::otomasyon::vekil;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 use turk::error::{Result, TurkError};
@@ -65,7 +65,7 @@ impl BekleyenIslem {
                 .enumerate()
                 .map(|(i, a)| {
                     let ayrinti = if a.vekil_temizlik {
-                        vekil_ozeti(&a.adaylar)
+                        vekil::sonlandirma_ozeti(&a.adaylar)
                     } else if let Some(arac) = &a.arac {
                         arac.ozet()
                     } else {
@@ -145,22 +145,6 @@ impl BekleyenIslem {
     }
 }
 
-/// Vekil adımının onay penceresindeki özeti: sonlandırılacak süreçlerin adları ve PID'leri.
-fn vekil_ozeti(adaylar: &[SurecKimligi]) -> String {
-    if adaylar.is_empty() {
-        "Vekil: sonlandırılacak süreç bulunamadı (bu adım hiçbir süreci sonlandırmaz)".to_string()
-    } else {
-        format!(
-            "Vekil: şu süreçler sonlandırılacak — {}",
-            adaylar
-                .iter()
-                .map(ToString::to_string)
-                .collect::<Vec<_>>()
-                .join(", ")
-        )
-    }
-}
-
 /// Zincirin bir adımı dosya yazıyor, süreç başlatıyor ya da süreç sonlandırıyorsa `true`.
 fn zincir_onay_gerekir(plan: &[ZincirAdimi]) -> bool {
     plan.iter()
@@ -185,7 +169,7 @@ impl AsistanBeyni {
 
     /// Onay bekleyen işlem (varsa).
     pub fn bekleyen_islem(&self) -> Option<&BekleyenIslem> {
-        self.bekleyen.as_ref().map(OnayIstegi::islem)
+        self.bekleyen.as_ref().and_then(OnayIstegi::islem)
     }
 
     /// Onay bekleyen istek (varsa): kimliği ve gösterilecek içeriği.
@@ -208,31 +192,38 @@ impl AsistanBeyni {
         let onaylanmis = istek
             .onayla(kaynak, istemci)
             .map_err(TurkError::RuntimeError)?;
-        let (icerik, onay) = onaylanmis.yurutmeye_al();
-        match icerik {
-            IstekIcerigi::Asistan(BekleyenIslem::Arac { girdi, arac }) => {
+        match onaylanmis.yurutmeye_al() {
+            Yurutme::Asistan(BekleyenIslem::Arac { girdi, arac }, onay) => {
                 let ham = araclar::arac_calistir(&arac, Some(&onay))?;
                 Ok(self.arac_sonucunu_yorumla(&girdi, &arac, &ham))
             }
-            IstekIcerigi::Asistan(BekleyenIslem::Zincir { girdi, plan }) => {
+            Yurutme::Asistan(BekleyenIslem::Zincir { girdi, plan }, onay) => {
                 let sonuc = otonom_zincir_planlayici::zincir_yurut(&plan, Some(&onay))?;
                 Ok(zincir_yanit_bicimlendir(&girdi, sonuc))
             }
+            // Asistan yalnız kendi isteklerini bekletir (`onaya_birak`).
+            Yurutme::SurecListesi(..) | Yurutme::OtonomYetki(_) => Err(TurkError::RuntimeError(
+                "Güvenlik: bu istek asistanda yürütülmez.".into(),
+            )),
         }
     }
 
-    /// Kimliği verilen bekleyen isteği çalıştırmadan iptal eder. Kimlik eskiyse hiçbir
-    /// şey iptal edilmez (`onay_eskidi` yazılır) ve `None` döner.
+    /// Kimliği verilen bekleyen isteği çalıştırmadan iptal eder; `kaynak` reddin kanalıdır.
+    /// Kimlik eskiyse hiçbir şey iptal edilmez (`onay_eskidi` yazılır) ve `None` döner.
     pub fn bekleyeni_reddet(
         &mut self,
         kimlik: OnayKimligi,
+        kaynak: OnayKaynagi,
         istemci: &'static str,
     ) -> Option<String> {
         let istek = self
-            .bekleyen_al(kimlik, KayitKaynagi::Istemci, istemci, "ret")
+            .bekleyen_al(kimlik, kaynak.kayit(), istemci, "ret")
             .ok()?;
-        let ozet = istek.islem().ozet_satirlari().join("; ");
-        istek.birak("reddedildi", KayitKaynagi::Istemci, Some(istemci));
+        let ozet = istek
+            .islem()
+            .map(|i| i.ozet_satirlari().join("; "))
+            .unwrap_or_default();
+        istek.reddet(kaynak, istemci);
         Some(format!(
             "İşlem iptal edildi, hiçbir şey çalıştırılmadı: {ozet}"
         ))
@@ -713,7 +704,7 @@ mod tests {
 
     fn reddet(beyin: &mut AsistanBeyni) -> Option<String> {
         let k = kimlik(beyin);
-        beyin.bekleyeni_reddet(k, "test")
+        beyin.bekleyeni_reddet(k, OnayKaynagi::Pencere, "test")
     }
 
     #[test]
@@ -858,7 +849,9 @@ mod tests {
         assert!(!a.exists() && !b.exists(), "hiçbir dosya yazılmamalı");
         assert_eq!(kimlik(&beyin), yeni, "yeni istek beklemeye devam eder");
         assert!(
-            beyin.bekleyeni_reddet(eski, "test").is_none(),
+            beyin
+                .bekleyeni_reddet(eski, OnayKaynagi::Pencere, "test")
+                .is_none(),
             "eski kimlikle ret de yeni isteği iptal etmez"
         );
         assert_eq!(kimlik(&beyin), yeni);
@@ -1205,8 +1198,8 @@ mod tests {
     fn zincir_onayinda_surec_listesi_gorunur() {
         let mut vekil = zincir_adimi("vekil_temizle", None, true);
         vekil.adaylar = vec![
-            SurecKimligi::test_icin(4120, "chrome.exe", 1_700_000_000),
-            SurecKimligi::test_icin(5300, "Code.exe", 1_700_000_100),
+            vekil::SurecKimligi::test_icin(4120, "chrome.exe", 1_700_000_000),
+            vekil::SurecKimligi::test_icin(5300, "Code.exe", 1_700_000_100),
         ];
         let islem = BekleyenIslem::Zincir {
             girdi: "sistemi kontrol et ve temizle".into(),

@@ -112,10 +112,10 @@ fn ayar_kilidi() -> &'static RwLock<GuvenlikAyari> {
 ///
 /// Dosya yazan, komut çalıştıran ya da süreç sonlandıran her genel giriş noktası
 /// (`arac_calistir`, `zincir_yurut`) onay gerektiren bir iş için bunu ister. Değer yalnızca
-/// bu crate'in onay akışlarında üretilir ve crate dışında oluşturulamaz, kopyalanamaz.
-/// Asistan akışında yalnız onaylanmış bir istekten (`OnaylanmisIstek`) doğar ve o isteğin
-/// `onay_id`, `kaynak` ve `istemci` alanlarını adım kayıtlarına taşır (ADR-0012). Vekil'de
-/// hâlâ onay penceresinden gelen `VekilKomut` mesajlarıyla üretilir (ADR-0012 adım 4).
+/// crate dışında oluşturulamaz, kopyalanamaz. Crate içinde de yalnız onaylanmış bir istekten
+/// (`OnaylanmisIstek::yurutmeye_al`) ya da insanca onaylanmış otonom yetkiden
+/// (`OtonomYetki::eylem_onayi`) doğar ve o onayın `onay_id`, `kaynak` ve `istemci`
+/// alanlarını adım kayıtlarına taşır (ADR-0012).
 /// Alttaki yazma, komut ve süreç fonksiyonları `pub(crate)`'tir; böylece onay sınırı
 /// derleyiciyle zorlanır, tek bir GUI kontrolüne bağlı kalmaz (anayasa §6B).
 #[derive(Debug)]
@@ -126,8 +126,8 @@ pub struct Onay {
 }
 
 impl Onay {
-    /// Yalnızca kullanıcının açık onayından hemen sonra çağrılır. Bir isteğe bağlı değildir;
-    /// asistan akışı bunun yerine `OnaylanmisIstek` kullanır.
+    /// Yalnız testler için: bir isteğe bağlı olmayan belirteç (ADR-0012).
+    #[cfg(test)]
     pub(crate) fn kullanici_onayladi() -> Self {
         Self {
             _ozel: (),
@@ -135,7 +135,7 @@ impl Onay {
         }
     }
 
-    /// Onaylanmış bir istekten doğan belirteç (`OnaylanmisIstek::yurutmeye_al`).
+    /// Onaylanmış bir istekten ya da otonom yetkiden doğan belirteç (yalnız `onay` modülü).
     pub(crate) fn istekten(
         kimlik: OnayKimligi,
         kaynak: KayitKaynagi,
@@ -331,9 +331,8 @@ pub(crate) enum KayitKaynagi {
     Pencere,
     /// İnsan onayı sohbetten geldi (istemcinin beyanı).
     Sohbet,
-    /// Onayın kanalı bilinmiyor: onay henüz bir isteğe ve kaynağa bağlı değil (ADR-0012
-    /// adım 4'e kadar Vekil mesajları).
-    Bilinmiyor,
+    /// İnsanca onaylanmış otonom yetkiyle yapılan eylem; `onay_id` yetkinin kimliğidir.
+    Otonom,
 }
 
 impl KayitKaynagi {
@@ -343,7 +342,7 @@ impl KayitKaynagi {
             Self::Istemci => "istemci",
             Self::Pencere => "pencere",
             Self::Sohbet => "sohbet",
-            Self::Bilinmiyor => "bilinmiyor",
+            Self::Otonom => "otonom",
         }
     }
 }

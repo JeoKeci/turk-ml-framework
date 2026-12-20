@@ -88,9 +88,15 @@ impl TurkSistem {
         Ok(yanit)
     }
 
-    /// Kimliği verilen bekleyen isteği çalıştırmadan iptal eder; kimlik eskiyse `None`.
-    pub fn reddet(&mut self, kimlik: OnayKimligi, istemci: &'static str) -> Option<String> {
-        let yanit = self.asistan.bekleyeni_reddet(kimlik, istemci)?;
+    /// Kimliği verilen bekleyen isteği çalıştırmadan iptal eder; `kaynak` reddin kanalıdır.
+    /// Kimlik eskiyse `None`.
+    pub fn reddet(
+        &mut self,
+        kimlik: OnayKimligi,
+        kaynak: OnayKaynagi,
+        istemci: &'static str,
+    ) -> Option<String> {
+        let yanit = self.asistan.bekleyeni_reddet(kimlik, kaynak, istemci)?;
         self.hafiza.ekle("turk", &yanit);
         Some(yanit)
     }

@@ -43,7 +43,7 @@ pub fn cok_adimli_mi(metin: &str) -> bool {
         return true;
     }
     let mut n = 0_u8;
-    if k.contains("temizle") || k.contains("optimize") || k.contains("vekil") {
+    if vekil_niyeti(metin) {
         n += 1;
     }
     if k.contains("refaktör") || k.contains("refaktor") || k.contains("siber") {
@@ -62,6 +62,59 @@ pub fn cok_adimli_mi(metin: &str) -> bool {
         n += 1;
     }
     n >= 2 && (k.contains(" ve ") || k.contains("sonra") || k.contains("ardın"))
+}
+
+/// Metin süreç sonlandırma (Vekil temizliği) istiyor mu?
+///
+/// Kelime düzeyinde karar verir; alt dize eşleşmesi kullanılmaz. Vekil adımı yalnız iki
+/// durumda eklenir: metinde açık «vekil» kelimesi var; ya da bir temizlik fiili
+/// («temizle», «optimize», «boşalt») ile bir sistem nesnesi («sistem», «bellek», «RAM»,
+/// «süreç»…) birlikte geçiyor ve hiçbir kod bağlamı («kod», «proje», «derle», «uyarı»,
+/// dosya yolu…) yok. Belirsizlikte süreç sonlandırılmaz: «sistemi temizle ve projeyi derle»
+/// vekil adımı üretmez; kullanıcı «vekil» diyerek açıkça isteyebilir.
+fn vekil_niyeti(metin: &str) -> bool {
+    let k = guvenlik::kucuk_harf(metin);
+    let kelimeler: Vec<&str> = k
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|w| !w.is_empty())
+        .collect();
+    let onekle = |onekler: &[&str]| {
+        kelimeler
+            .iter()
+            .any(|w| onekler.iter().any(|o| w.starts_with(o)))
+    };
+    let tam = |liste: &[&str]| kelimeler.iter().any(|w| liste.contains(w));
+
+    if tam(&["vekil", "vekili", "vekile"]) {
+        return true;
+    }
+    let temizlik_fiili = onekle(&["temiz", "optimiz", "boşalt", "bosalt"]);
+    let sistem_nesnesi = onekle(&[
+        "sistem", "bellek", "belleğ", "belleg", "işlemci", "islemci", "süreç", "surec",
+    ]) || tam(&["ram", "cpu", "yük", "yükü", "yükünü", "yuk", "yuku"]);
+    let kod_baglami = onekle(&[
+        "kod",
+        "proje",
+        "derle",
+        "cargo",
+        "uyarı",
+        "uyari",
+        "hata",
+        "dosya",
+        "refakt",
+        "test",
+        "fonksiyon",
+        "import",
+        "modül",
+        "modul",
+        "clippy",
+        "lint",
+        "crate",
+        "siber",
+    ]) || metin
+        .split_whitespace()
+        .any(|t| t.contains('/') || t.contains('\\') || t.ends_with(".rs") || t.ends_with(".toml"));
+    temizlik_fiili && sistem_nesnesi && !kod_baglami
 }
 
 fn dosya_yolu_cikar(metin: &str) -> Option<String> {
@@ -106,7 +159,7 @@ pub fn plan_olustur(metin: &str) -> Option<Vec<ZincirAdimi>> {
         });
     }
 
-    if k.contains("temizle") || k.contains("optimize") || k.contains("vekil") {
+    if vekil_niyeti(metin) {
         plan.push(ZincirAdimi {
             etiket: "vekil_temizle".into(),
             aciklama: "Sistem temizliği (vekil) tetikleniyor".into(),
@@ -342,7 +395,10 @@ mod tests {
             "kodu siber temaya göre refaktör et ve optimize et",
         ];
         for m in KOD_CUMLELERI {
-            assert!(!vekil_adimi_var(m), "süreç sonlandırma adımı üretmemeli: «{m}»");
+            assert!(
+                !vekil_adimi_var(m),
+                "süreç sonlandırma adımı üretmemeli: «{m}»"
+            );
         }
     }
 
@@ -355,7 +411,10 @@ mod tests {
             "belleği boşalt ve sistem durumunu kontrol et",
             "sistem durumunu kontrol et ve ardından RAM'i temizle",
         ] {
-            assert!(vekil_adimi_var(m), "süreç sonlandırma adımı üretmeli: «{m}»");
+            assert!(
+                vekil_adimi_var(m),
+                "süreç sonlandırma adımı üretmeli: «{m}»"
+            );
         }
     }
 

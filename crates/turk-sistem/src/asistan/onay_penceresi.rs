@@ -253,6 +253,7 @@ pub fn ornek_islem(tur: &str) -> Option<super::BekleyenIslem> {
             yol: None,
             arac,
             vekil_temizlik: vekil,
+            adaylar: Vec::new(),
         }
     }
     let plan = match tur {

@@ -57,6 +57,26 @@ impl SurecKimligi {
     }
 }
 
+#[cfg(test)]
+impl SurecKimligi {
+    /// Testler için: elle kurulmuş kimlik.
+    pub(crate) fn test_icin(pid: u32, ad: &str, baslangic: u64) -> Self {
+        Self {
+            pid,
+            ad: ad.into(),
+            baslangic,
+        }
+    }
+
+    /// Testler için: çalışan bir sürecin kimliğini sistemden okur.
+    pub(crate) fn calisan(pid: u32) -> Option<Self> {
+        let mut sys = System::new_all();
+        sys.refresh_processes();
+        let pid = Pid::from_u32(pid);
+        sys.process(pid).map(|p| Self::sistemden(pid, p))
+    }
+}
+
 impl std::fmt::Display for SurecKimligi {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(f, "{} (PID {})", self.ad, self.pid)

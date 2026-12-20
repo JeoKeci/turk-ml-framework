@@ -4,6 +4,7 @@ use super::onay_penceresi::{gorunur_metin, OnayAdimi, OnayPenceresi, TamMetin};
 use super::otonom_zincir_planlayici::{self, ZincirAdimi, ZincirSonuc};
 use crate::otomasyon::araclar::{self, AracCagrisiJson, AracKomut};
 use crate::otomasyon::guvenlik::{self, Onay};
+use crate::otomasyon::vekil::{self, SurecKimligi};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 use turk::error::{Result, TurkError};
@@ -63,7 +64,7 @@ impl BekleyenIslem {
                 .enumerate()
                 .map(|(i, a)| {
                     let ayrinti = if a.vekil_temizlik {
-                        "Vekil: yükü en yüksek en fazla 3 süreci sonlandır".to_string()
+                        vekil_ozeti(&a.adaylar)
                     } else if let Some(arac) = &a.arac {
                         arac.ozet()
                     } else {
@@ -78,6 +79,21 @@ impl BekleyenIslem {
     /// Onay penceresi: her adımın özeti, altında kısaltılmamış tam metni (tam kabuk komutu,
     /// yazılacak içerik); dosya yazan adım varsa yazmaya izin verilen klasörler.
     pub fn onay_penceresi(&self) -> OnayPenceresi {
+        let vekil_listeleri: Vec<Option<String>> = match self {
+            Self::Arac { .. } => vec![None],
+            Self::Zincir { plan, .. } => plan
+                .iter()
+                .map(|a| {
+                    (a.vekil_temizlik && !a.adaylar.is_empty()).then(|| {
+                        a.adaylar
+                            .iter()
+                            .map(ToString::to_string)
+                            .collect::<Vec<_>>()
+                            .join("\n")
+                    })
+                })
+                .collect(),
+        };
         let araclar: Vec<Option<&AracKomut>> = match self {
             Self::Arac { arac, .. } => vec![Some(arac)],
             Self::Zincir { plan, .. } => plan
@@ -88,13 +104,14 @@ impl BekleyenIslem {
         let adimlar = self
             .ozet_satirlari()
             .into_iter()
-            .zip(&araclar)
-            .map(|(ozet, arac)| OnayAdimi {
+            .zip(araclar.iter().zip(&vekil_listeleri))
+            .map(|(ozet, (arac, vekil_listesi))| OnayAdimi {
                 ozet: gorunur_metin(&ozet).0,
-                tam_metin: arac
-                    .and_then(AracKomut::onay_ayrintisi)
+                tam_metin: vekil_listesi
+                    .clone()
+                    .or_else(|| arac.and_then(AracKomut::onay_ayrintisi).map(str::to_string))
                     .filter(|m| !m.is_empty())
-                    .map(TamMetin::yeni),
+                    .map(|m| TamMetin::yeni(&m)),
             })
             .collect();
         let kok_notu = araclar
@@ -124,6 +141,22 @@ impl BekleyenIslem {
             Self::Arac { arac, .. } => arac.etiket().to_string(),
             Self::Zincir { .. } => "otonom_zincir".into(),
         }
+    }
+}
+
+/// Vekil adımının onay penceresindeki özeti: sonlandırılacak süreçlerin adları ve PID'leri.
+fn vekil_ozeti(adaylar: &[SurecKimligi]) -> String {
+    if adaylar.is_empty() {
+        "Vekil: sonlandırılacak süreç bulunamadı (bu adım hiçbir süreci sonlandırmaz)".to_string()
+    } else {
+        format!(
+            "Vekil: şu süreçler sonlandırılacak — {}",
+            adaylar
+                .iter()
+                .map(ToString::to_string)
+                .collect::<Vec<_>>()
+                .join(", ")
+        )
     }
 }
 
@@ -261,7 +294,10 @@ impl AsistanBeyni {
     pub fn dusunce_dongusu(&mut self, girdi: &str, hafiza_baglam: &str) -> Result<String> {
         // ALPER v0.3: çok adımlı zincir önceliği
         if otonom_zincir_planlayici::cok_adimli_mi(girdi) {
-            if let Some(plan) = otonom_zincir_planlayici::plan_olustur(girdi) {
+            if let Some(mut plan) = otonom_zincir_planlayici::plan_olustur(girdi) {
+                // Süreç listesi onay isteğinden önce bir kez alınır; pencerede gösterilen ve
+                // yürütülen liste aynıdır (S-02, L1).
+                otonom_zincir_planlayici::vekil_adaylarini_al(&mut plan, vekil::surec_adaylari);
                 if zincir_onay_gerekir(&plan) {
                     return Ok(self.onaya_birak(BekleyenIslem::Zincir {
                         girdi: girdi.to_string(),
@@ -735,6 +771,7 @@ mod tests {
             yol: None,
             arac,
             vekil_temizlik: vekil,
+            adaylar: Vec::new(),
         }
     }
 
@@ -996,6 +1033,49 @@ mod tests {
             .expect("gizli karakterde tam metin");
         assert!(t.gizli_karakter);
         assert_eq!(t.metin, "echo zararsız‹U+202E›fr- mr‹U+202C›");
+    }
+
+    /// Zincir onay penceresi sonlandırılacak her süreci adı ve PID'iyle gösterir (S-02, L1).
+    #[test]
+    fn zincir_onayinda_surec_listesi_gorunur() {
+        let mut vekil = zincir_adimi("vekil_temizle", None, true);
+        vekil.adaylar = vec![
+            SurecKimligi::test_icin(4120, "chrome.exe", 1_700_000_000),
+            SurecKimligi::test_icin(5300, "Code.exe", 1_700_000_100),
+        ];
+        let islem = BekleyenIslem::Zincir {
+            girdi: "sistemi kontrol et ve temizle".into(),
+            plan: vec![
+                zincir_adimi("sistem_kontrol", Some(AracKomut::SistemDurumu), false),
+                vekil,
+            ],
+        };
+        let pencere = islem.onay_penceresi();
+        let adim = &pencere.adimlar[1];
+        assert!(adim.ozet.contains("chrome.exe (PID 4120)"), "{}", adim.ozet);
+        assert!(adim.ozet.contains("Code.exe (PID 5300)"), "{}", adim.ozet);
+        let tam = &adim
+            .tam_metin
+            .as_ref()
+            .expect("süreç listesi tam metinde")
+            .metin;
+        assert_eq!(tam, "chrome.exe (PID 4120)\nCode.exe (PID 5300)");
+        assert!(pencere.adimlar[0].tam_metin.is_none());
+    }
+
+    #[test]
+    fn bos_aday_listesi_pencerede_belirtilir() {
+        let islem = BekleyenIslem::Zincir {
+            girdi: "sistemi kontrol et ve temizle".into(),
+            plan: vec![zincir_adimi("vekil_temizle", None, true)],
+        };
+        let pencere = islem.onay_penceresi();
+        assert!(
+            pencere.adimlar[0].ozet.contains("bulunamadı"),
+            "{}",
+            pencere.adimlar[0].ozet
+        );
+        assert!(pencere.adimlar[0].tam_metin.is_none());
     }
 
     #[test]

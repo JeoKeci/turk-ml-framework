@@ -299,8 +299,8 @@ struct TurkSistemGui {
     // TÜRK proaktif vekil (tokio mpsc — çift yönlü)
     kritik_yuk: bool,
     vekil_onay_bekliyor: bool,
-    /// Onaylanırsa sonlandırılacak süreçler (PID, ad)
-    vekil_adaylari: Vec<(u32, String)>,
+    /// Onaylanırsa sonlandırılacak süreçler (PID + ad + başlangıç zamanı)
+    vekil_adaylari: Vec<turk_sistem::otomasyon::SurecKimligi>,
     vekil_otonom_mod: bool,
     /// Otonom modu açmadan önce gösterilen onay penceresi
     vekil_otonom_onay_penceresi: bool,
@@ -672,7 +672,7 @@ impl TurkSistemGui {
         self.vekil_onay_bekliyor = false;
         let adlar = secili
             .iter()
-            .map(|(pid, ad)| format!("{ad} (PID {pid})"))
+            .map(ToString::to_string)
             .collect::<Vec<_>>()
             .join(", ");
         let _ = self

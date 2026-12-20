@@ -29,7 +29,6 @@ use turk_sistem::rehber::{self, TurHedefi};
 use turk_sistem::{
     cpu_kullanim_guncelle, konusmayi_metne_cevir, whisper_hazir_mi, Kulak, SesSinyal, SistemVekili,
     TurkSistem, VekilKomut, VekilOlay, TURK_VEKIL_ADAYSIZ_MESAJ, TURK_VEKIL_OPTIMIZE_MESAJ,
-    TURK_VEKIL_UYARI_MESAJ,
 };
 
 const ZINCIR_MUHUR_METIN: &str =
@@ -305,6 +304,8 @@ struct TurkSistemGui {
     kritik_yuk: bool,
     /// Vekil'in sonlandırmayı önerdiği süreçlerin onay isteği (onay bekleniyorsa)
     vekil_istek: Option<OnayIstegi>,
+    /// Sohbette `sohbet_metni()` ile gösterilmiş Vekil isteğinin kimliği
+    vekil_sohbette_gosterilen: Option<OnayKimligi>,
     vekil_otonom_mod: bool,
     /// Otonom yetki isteği: varsa onay penceresi açıktır
     vekil_otonom_istek: Option<OnayIstegi>,
@@ -439,6 +440,7 @@ impl TurkSistemGui {
             ses_rx: None,
             kritik_yuk: false,
             vekil_istek: None,
+            vekil_sohbette_gosterilen: None,
             vekil_otonom_mod: false,
             vekil_otonom_istek: None,
             onay_bekleyen: ekranlar::onay_onizlemesi(),
@@ -599,18 +601,25 @@ impl TurkSistemGui {
                     istek,
                 }) => {
                     self.kritik_yuk = true;
-                    let uyari = if istek.is_some() {
-                        TURK_VEKIL_UYARI_MESAJ
-                    } else {
-                        TURK_VEKIL_ADAYSIZ_MESAJ
+                    // Liste kütüphanenin metniyle sohbette gösterilir; «evet» yalnız bu
+                    // gösterilen isteğe bağlanabilir (ADR-0012 §2).
+                    let uyari = match istek.as_ref().and_then(OnayIstegi::sohbet_metni) {
+                        Some(metin) => {
+                            format!("[TÜRK Uyarısı]: sistemde yüksek yük tespit ettim. {metin} 🚨")
+                        }
+                        None => TURK_VEKIL_ADAYSIZ_MESAJ.to_string(),
                     };
+                    self.vekil_sohbette_gosterilen = istek
+                        .as_ref()
+                        .filter(|i| i.sohbet_metni().is_some())
+                        .map(OnayIstegi::kimlik);
                     self.vekil_istek = istek;
                     self.log_ekle(format!(
                         "🚨 YÜKSEK YÜK — CPU:{cpu:.0}% RAM:{ram:.0}% Disk:{disk:.0}%"
                     ));
                     {
                         let mut g = self.sohbet.lock().expect("sohbet");
-                        g.push(("TÜRK".into(), uyari.into()));
+                        g.push(("TÜRK".into(), uyari));
                     }
                     ctx.request_repaint();
                 }
@@ -619,6 +628,7 @@ impl TurkSistemGui {
                         self.kritik_yuk = false;
                         // Yük geçti: bekleyen öneri artık geçersiz; düşürülür, yürütülmez.
                         self.vekil_istek = None;
+                        self.vekil_sohbette_gosterilen = None;
                         self.log_ekle("▸ Sistem yükü normale döndü.");
                         ctx.request_repaint();
                     }
@@ -648,10 +658,40 @@ impl TurkSistemGui {
             VekilMetinKarari::OtonomAnlasilmadi => self.log_ekle(
                 "▸ [TÜRK Vekil] Otonom mod komutu anlaşılmadı: «vekil otonom aç» ya da «vekil otonom kapat» yaz.",
             ),
-            VekilMetinKarari::SonlandirmaOnayi if self.vekil_istek.is_some() => {
-                self.vekil_sonlandirmayi_onayla(OnayKaynagi::Sohbet);
-            }
             _ => {}
+        }
+    }
+
+    /// Sohbette «evet»: karar kütüphanede (`sohbet_onay_karari`). Mesaj onay olarak
+    /// tüketildiyse (onaylandı ya da belirsiz olduğu için soruldu) `true`.
+    fn sohbet_onayi_isle(&mut self, metin: &str) -> bool {
+        use turk_sistem::otomasyon::{sohbet_onay_karari, SohbetKarari};
+        let gosterilen: Vec<OnayKimligi> = self.vekil_sohbette_gosterilen.into_iter().collect();
+        let bekleyen: Vec<OnayKimligi> = self
+            .vekil_istek
+            .as_ref()
+            .map(OnayIstegi::kimlik)
+            .into_iter()
+            .collect();
+        match sohbet_onay_karari(metin, &gosterilen, &bekleyen) {
+            SohbetKarari::Onayla(kimlik) => {
+                if self.vekil_istek.as_ref().map(OnayIstegi::kimlik) == Some(kimlik) {
+                    self.vekil_sonlandirmayi_onayla(OnayKaynagi::Sohbet);
+                }
+                true
+            }
+            SohbetKarari::Belirsiz => {
+                if let Ok(mut g) = self.sohbet.lock() {
+                    g.push((
+                        "TÜRK".into(),
+                        "Birden fazla onay bekliyor; hangisini onayladığın belli değil, hiçbirini \
+                         çalıştırmadım. Onayı ilgili pencereden ya da panelden ver."
+                            .into(),
+                    ));
+                }
+                true
+            }
+            SohbetKarari::Yok => false,
         }
     }
 
@@ -690,6 +730,7 @@ impl TurkSistemGui {
     }
 
     fn vekil_sonlandirmayi_onayla(&mut self, kaynak: OnayKaynagi) {
+        self.vekil_sohbette_gosterilen = None;
         let Some(istek) = self.vekil_istek.take() else {
             return;
         };
@@ -709,6 +750,7 @@ impl TurkSistemGui {
     }
 
     fn vekil_sonlandirmayi_reddet(&mut self) {
+        self.vekil_sohbette_gosterilen = None;
         if let Some(istek) = self.vekil_istek.take() {
             istek.reddet(OnayKaynagi::Pencere, ISTEMCI);
         }
@@ -855,6 +897,11 @@ impl TurkSistemGui {
 
         if rehber::rehber_komutu_mu(&metin) {
             self.alana_git(Alan::Rehber);
+        }
+
+        if self.sohbet_onayi_isle(&metin) {
+            // Onay olarak tüketilen mesaj asistana ayrıca gönderilmez (ADR-0012 §2).
+            return;
         }
 
         self.vekil_komut_isle(&metin);

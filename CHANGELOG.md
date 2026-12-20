@@ -92,6 +92,17 @@ Son yayımlanan sürüm [0.4.0]'dır.
   isteğin kimliğini ve kanalını (`pencere` / `sohbet`) yazar; `TurkSistem::reddet` de kanal
   alır. Denetim kaydındaki geçici `kaynak: "bilinmiyor"` kalktı. Denetim bulgusu S-01,
   ADR-0012 adım 4.
+- **Kokpit: sohbette «evet» yalnız gösterilmiş listeyi onaylıyor; asistana ayrıca gitmiyor
+  (davranış değişikliği)** — Vekil uyarısı sohbette süreç listesini göstermiyordu, «evet» o
+  an bekleyen listeyi onaylıyordu ve aynı mesaj asistana da gidiyordu. Artık uyarı her
+  sürecin adını ve PID'ini kütüphanenin metniyle (`OnayIstegi::sohbet_metni`) gösteriyor.
+  Karar kütüphanedeki tek fonksiyonda (`otomasyon::sohbet_onay_karari`): yalnız onay
+  sözcüklerinden oluşan mesaj, sohbette gösterilmiş ve hâlâ bekleyen tek bir isteği onaylar;
+  birden fazlası bekliyorsa hiçbiri onaylanmaz. Onay olarak tüketilen mesaj asistana
+  gönderilmez. Sohbet onayı yalnız süreç listeleri için açık; dosya yazan ya da komut
+  çalıştıran planlar pencereye bağlı. `VekilMetinKarari::SonlandirmaOnayi` ve
+  `TURK_VEKIL_UYARI_MESAJ` kaldırıldı. SECURITY.md güven modeli güncellendi. Denetim bulgusu
+  S-01, ADR-0012 adım 5.
 
 ### Added
 

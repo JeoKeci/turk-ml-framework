@@ -21,7 +21,9 @@ pub use derleyici::{CargoCheckSonuc, DerlemeHatasi};
 pub use guvenlik::Onay;
 pub use kod_ustasi::{dosya_oku as kod_dosya_oku, MERHABA_DUNYA_RS};
 pub use notlar::{hafiza_tara, hafiza_tara_ozet, notlari_listele, HafizaEslesme, HafizaMerkezi};
-pub use onay::{OnayIstegi, OnayKaynagi, OnayKimligi, OnaylanmisIstek};
+pub use onay::{
+    sohbet_onay_karari, OnayIstegi, OnayKaynagi, OnayKimligi, OnaylanmisIstek, SohbetKarari,
+};
 pub use refaktor::{
     proje_geneli_tara, REFAKTOR_BAGIMLI_TARAMA, REFAKTOR_BASARI, REFAKTOR_BASLANGIC,
 };
@@ -31,6 +33,6 @@ pub use sistem::{
 };
 pub use vekil::{
     surec_adaylari, vekil_metin_karari, SistemVekili, SurecKimligi, VekilKomut, VekilMetinKarari,
-    VekilOlay, TURK_VEKIL_ADAYSIZ_MESAJ, TURK_VEKIL_OPTIMIZE_MESAJ, TURK_VEKIL_UYARI_MESAJ,
+    VekilOlay, TURK_VEKIL_ADAYSIZ_MESAJ, TURK_VEKIL_OPTIMIZE_MESAJ,
 };
 pub use web::{canli_hava_durumu_cek, hava_sorgusu_mu, sehir_ayikla};

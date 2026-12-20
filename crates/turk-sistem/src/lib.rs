@@ -21,7 +21,6 @@ pub use otomasyon::{
     arac_calistir, canli_hava_durumu_cek, cpu_kullanim_guncelle, cpu_kullanim_oku,
     dosyalari_listele, sistem_durumu, AracCagrisiJson, AracKomut, Onay, SistemDurumu, SistemVekili,
     VekilKomut, VekilOlay, TURK_VEKIL_ADAYSIZ_MESAJ, TURK_VEKIL_OPTIMIZE_MESAJ,
-    TURK_VEKIL_UYARI_MESAJ,
 };
 
 pub use ses::{

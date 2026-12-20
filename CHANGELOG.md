@@ -5,6 +5,11 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+Bu dosyadaki köşeli parantezli başlıklar paket (crate) sürümleridir. Girdilerde parantez
+içinde geçen yol haritası etiketleri ("(0.7.3)", "(0.7.4)" gibi) bir iş aşamasını gösterir;
+sürüm ya da yayın iddiası değildir ([ADR 0001](docs/adr/0001-yol-haritasi-ve-crate-surumleri.md)).
+Son yayımlanan sürüm [0.4.0]'dır.
+
 ## [Unreleased]
 
 ### Security
@@ -569,7 +574,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   çalışma yolu tarafından kullanılmayan eski komut ağacı. `.turk` dosyaları `turk::betik`
   ile çalışır
 
-## [0.5.0] — 2026-12-14
+## [0.5.0] — yayımlanmadı (manifest sürümü, 2026-12-14)
+
+> **Yayımlanmadı.** Bu numara `Cargo.toml` ve Python dosyalarına yazıldı, ama `v0.5.0` Git
+> etiketi, GitHub sürümü, crates.io ya da PyPI kaydı oluşturulmadı (denetim: 20 Aralık 2026).
+> Aşağıdaki değişiklikler yalnızca kaynak kodda bulunur; son yayımlanan sürüm [0.4.0]'dır.
+> "PyPI wheel'i" maddesi yayın hattının hazırlandığını anlatır, paketin yayımlandığını değil.
 
 ### Added
 
@@ -674,4 +684,5 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - PII sanitize, sıkılaştırılmış `.gitignore`, korumalı model/checkpoint yolları
 
+[0.4.0]: https://github.com/SphereXLabs/turk-ml-framework/releases/tag/v0.4.0
 [0.3.0]: https://github.com/SphereXLabs/turk-ml-framework/releases/tag/v0.3.0

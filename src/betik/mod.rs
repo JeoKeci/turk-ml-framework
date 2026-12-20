@@ -69,11 +69,13 @@ use std::fmt;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
+pub use bicim::bicimle;
 pub use cozumle::anlamsal_denetle;
 use nesne::Nesne;
 use tip::Tip;
 
 mod ayristirici;
+mod bicim;
 mod cozumle;
 mod modul;
 mod nesne;
@@ -3957,6 +3959,22 @@ işlev topla_(l, ek) {
     }
 
     /// Bulanık test: rastgele ve bozulmuş kaynaklarda ayrıştırıcı paniklemez.
+    /// Biçimlendirici geçerli her kaynakta anlamı korur (iç doğrulaması hiç
+    /// başarısız olmaz) ve ikinci kez çalıştırıldığında bir şey değiştirmez.
+    fn bicim_bulanik_denetle(kaynak: &str) {
+        match bicimle(kaynak) {
+            Ok(bicimli) => assert_eq!(
+                bicimle(&bicimli).expect("biçimli çıktı yeniden biçimlenmeli"),
+                bicimli,
+                "biçimlendirici kararlı değil:\n{kaynak}"
+            ),
+            Err(e) => assert!(
+                !e.to_string().contains("iç hatası"),
+                "biçimlendirici anlamı değiştirdi ({e}):\n{kaynak}"
+            ),
+        }
+    }
+
     fn bulanik(tekrar: usize, tohum: u64) {
         use rand::{Rng, SeedableRng};
         let mut g = rand::rngs::StdRng::seed_from_u64(tohum);
@@ -4077,10 +4095,11 @@ işlev topla_(l, ek) {
                 let _ = sozdizimi_denetle(&kaynak);
                 let _ = blok_acik_mi(&kaynak);
                 let _ = anlamsal_denetle(&kaynak, None);
+                bicim_bulanik_denetle(&kaynak);
             });
             assert!(
                 sonuc.is_ok(),
-                "ayrıştırıcı ya da denetim paniğe girdi:\n{kaynak}"
+                "ayrıştırıcı, denetim ya da biçimlendirici paniğe girdi:\n{kaynak}"
             );
         }
     }

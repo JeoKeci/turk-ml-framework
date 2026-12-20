@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **`turk bicimle` biçimlendirici (0.7.4)** — `.turk` dosyalarının girintisini (4 boşluk),
+  sözcükler arasındaki boşlukları ve boş satırlarını düzenler; dosyaları ya da klasörleri
+  yerinde biçimlendirir, `--denetle` ile yazmadan denetler ve biçimsiz dosya varsa 1 ile
+  çıkar. Sözcük tabanlıdır: sözcükler, satır yapısı ve yorumlar korunur; model komutlarının
+  argümanlarının içine dokunulmaz. Her çalıştırmada sözcük dizisinin değişmediği denetlenir,
+  sözdizimi hatası olan dosya değiştirilmez, yazma geçici dosya üzerinden yapılır. CI,
+  örneklerin biçimli olduğunu denetler. Ayrıntılar: `docs/dil_referansi.md` «Biçimlendirme».
 - **Kokpit: çalışma alanları ve tasarım dili** — masaüstü Kokpit tek ekrana sıkışmış üç panel
   yerine solda gezinme çubuğu olan yedi ekrana ayrıldı: Ana sayfa (kaynak kartları, hızlı
   eylemler, son etkinlik, son eğitim ve notlar), Eğitim Stüdyosu, Asistan, Sistem (kaynaklar,

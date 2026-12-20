@@ -85,6 +85,36 @@ turk denetle dosya.turk    # ya da: turk check dosya.turk — eğitmeden doğrul
 Etkileşimli kabuk: `turk repl`. `{` ile açılan bloklar kapanana kadar satır toplanır;
 değişkenler ve işlevler oturum boyunca kalır.
 
+
+## Biçimlendirme
+
+```bash
+turk bicimle dosya.turk              # dosyayı yerinde biçimlendirir
+turk bicimle examples/               # klasördeki bütün .turk / .türk dosyaları
+turk bicimle --denetle examples/     # yazmaz; biçimsiz dosya varsa çıkış kodu 1 (CI için)
+```
+
+`turk bicimle` kodun sözcüklerine ve satır yapısına dokunmaz; yalnızca düzeni değiştirir:
+
+- **Girinti**: her açık `{`, `(` ya da `[` için 4 boşluk; sekmeler boşluğa çevrilir.
+- **Boşluklar**: işleçlerin iki yanında bir boşluk (`x = a + b`, `a >= 1 && b`), virgülden
+  ve `:` işaretinden sonra bir boşluk, ayraçların içinde boşluk yok (`f(x, [1, 2])`).
+  Tekli eksi ve `!` bitişik yazılır (`-x`, `!bitti`). Çağrı argümanlarındaki `=` bitişiktir
+  (`Katman.Yogun(1, aktivasyon="sigmoid")`), atamada ve `yapı` alan varsayılanlarında değil.
+- **Boş satırlar**: art arda boş satırlar teke iner; dosyanın başındaki ve sonundaki, `{`
+  sonrasındaki ve `}` öncesindeki boş satırlar silinir. Dosya tek bir satır sonuyla biter;
+  Windows satır sonu (`\r\n`) kullanan dosyada `\r\n` korunur.
+- **Yorumlar** olduğu yerde kalır; satır sonundaki boşluklar silinir.
+
+Uzun satırlar bölünmez, kısa satırlar birleştirilmez. Model komutlarının argümanlarının içi
+(`katman_ekle(yogun(2,8, "relu"))`, `VERI_YUKLE: ...`) eski biçimde metin olarak okunabildiği
+için olduğu gibi bırakılır; yalnızca parantezlerin hemen içindeki boşluklar kırpılır.
+
+Sözdizimi hatası olan dosya biçimlendirilmez ve değiştirilmez (hata `turk denetle` gibi
+satır ve sütunla gösterilir). Her biçimlendirmeden sonra sözcük dizisinin, yorumların ve
+model komutu argümanlarının aynı kaldığı denetlenir; aynı değilse dosyaya yazılmaz. Dosya
+önce aynı klasörde geçici bir dosyaya yazılıp sonra özgün dosyanın yerine taşınır.
+
 ## Değişkenler ve ifadeler
 
 ```turk

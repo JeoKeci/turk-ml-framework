@@ -97,6 +97,13 @@ jobs:
             echo "::endgroup::"
           done < <(find examples model_zoo -name '*.turk' -not -path 'examples/taslak/*' | sort)
           exit $hata
+      # Aynı dosyalar biçimli olmalı (turk bicimle ile düzeltilir)
+      - name: Check .turk formatting
+        shell: bash
+        run: |
+          set -euo pipefail
+          find examples model_zoo -name '*.turk' -not -path 'examples/taslak/*' -print0 \
+            | sort -z | xargs -0 cargo run --locked --quiet -- bicimle --denetle
 
   # GPU arka ucu (cuBLAS, çalışma anında dinamik yüklenir) her işletim
   # sisteminde CUDA kurulmadan derlenir. CI makinelerinde NVIDIA GPU yoktur:

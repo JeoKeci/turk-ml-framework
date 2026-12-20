@@ -684,7 +684,7 @@ impl TurkSistemGui {
     fn vekil_sonlandirmayi_reddet(&mut self) {
         self.vekil_adaylari.clear();
         self.vekil_onay_bekliyor = false;
-        turk_sistem::otomasyon::guvenlik::denetim_kaydet("reddedildi", "vekil", "");
+        turk_sistem::otomasyon::guvenlik::istemci_olayi_kaydet("reddedildi", "vekil", "");
         self.log_ekle("▸ [TÜRK Vekil] Sonlandırma reddedildi; hiçbir süreç kapatılmadı.");
     }
 

@@ -335,6 +335,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   kapatıldı. Onaysız denemeler hata verir ve denetim kaydına `engellendi` olarak düşer
   ([ADR-0011](docs/adr/0011-otomasyon-onay-siniri.md)).
 
+- **Kokpit onay penceresi uzun ve çok adımlı işlemlerde kullanılabilir** — zincirde her adımın
+  tam metni (yazılacak dosya, kabuk komutu) artık kendi özetinin altında, «3. adımın tam metni ·
+  40 satır · 1.950 karakter» başlıklı ayrı bir kaydırma kutusunda; uzun bir dosya sonraki adımları
+  aşağı itmiyor. Tam metin yine hiç kısaltılmıyor, ama yalnız görünen satırlar çiziliyor: 2 MB,
+  satır sonu olmayan içerik ya da 20.000 satırlık dosya pencereyi dondurmuyor. Pencere ekran
+  boyutuna uyuyor (1100×700'de de «Onayla / Reddet» görünür). Komut ya da içerikte satır başı,
+  sıfır genişlikli ya da yazı yönünü değiştiren karakter (ör. U+202E) varsa `⟦U+202E⟧` biçiminde
+  görünür yapılıyor ve uyarı çıkıyor; kısa komutlarda da. Hata ayıklama derlemesinde
+  `TURK_ONAY_ONIZLEME=zincir|uzun` ile pencere örnek içerikle açılıyor (görsel deneme için;
+  hiçbir şey çalıştırılmaz).
+- **Denetim kaydı eşzamanlı yazımda bozulabiliyordu** — aynı anda kayıt düşen iş parçacıklarının
+  satırları birbirine karışıp geçersiz JSON üretebiliyordu; her satır artık tek parça ve sırayla
+  yazılıyor.
 - **Softmax / sigmoid + çapraz entropi: kendinden emin yanlış tahminde gradyan kayboluyordu** —
   kayıp olasılığı 1e-7'de kırpıp `−y/p` döndürüyor, softmax Jacobian'ı (ya da sigmoid türevi)
   bunu kırpılmamış `p` ile çarpıyordu. Doğru sınıfın olasılığı 1e-7'nin altına düşünce (logit

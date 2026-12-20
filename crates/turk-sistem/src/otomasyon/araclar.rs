@@ -21,6 +21,12 @@ fn ozette_kisalir(m: &str) -> bool {
     m.chars().count() > OZET_SINIRI
 }
 
+/// Kısa komut da görünmez ya da yön değiştiren karakter içeriyorsa onay penceresinde tam
+/// metin kutusunda, uyarıyla gösterilir.
+fn tam_metin_gerekir(m: &str) -> bool {
+    ozette_kisalir(m) || crate::asistan::onay_penceresi::gizli_karakter_var(m)
+}
+
 /// LLM'den beklenen JSON araç çağrısı
 #[derive(Debug, Clone, Deserialize)]
 pub struct AracCagrisiJson {
@@ -184,8 +190,8 @@ impl AracKomut {
     /// içerik. Onay penceresinde özetin altında kısaltılmadan gösterilir.
     pub fn onay_ayrintisi(&self) -> Option<&str> {
         match self {
-            Self::TerminalKomut { komut } if ozette_kisalir(komut) => Some(komut.as_str()),
-            Self::ProjeRefaktor { istek, .. } if ozette_kisalir(istek) => Some(istek.as_str()),
+            Self::TerminalKomut { komut } if tam_metin_gerekir(komut) => Some(komut.as_str()),
+            Self::ProjeRefaktor { istek, .. } if tam_metin_gerekir(istek) => Some(istek.as_str()),
             Self::DosyaYaz { icerik, .. }
             | Self::DosyaOlustur { icerik, .. }
             | Self::KodYaz { icerik, .. } => Some(icerik.as_str()),
@@ -1008,6 +1014,10 @@ mod tests {
         assert!(!arac.kok_sinirina_bagli());
         let kisa = AracKomut::TerminalKomut { komut: "ls".into() };
         assert_eq!(kisa.onay_ayrintisi(), None);
+        let gizli = AracKomut::TerminalKomut {
+            komut: "ls\u{202E}fr- mr".into(),
+        };
+        assert_eq!(gizli.onay_ayrintisi(), Some("ls\u{202E}fr- mr"));
         assert_eq!(AracKomut::SistemDurumu.onay_ayrintisi(), None);
     }
 

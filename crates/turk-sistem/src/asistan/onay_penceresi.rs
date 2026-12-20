@@ -120,22 +120,30 @@ pub fn gizli_karakter_var(m: &str) -> bool {
         .any(|c| c == '\r' || (c != '\n' && c != '\t' && gizli_karakter_mi(c)))
 }
 
+/// Denetim karakterleri ve Unicode'un «Default_Ignorable_Code_Point» kümesi: çizilmeyen,
+/// yazı yönünü değiştiren ya da harfleri birleştiren karakterler. Bunlar bir komutun ekranda
+/// olduğundan farklı görünmesini sağlayabilir (ör. `r\u{034F}m` → «rm»).
 fn gizli_karakter_mi(c: char) -> bool {
     c.is_control()
         || matches!(
             c,
-            '\u{00AD}'                  // yumuşak tire
-            | '\u{061C}'                // Arapça harf işareti (yön)
-            | '\u{115F}' | '\u{1160}'   // Hangul dolgu
-            | '\u{180E}'                // Moğolca ünlü ayırıcı
-            | '\u{200B}'..='\u{200F}'   // sıfır genişlik, LRM/RLM
-            | '\u{202A}'..='\u{202E}'   // yön gömme / geçersiz kılma
-            | '\u{2060}'..='\u{2064}'   // kelime birleştirici, görünmez işleçler
-            | '\u{2066}'..='\u{206F}'   // yön yalıtma ve eski biçim karakterleri
-            | '\u{3164}'                // Hangul dolgu
-            | '\u{FEFF}'                // BOM / sıfır genişlik bölünmez boşluk
-            | '\u{FFF9}'..='\u{FFFB}'   // ara metin işaretleri
-            | '\u{E0000}'..='\u{E007F}' // etiket karakterleri
+            '\u{00AD}'                    // yumuşak tire
+            | '\u{034F}'                  // birleştirici grafem bağlayıcı
+            | '\u{061C}'                  // Arapça harf işareti (yön)
+            | '\u{115F}' | '\u{1160}'     // Hangul dolgu
+            | '\u{17B4}' | '\u{17B5}'     // Kmer ünlü doğal
+            | '\u{180B}'..='\u{180F}'     // Moğolca serbest değişke seçiciler, ünlü ayırıcı
+            | '\u{200B}'..='\u{200F}'     // sıfır genişlik, LRM/RLM
+            | '\u{202A}'..='\u{202E}'     // yön gömme / geçersiz kılma
+            | '\u{2060}'..='\u{206F}'     // kelime birleştirici, görünmez işleçler, yön yalıtma
+            | '\u{3164}'                  // Hangul dolgu
+            | '\u{FE00}'..='\u{FE0F}'     // değişke seçiciler
+            | '\u{FEFF}'                  // BOM / sıfır genişlik bölünmez boşluk
+            | '\u{FFA0}'                  // yarım genişlik Hangul dolgu
+            | '\u{FFF0}'..='\u{FFFB}'     // atanmamış özel alan, ara metin işaretleri
+            | '\u{1BCA0}'..='\u{1BCA3}'   // stenografi biçim denetimleri
+            | '\u{1D173}'..='\u{1D17A}'   // müzik biçim denetimleri
+            | '\u{E0000}'..='\u{E0FFF}'   // etiketler ve değişke seçici eki
         )
 }
 
@@ -294,6 +302,22 @@ mod tests {
         assert!(!gizli_karakter_var("satır 1\n\tsatır 2 — çğışöü 🚀"));
         assert!(gizli_karakter_var("ls\u{200B}"));
         assert!(gizli_karakter_var("ls\r"));
+        // Default_Ignorable_Code_Point örnekleri: hiçbiri işaretsiz geçmez.
+        for c in [
+            '\u{034F}',
+            '\u{17B4}',
+            '\u{180B}',
+            '\u{2065}',
+            '\u{FE0F}',
+            '\u{FFA0}',
+            '\u{1BCA0}',
+            '\u{1D173}',
+            '\u{E0100}',
+        ] {
+            let m = format!("r{c}m");
+            assert!(gizli_karakter_var(&m), "U+{:04X}", c as u32);
+            assert_eq!(gorunur_metin(&m).0, format!("r⟦U+{:04X}⟧m", c as u32));
+        }
         assert_eq!(m, "satır 1\n    satır 2 — çğışöü 🚀");
     }
 

@@ -5,6 +5,62 @@
 //! - üzerine yazılan kaynak dosyanın önce yedeği alınır;
 //! - kabuk ve cargo komutları zaman aşımıyla çalışır;
 //! - her onay, ret, çalıştırma ve engelleme denetim kaydına (JSON satırları) yazılır.
+//!
+//! ## Onay sınırı: derleyici kanıtı
+//!
+//! Aşağıdaki çağrıların hiçbiri crate dışından derlenmez (ADR-0011, ADR-0012). Bu
+//! örnekler `compile_fail` doctest'leridir; biri derlenmeye başlarsa test kırmızıya döner.
+//! Hata kodunun doğru olduğu (E0603/E0624/E0451/E0425) ayrıca kanıt crate'iyle denetlenir.
+//!
+//! CF-1: `Onay` crate dışında üretilemez.
+//!
+//! ```compile_fail
+//! let _ = turk_sistem::Onay::kullanici_onayladi();
+//! ```
+//!
+//! CF-2: `Onay` alan yazımıyla da kurulamaz.
+//!
+//! ```compile_fail
+//! let _ = turk_sistem::Onay { _ozel: () };
+//! ```
+//!
+//! CF-3: kabuk komutu onaysız başlatılamaz.
+//!
+//! ```compile_fail
+//! let _ = turk_sistem::otomasyon::sistem::surec_baslat("echo x");
+//! ```
+//!
+//! CF-4: süreç sonlandırma yolu dışarıya kapalıdır.
+//!
+//! ```compile_fail
+//! let _ = turk_sistem::otomasyon::vekil::os_seviyesi_kontrol;
+//! ```
+//!
+//! CF-5: dosya yazımı dışarıya kapalıdır.
+//!
+//! ```compile_fail
+//! let _ = turk_sistem::otomasyon::kod_ustasi::dosya_yaz("a", "b");
+//! ```
+//!
+//! CF-6: proje refaktörü dışarıya kapalıdır.
+//!
+//! ```compile_fail
+//! let _ = turk_sistem::otomasyon::refaktor::proje_refaktor_yurut("a", "b");
+//! ```
+//!
+//! CF-7: otonom mod pencere ve kayıt olmadan açılamaz (ADR-0012).
+//!
+//! ```compile_fail
+//! turk_sistem::SistemVekili::otonom_mod_ayarla(true);
+//! ```
+//!
+//! CF-8: yazma kökleri crate dışından genişletilemez (ADR-0012).
+//!
+//! ```compile_fail
+//! let mut ayar = turk_sistem::otomasyon::guvenlik::ayar();
+//! ayar.izinli_kokler = vec![std::path::PathBuf::from("/")];
+//! turk_sistem::otomasyon::guvenlik::ayar_degistir(ayar);
+//! ```
 
 use super::sistem::{proje_kok_dizini, turk_sistem_veri_dizini};
 use std::io::{Read, Write};

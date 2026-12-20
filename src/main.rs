@@ -44,6 +44,7 @@ const KULLANIM: &str = r#"
     turk run    <dosya.turk>              — .turk dosyasını çalıştır
     turk check  <dosya.turk>              — katman/veri uyumunu eğitimsiz doğrula
     turk check  --kati <dosya.turk>       — uyarılar da hata sayılsın (CI için)
+    turk check  --json <dosya.turk>       — hata ve uyarıları JSON olarak ver (editörler için)
     turk bicimle <dosya|klasör>...        — .turk dosyalarını biçimlendir (yerinde)
     turk bicimle --denetle <yol>...       — yalnızca denetle; biçimsiz dosya varsa çıkış 1
     turk export <model.json> [cikti]      — ONNX JSON dışa aktar
@@ -123,6 +124,7 @@ fn run() -> Result<()> {
         // ── turk check <dosya> ─────────────────────────────────────────────
         Some("check") | Some("denetle") => {
             let kati = args[2..].iter().any(|a| a == "--kati" || a == "--katı");
+            let json = args[2..].iter().any(|a| a == "--json");
             let dosya = args[2..]
                 .iter()
                 .find(|a| !a.starts_with("--"))
@@ -131,13 +133,15 @@ fn run() -> Result<()> {
                         "Dosya yolu belirtilmedi. Örnek: turk check examples/proje.turk".into(),
                     )
                 })?;
-            if let Some(s) = args[2..]
-                .iter()
-                .find(|a| a.starts_with("--") && !matches!(a.as_str(), "--kati" | "--katı"))
-            {
+            if let Some(s) = args[2..].iter().find(|a| {
+                a.starts_with("--") && !matches!(a.as_str(), "--kati" | "--katı" | "--json")
+            }) {
                 return Err(TurkError::SyntaxError(format!(
-                    "Bilinmeyen 'turk denetle' seçeneği: '{s}'. Geçerli: --kati"
+                    "Bilinmeyen 'turk denetle' seçeneği: '{s}'. Geçerli: --kati, --json"
                 )));
+            }
+            if json {
+                return dosyayi_kontrol_et_json(dosya, kati);
             }
             dosyayi_kontrol_et(dosya, kati)
         }
@@ -484,9 +488,7 @@ fn dosyayi_kontrol_et(dosya_yolu: &str, kati: bool) -> Result<()> {
     );
     println!("  \x1b[90m{}\x1b[0m", "─".repeat(54));
 
-    // Uyarılar (linter) çıkış kodunu değiştirmez; `--kati` ile hata sayılır.
-    // Sözdizimi hatasında boş kalır: hata aşağıda gösterilir.
-    let uyarilar = betik::uyarilar(&icerik).unwrap_or_default();
+    let (uyarilar, sonuc) = statik_analiz(yol, &icerik);
     for u in &uyarilar {
         eprintln!("  \x1b[33m⚠ Uyarı:\x1b[0m {u}");
         if let Some(k) = konum_ayikla(u) {
@@ -495,20 +497,6 @@ fn dosyayi_kontrol_et(dosya_yolu: &str, kati: bool) -> Result<()> {
             }
         }
     }
-
-    // Önce çalıştırmadan ad ve argüman denetimi; sonra model komutları eğitimsiz işletilir
-    if let Err(e) = betik::anlamsal_denetle(&icerik, Some(yol)) {
-        eprintln!("  \x1b[31m✗ STATİK HATA\x1b[0m");
-        betik_hatasini_goster(&icerik, &e);
-        return Err(e);
-    }
-
-    let mut dil = TurkDil::new();
-    let sonuc = betik::dosya_calistir(&mut dil, yol, &icerik, true, &mut |olay| {
-        if let BetikOlay::KomutBasliyor { satir, kaynak } = olay {
-            info!("[{satir:>3}] ✓ {kaynak}");
-        }
-    });
 
     match sonuc {
         Ok(ozet) => {
@@ -536,6 +524,95 @@ fn dosyayi_kontrol_et(dosya_yolu: &str, kati: bool) -> Result<()> {
             Err(e)
         }
     }
+}
+
+/// `turk denetle`in adımları: uyarılar (linter; çıkış kodunu değiştirmez,
+/// sözdizimi hatasında boş), çalıştırmadan ad ve argüman denetimi, sonra model
+/// komutlarının eğitimsiz işletilmesi.
+fn statik_analiz(yol: &Path, icerik: &str) -> (Vec<String>, Result<betik::BetikOzeti>) {
+    let uyarilar = betik::uyarilar(icerik).unwrap_or_default();
+    let sonuc = betik::anlamsal_denetle(icerik, Some(yol)).and_then(|()| {
+        let mut dil = TurkDil::new();
+        betik::dosya_calistir(&mut dil, yol, icerik, true, &mut |olay| {
+            if let BetikOlay::KomutBasliyor { satir, kaynak } = olay {
+                info!("[{satir:>3}] ✓ {kaynak}");
+            }
+        })
+    });
+    (uyarilar, sonuc)
+}
+
+/// `turk denetle --json`: bulguları stdout'un son satırına tek satırlık JSON olarak yazar:
+/// `{"bulgular":[{"tur":"hata"|"uyari","satir":N|null,"sutun":N|null,"dosya":yol|null,"mesaj":"..."}]}`.
+/// `satir` 1'den başlar; `dosya` yalnızca `kullan` ile alınan dosyadaki bulguda doludur.
+/// Hata varsa (ya da `--kati` ile uyarı varsa) çıkış kodu 1 olur.
+fn dosyayi_kontrol_et_json(dosya_yolu: &str, kati: bool) -> Result<()> {
+    let yol = Path::new(dosya_yolu);
+    let icerik = fs::read_to_string(yol)
+        .map_err(|e| TurkError::IOError(format!("'{dosya_yolu}' okunamadı: {e}")))?;
+    let (uyarilar, sonuc) = statik_analiz(yol, &icerik);
+
+    let mut bulgular: Vec<String> = uyarilar.iter().map(|u| bulgu_json("uyari", u)).collect();
+    let hata_var = sonuc.is_err();
+    if let Err(e) = &sonuc {
+        let mesaj = e.to_string();
+        let konumlu: Vec<&str> = mesaj
+            .lines()
+            .filter(|s| konum_ayikla(s).is_some())
+            .collect();
+        if konumlu.is_empty() {
+            bulgular.push(bulgu_json("hata", &mesaj));
+        } else {
+            bulgular.extend(konumlu.into_iter().map(|s| bulgu_json("hata", s)));
+        }
+    }
+    println!("{{\"bulgular\":[{}]}}", bulgular.join(","));
+
+    if hata_var || (kati && !uyarilar.is_empty()) {
+        // Bulgular JSON'da; insan için ikinci bir hata metni basılmasın
+        HATA_GOSTERILDI.store(true, std::sync::atomic::Ordering::Relaxed);
+        return Err(TurkError::SemanticError("denetim başarısız".into()));
+    }
+    Ok(())
+}
+
+/// Bir bulgu satırını (`[yol] Satır N, sütun M: mesaj`) JSON nesnesine çevirir.
+fn bulgu_json(tur: &str, satir: &str) -> String {
+    let sayi = |n: Option<usize>| n.map_or("null".to_string(), |n| n.to_string());
+    match konum_ayikla(satir) {
+        Some(k) => format!(
+            "{{\"tur\":\"{tur}\",\"satir\":{},\"sutun\":{},\"dosya\":{},\"mesaj\":{}}}",
+            k.satir,
+            sayi(k.sutun),
+            k.yol.map_or("null".to_string(), json_metin),
+            json_metin(k.mesaj)
+        ),
+        None => format!(
+            "{{\"tur\":\"{tur}\",\"satir\":null,\"sutun\":null,\"dosya\":null,\"mesaj\":{}}}",
+            json_metin(satir)
+        ),
+    }
+}
+
+/// JSON metin değeri (tırnaklı, kaçışlı).
+fn json_metin(s: &str) -> String {
+    let mut j = String::with_capacity(s.len() + 2);
+    j.push('"');
+    for c in s.chars() {
+        match c {
+            '"' => j.push_str("\\\""),
+            '\\' => j.push_str("\\\\"),
+            '\n' => j.push_str("\\n"),
+            '\r' => j.push_str("\\r"),
+            '\t' => j.push_str("\\t"),
+            c if (c as u32) < 0x20 || c == '\u{2028}' || c == '\u{2029}' => {
+                j.push_str(&format!("\\u{:04x}", c as u32))
+            }
+            c => j.push(c),
+        }
+    }
+    j.push('"');
+    j
 }
 
 /// `turk bicimle`: dosyaları ve klasörlerdeki `.turk` / `.türk` dosyalarını biçimlendirir.
@@ -811,6 +888,31 @@ fn etkisesimli_mod() -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn json_metin_gecerli_kacislar() {
+        assert_eq!(json_metin("a\"b\\c"), r#""a\"b\\c""#);
+        assert_eq!(
+            json_metin("x\ny\tz\u{1}\u{2028}ğ"),
+            r#""x\ny\tz\u0001\u2028ğ""#
+        );
+    }
+
+    #[test]
+    fn bulgu_json_konumlu_ve_konumsuz() {
+        assert_eq!(
+            bulgu_json("hata", "[ayarlar.turk] Satır 3, sütun 7: 'x' yok"),
+            r#"{"tur":"hata","satir":3,"sutun":7,"dosya":"ayarlar.turk","mesaj":"'x' yok"}"#
+        );
+        assert_eq!(
+            bulgu_json("uyari", "Satır 2: u"),
+            r#"{"tur":"uyari","satir":2,"sutun":null,"dosya":null,"mesaj":"u"}"#
+        );
+        assert_eq!(
+            bulgu_json("hata", "G/Ç hatası: okunamadı"),
+            r#"{"tur":"hata","satir":null,"sutun":null,"dosya":null,"mesaj":"G/Ç hatası: okunamadı"}"#
+        );
+    }
 
     #[test]
     fn test_model_olustur_komutu() {

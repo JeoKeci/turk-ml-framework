@@ -93,6 +93,19 @@ engellemeyen ama büyük olasılıkla istenmeyen koddur; çıkış kodunu deği�
 `turk denetle --kati dosya.turk` uyarı varsa da 1 ile çıkar (CI için; depodaki örnekler
 böyle denetlenir).
 
+Editörler için `turk denetle --json dosya.turk` hata ve uyarıları stdout'un son satırına
+tek satırlık JSON olarak yazar (VS Code eklentisi bunu kullanır,
+[editors/vscode-turk](../editors/vscode-turk/README.md)):
+
+```json
+{"bulgular":[{"tur":"hata","satir":1,"sutun":5,"dosya":null,"mesaj":"Kapanmayan '('"},
+             {"tur":"uyari","satir":3,"sutun":null,"dosya":null,"mesaj":"..."}]}
+```
+
+`satir` ve `sutun` 1'den başlar (sütun karakter olarak sayılır); bilinmiyorsa `null`.
+`dosya` yalnızca `kullan` ile alınan dosyadaki bulguda doludur. Çıkış kodu insan
+çıktısındaki gibidir: hata varsa (ya da `--kati` ile uyarı varsa) 1.
+
 | Uyarı | Örnek | Not |
 | --- | --- | --- |
 | Kullanılmayan yerel değişken | `işlev f() { x = 1 }` | İşlev içinde atanan ad yereldir, aynı adlı globali değiştirmez; uyarı bu yanılgıyı da yakalar. |

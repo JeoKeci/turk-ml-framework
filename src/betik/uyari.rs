@@ -226,7 +226,8 @@ fn govde_adlari<'a>(
     }
 }
 
-/// İfadede okunan adlar. Çağrılan ad da okunmuş sayılır (temkinli).
+/// İfadede okunan adlar. Çağrılan ad okunmuş sayılmaz: çağrı değişkene değil
+/// işlev adına gider (`yazdir = 1` sonrası `yazdir(2)` yerleşik işlevi çağırır).
 fn ifade_adlari(ifade: &Ifade, okunan: &mut HashSet<String>) {
     match ifade {
         Ifade::Sabit(_) => {}
@@ -240,11 +241,10 @@ fn ifade_adlari(ifade: &Ifade, okunan: &mut HashSet<String>) {
             ifade_adlari(b, okunan);
         }
         Ifade::Cagri {
-            ad,
             argumanlar,
             adlandirilmis,
+            ..
         } => {
-            okunan.insert(ad.clone());
             argumanlar.iter().for_each(|i| ifade_adlari(i, okunan));
             adlandirilmis
                 .iter()
@@ -341,6 +341,13 @@ mod tests {
         for k in temiz {
             assert_eq!(u(k), Vec::<String>::new(), "{k}");
         }
+    }
+
+    #[test]
+    fn cagri_adi_degiskeni_okumaz() {
+        let b = u("islev f() {\n    yazdir = 1\n    yazdir(2)\n}\nf()");
+        assert_eq!(b.len(), 1, "{b:?}");
+        assert!(b[0].starts_with("Satır 2: 'yazdir'"), "{b:?}");
     }
 
     #[test]

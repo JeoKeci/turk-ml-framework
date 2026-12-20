@@ -1931,6 +1931,10 @@ impl TurkSistemGui {
                     });
                 });
             match karar {
+                Some(k) if gorunum.onizleme => self.log_ekle(format!(
+                    "ℹ Önizleme kapatıldı ({}): örnek işlem, hiçbir şey çalıştırılmadı.",
+                    if k { "Onayla" } else { "Reddet" }
+                )),
                 Some(true) => self.onay_ver(),
                 Some(false) => self.onay_reddet(),
                 None => self.onay_bekleyen = Some(gorunum),
@@ -2137,6 +2141,8 @@ const TAM_METIN_YUKSEKLIK: f32 = 170.0;
 /// baştan işlenmez.
 pub(crate) struct OnayGorunumu {
     pub(crate) pencere: OnayPenceresi,
+    /// `TURK_ONAY_ONIZLEME` örneği: asistanda bekleyen işlem yok, düğmeler yalnız kapatır.
+    onizleme: bool,
     /// (sütun sayısı, adım başına bölünmüş satırlar)
     bolunmus: Option<(usize, Vec<Vec<String>>)>,
 }
@@ -2145,6 +2151,7 @@ impl OnayGorunumu {
     pub(crate) fn yeni(pencere: OnayPenceresi) -> Self {
         Self {
             pencere,
+            onizleme: false,
             bolunmus: None,
         }
     }
@@ -2203,7 +2210,7 @@ fn onay_adimlarini_ciz(ui: &mut egui::Ui, r: &Renkler, g: &mut OnayGorunumu) {
             ui.label(RichText::new(baslik).small().color(r.metin_ikincil));
             if gizli {
                 ui.label(
-                    RichText::new("⚠ gizli karakter var, ⟦U+…⟧ olarak gösterildi")
+                    RichText::new("⚠ gizli karakter var, ‹U+…› olarak gösterildi")
                         .small()
                         .color(r.uyari),
                 );
@@ -2223,16 +2230,31 @@ fn onay_adimlarini_ciz(ui: &mut egui::Ui, r: &Renkler, g: &mut OnayGorunumu) {
                     .auto_shrink([false, true])
                     .show_rows(ui, satir_yuk, bolum.len(), |ui, aralik| {
                         for s in &bolum[aralik] {
-                            ui.add(
-                                egui::Label::new(
-                                    RichText::new(s).font(yazi_tipi.clone()).color(r.metin),
-                                )
-                                .extend(),
-                            );
+                            ui.add(egui::Label::new(isaretli_satir(s, &yazi_tipi, r)).extend());
                         }
                     });
             });
     }
+}
+
+/// Tam metin satırı: gizli karakter işaretleri (‹U+202E›) uyarı renginde ve zeminle, gerçek
+/// metinden ayırt edilsin diye.
+fn isaretli_satir(s: &str, yazi_tipi: &egui::FontId, r: &Renkler) -> egui::text::LayoutJob {
+    let duz = egui::TextFormat::simple(yazi_tipi.clone(), r.metin);
+    let isaret = egui::TextFormat {
+        color: r.uyari,
+        background: karistir(r.zemin, r.uyari, 0.18),
+        ..duz.clone()
+    };
+    let mut is = egui::text::LayoutJob::default();
+    let mut i = 0;
+    for a in onay_penceresi::isaret_araliklari(s) {
+        is.append(&s[i..a.start], 0.0, duz.clone());
+        is.append(&s[a.clone()], 0.0, isaret.clone());
+        i = a.end;
+    }
+    is.append(&s[i..], 0.0, duz);
+    is
 }
 
 /// Yalnız hata ayıklama derlemesi: `TURK_ONAY_ONIZLEME=zincir|uzun` ile uygulama onay
@@ -2244,7 +2266,9 @@ pub(crate) fn onay_onizlemesi() -> Option<OnayGorunumu> {
     }
     let tur = std::env::var("TURK_ONAY_ONIZLEME").ok()?;
     let islem = onay_penceresi::ornek_islem(&tur)?;
-    Some(OnayGorunumu::yeni(islem.onay_penceresi()))
+    let mut g = OnayGorunumu::yeni(islem.onay_penceresi());
+    g.onizleme = true;
+    Some(g)
 }
 
 /// Önizleme kipi açık mı (tanıtım turu o zaman gösterilmez).

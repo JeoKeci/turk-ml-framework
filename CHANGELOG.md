@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **`turk denetle` uyarıları (linter, 0.7.4)** — hatalardan ayrı, çalışmayı engellemeyen
+  dört uyarı: kullanılmayan yerel değişken (işlev içinde atanıp okunmayan; globali
+  değiştirdiğini sanan atamayı da yakalar), kullanılmayan parametre, `döndür` / `kır` /
+  `devam` sonrasında ulaşılamayan kod ve kendine atama (`x = x`). `_` ile başlayan adlar
+  uyarılmaz. Uyarılar çıkış kodunu değiştirmez; `turk denetle --kati` ile hata sayılır ve CI
+  örnekleri böyle denetler. Ayrıntılar: `docs/dil_referansi.md` «Uyarılar».
 - **`turk bicimle` biçimlendirici (0.7.4)** — `.turk` dosyalarının girintisini (4 boşluk),
   sözcükler arasındaki boşlukları ve boş satırlarını düzenler; dosyaları ya da klasörleri
   yerinde biçimlendirir, `--denetle` ile yazmadan denetler ve biçimsiz dosya varsa 1 ile

@@ -1,6 +1,6 @@
 # ADR-0011: Otomasyon araçlarında derleyiciyle zorlanan onay sınırı
 
-- **Durum:** Accepted
+- **Durum:** Accepted; kısmen [ADR-0012](0012-isleme-bagli-onay.md) ile değiştirildi (`Onay` artık yalnız onaylanmış bir istekten üretilir; Vekil mesajlarından üretim kalkar)
 - **Tarih:** 2026-12-20
 - **Sahip/onay:** Proje sahibi (AetherS), 2026-12-20 tarihli karar: "Onay belgesi + iç fonksiyonları kapat".
 - **Bağlam:** `crates/turk-sistem` içinde kullanıcı onayı yalnızca `AsistanBeyni` akışında uygulanıyordu. Dosya yazan, komut çalıştıran ve süreç sonlandıran fonksiyonlar (`arac_calistir`, `zincir_yurut`, `kod_yaz_uygula`, `proje_refaktor_yurut`, `terminal_komutu_calistir`, `surec_baslat`, `os_seviyesi_kontrol`, `cargo_check_json` …) `pub` ve `lib.rs`'den dışa açıktı; kendileri onay denetlemiyordu. Depodaki çağıranların hepsi onaydan sonra geliyordu, ama sınır yalnızca bir kural olarak duruyordu. Anayasa §5 ve §6B otonom araçların "ortak, merkezi ve atlanamaz" bir politikaya tabi olmasını ister.

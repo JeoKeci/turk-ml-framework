@@ -25,13 +25,13 @@ Kokpit bugün tek istemci, ama CLI ve LSP (ADR-0009'a göre 0.9.x) gibi istemcil
 Onay sınırı şunlara karşı korur:
 - model çıktısı, sohbet metni ya da bir araç sonucunun insan onayı olmadan yan etki üretmesi;
 - gösterilenden farklı bir planın onaylanması ve onaydan sonra hedef veya parametre değişmesi;
-- bir istemcinin ya da gelecekteki kodun onayı unutması veya bir mesajla atlaması;
+- bir istemcinin ya da gelecekteki kodun onay **çağrısı yapmadan** yürütmesi veya yetkiyi bir mesajla taşıması (yürütme, ancak açık bir `onayla(kimlik, kaynak, istemci)` çağrısıyla doğan `OnaylanmisIstek` ile mümkündür);
 - denetim kaydında yanlış kaynak;
 - crate içinde gerekçesiz `Onay` üretimi.
 
 Onay sınırı şunlara karşı **koruyamaz**, ve bunlar açıkça kalan risktir:
 - **Kütüphaneyi gömen programın kendisi.** Aynı süreçteki kod `std::fs` ve `std::process` ile her şeyi yapabilir. Bu yüzden yetki taşımayan yardımcılar (`atomik_yaz`, `yedek_al`, `zaman_asimli_calistir`) sınır sorunu sayılmaz.
-- **Bir istemcinin "insan onayladı" beyanının doğruluğu.** Kütüphane beyanı ölçülebilir kılar (belirli istek, kaynak, istemci adı kayıtta görünür), ama doğrulayamaz.
+- **Bir istemcinin "insan onayladı" beyanının doğruluğu.** `OnayIstegi` alan bir istemci, isteği göstermeden ya da insana sormadan `onayla(..)` çağırabilir; kütüphane bunu engelleyemez. Kütüphane beyanı ölçülebilir kılar (belirli istek, kaynak, istemci adı kayıtta görünür) ama doğrulayamaz. Bu yüzden onay çağrısı yapan her istemci **güvenilen istemcidir** (bugün yalnız Kokpit) ve yeni bir istemci, onay çağrısını yalnız kullanıcı eyleminin (düğme, sohbet onayı) işleyicisinde yapmasıyla incelemeden geçer (§4 kural 6).
 
 ### 2. Model
 `otomasyon::onay` modülü eklenir. Modülün egui ve tokio bağımlılığı yoktur.
@@ -74,12 +74,12 @@ Onay sınırı şunlara karşı **koruyamaz**, ve bunlar açıkça kalan risktir
 | `arac_calistir(.., Option<&Onay>)`, `zincir_yurut(.., Option<&Onay>)` | İmza aynı kalır |
 
 ### 4. Yeni istemciler için kurallar
-1. İstemci `Onay`, `OnayIstegi` ya da `OnaylanmisIstek` üretemez. Bu kural derleyiciyle zorlanır.
+1. İstemci `Onay`, `OnayIstegi` ya da `OnaylanmisIstek`'i kendi başına **kuramaz**; yalnız kütüphanenin oluşturduğu bir isteği onaylayabilir. Bu kural derleyiciyle zorlanır. Onay çağrısının gerçekten bir insan eyleminden geldiği derleyiciyle zorlanamaz (§1, kalan risk).
 2. Her istemci sabit bir adla onaylar (`"kokpit"`, ileride `"cli"`, `"lsp"`). Ad kayıtta görünür.
 3. Süreç dışı bir istemcide (ör. JSON-RPC) yalnız istek kimliği ve gösterim verisi taşınır. `OnaylanmisIstek` serileştirilmez ve kimlikler tek kullanımlıktır. Bekleyen istekleri sunucu tarafında tutan defter ancak o zaman eklenir.
 4. `onay` modülünde istemciden bağımsız sözleşme testleri bulunur. Her yeni istemci kendi uyarlayıcısı için entegrasyon testi ekler.
 5. S-01 kanıtındaki derlenmemesi gereken çağrılar `compile_fail` doctest'leri olarak tutulur.
-6. Yan etki üreten yeni bir `pub` fonksiyon ya `OnaylanmisIstek` ya `&Onay` alır. İncelemede bu kural kontrol edilir.
+6. Yan etki üreten yeni bir `pub` fonksiyon ya `OnaylanmisIstek` ya `&Onay` alır. Bir istemcide `onayla(..)` çağrısı yalnız kullanıcı eyleminin işleyicisinde yer alır. İncelemede ikisi de kontrol edilir.
 7. İkinci gerçek istemci onay akışına ihtiyaç duyduğunda `onay` modülü ve denetim kaydı, eframe bağımlılığı olmayan hafif bir crate'e taşınır. Bu taşıma ayrı bir ADR ile yapılır.
 
 ## Alternatifler

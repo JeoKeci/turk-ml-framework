@@ -1003,7 +1003,7 @@ mod tests {
         guvenlik::test_ortami();
         let mut beyin = AsistanBeyni::yeni();
         let y = beyin
-            .dusunce_dongusu("Sistemi kontrol et, temizle ve ardından src/lib.rs dosyasını refaktör edip kararlı derle", "")
+            .dusunce_dongusu("Sistemi kontrol et ve vekil ile temizle", "")
             .unwrap();
         assert!(y.contains("Onay gerekiyor") && y.contains("Vekil"), "{y}");
         assert!(matches!(

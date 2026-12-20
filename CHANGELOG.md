@@ -22,6 +22,16 @@ Son yayımlanan sürüm [0.4.0]'dır.
   `<` ve `>` atılır. Bu metin zaten `escapeHtml` / `renderMarkdownLite` ile kaçışlandığı
   için sayfada çalıştırılabilir bir açık yoktu; düzeltme ikinci savunma hattıdır. Testler:
   `node --test kokpit/testler/*.test.mjs` (CI'da «Kokpit JS testleri»).
+- **Kokpit: kod cümleleri artık süreç sonlandırmıyor (davranış değişikliği)** — Zincir
+  planlayıcı metinde «temizle», «optimize» ya da «vekil» alt dizesi görünce plana Vekil
+  (süreç sonlandırma) adımı ekliyordu; «projeyi derle ve optimize et» ya da «uyarıları
+  temizle» gibi kod istekleri de onaydan sonra açık uygulamaları kapatabiliyordu. Karar
+  artık kelime düzeyinde: açık «vekil» kelimesi ya da temizlik fiili + sistem nesnesi
+  («sistem», «bellek», «RAM», «süreç»…) birlikte ve hiçbir kod bağlamı («kod», «proje»,
+  «derle», «uyarı», dosya yolu…) olmadan. Belirsizlikte süreç sonlandırılmaz; «sistemi
+  temizle ve projeyi derle» Vekil adımı üretmez, «vekil» diyerek açıkça istenebilir.
+  Denetim bulgusu S-02 (T2). Testler: `kod_cumleleri_surec_sonlandirma_uretmez`,
+  `acik_sistem_istekleri_vekil_uretir`, `cok_adimli_mi_kod_optimizasyonunu_vekil_saymaz`.
 
 ### Added
 

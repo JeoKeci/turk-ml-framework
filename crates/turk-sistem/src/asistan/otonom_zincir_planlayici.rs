@@ -43,7 +43,7 @@ pub fn cok_adimli_mi(metin: &str) -> bool {
         return true;
     }
     let mut n = 0_u8;
-    if k.contains("temizle") || k.contains("optimize") || k.contains("vekil") {
+    if vekil_niyeti(metin) {
         n += 1;
     }
     if k.contains("refaktör") || k.contains("refaktor") || k.contains("siber") {
@@ -62,6 +62,69 @@ pub fn cok_adimli_mi(metin: &str) -> bool {
         n += 1;
     }
     n >= 2 && (k.contains(" ve ") || k.contains("sonra") || k.contains("ardın"))
+}
+
+/// Metin süreç sonlandırma (Vekil temizliği) istiyor mu?
+///
+/// Kelime düzeyinde karar verir; alt dize eşleşmesi kullanılmaz. Vekil adımı yalnız iki
+/// durumda eklenir: metinde açık «vekil» kelimesi var; ya da bir temizlik fiili
+/// («temizle», «optimize», «boşalt») ile bir sistem nesnesi («sistem», «bellek», «RAM»,
+/// «süreç»…) birlikte geçiyor ve hiçbir kod bağlamı («kod», «proje», «derle», «uyarı»,
+/// dosya yolu…) yok. Belirsizlikte süreç sonlandırılmaz: «sistemi temizle ve projeyi derle»
+/// vekil adımı üretmez; kullanıcı «vekil» diyerek açıkça isteyebilir.
+fn vekil_niyeti(metin: &str) -> bool {
+    let k = guvenlik::kucuk_harf(metin);
+    let kelimeler: Vec<&str> = k
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|w| !w.is_empty())
+        .collect();
+    let onekle = |onekler: &[&str]| {
+        kelimeler
+            .iter()
+            .any(|w| onekler.iter().any(|o| w.starts_with(o)))
+    };
+    let tam = |liste: &[&str]| kelimeler.iter().any(|w| liste.contains(w));
+
+    if tam(&["vekil", "vekili", "vekile"]) {
+        return true;
+    }
+    // Fiil biçimleri: «temizle», «temizleyip», «optimize», «boşalt»… «temizlik»,
+    // «optimizasyon», «temizleme seçenekleri» gibi adlar eylem değildir.
+    let temizlik_fiili = kelimeler.iter().any(|w| {
+        ["temizle", "optimize", "boşalt", "bosalt"]
+            .iter()
+            .any(|o| w.starts_with(o))
+            && !w.ends_with("ma")
+            && !w.ends_with("me")
+            && !w.contains("leme")
+            && !w.contains("tma")
+    });
+    let sistem_nesnesi = onekle(&[
+        "sistem", "bellek", "belleğ", "belleg", "işlemci", "islemci", "süreç", "surec",
+    ]) || tam(&["ram", "cpu", "yük", "yükü", "yükünü", "yuk", "yuku"]);
+    let kod_baglami = onekle(&[
+        "kod",
+        "proje",
+        "derle",
+        "cargo",
+        "uyarı",
+        "uyari",
+        "hata",
+        "dosya",
+        "refakt",
+        "test",
+        "fonksiyon",
+        "import",
+        "modül",
+        "modul",
+        "clippy",
+        "lint",
+        "crate",
+        "siber",
+    ]) || metin
+        .split_whitespace()
+        .any(|t| t.contains('/') || t.contains('\\') || t.ends_with(".rs") || t.ends_with(".toml"));
+    temizlik_fiili && sistem_nesnesi && !kod_baglami
 }
 
 fn dosya_yolu_cikar(metin: &str) -> Option<String> {
@@ -106,7 +169,7 @@ pub fn plan_olustur(metin: &str) -> Option<Vec<ZincirAdimi>> {
         });
     }
 
-    if k.contains("temizle") || k.contains("optimize") || k.contains("vekil") {
+    if vekil_niyeti(metin) {
         plan.push(ZincirAdimi {
             etiket: "vekil_temizle".into(),
             aciklama: "Sistem temizliği (vekil) tetikleniyor".into(),
@@ -314,6 +377,69 @@ mod tests {
         guvenlik::test_ortami();
         let hata = zincir_yurut(&[adim(None, true)], None).unwrap_err();
         assert!(hata.to_string().contains("onayı olmadan"), "{hata}");
+    }
+
+    fn vekil_adimi_var(metin: &str) -> bool {
+        plan_olustur(metin).is_some_and(|p| p.iter().any(|a| a.vekil_temizlik))
+    }
+
+    /// Kod üzerinde çalışma niyeti taşıyan cümleler süreç sonlandırma adımı üretmez (S-02, T2).
+    #[test]
+    fn kod_cumleleri_surec_sonlandirma_uretmez() {
+        // Son dört satır: temizlik/optimizasyon *adı* geçen, eylem istemeyen cümleler.
+        const KOD_CUMLELERI: &[&str] = &[
+            "projeyi derle ve optimize et",
+            "projeyi derle ve uyarıları temizle",
+            "kodu optimize et ve sonra cargo check yap",
+            "src/lib.rs dosyasını refaktör et ve optimize et",
+            "Projedeki uyarıları kontrol et ve kod_ustasi ile temizle",
+            "Sistemi kontrol et, temizle ve ardından src/lib.rs dosyasını refaktör edip kararlı derle",
+            "gereksiz importları temizle ve projeyi derle",
+            "kodun bellek kullanımını optimize et ve derle",
+            "testleri temizle ve ardından cargo test çalıştır",
+            "hataları kontrol et ve kodu temizle",
+            "src/main.rs dosyasını temizle ve sonra derle",
+            "uyarıları temizle ve ardından kararlı derle",
+            "fonksiyonları optimize et ve projeyi kontrol et",
+            "sistemi temizle ve projeyi derle",
+            "Cargo.toml dosyasını kontrol et ve temizle",
+            "kodu siber temaya göre refaktör et ve optimize et",
+            "sistemi kontrol et ve temizlik seçeneklerini göster",
+            "sistemi kontrol et ve temizleme seçeneklerini listele",
+            "sistem durumunu kontrol et ve optimizasyon önerilerini göster",
+            "sistemi kontrol et ve bellek boşaltma ayarlarını göster",
+        ];
+        for m in KOD_CUMLELERI {
+            assert!(
+                !vekil_adimi_var(m),
+                "süreç sonlandırma adımı üretmemeli: «{m}»"
+            );
+        }
+    }
+
+    /// Açık sistem temizliği istekleri süreç sonlandırma adımı üretmeye devam eder.
+    #[test]
+    fn acik_sistem_istekleri_vekil_uretir() {
+        for m in [
+            "sistemi kontrol et ve temizle",
+            "vekil ile sistemi temizle ve durumu kontrol et",
+            "belleği boşalt ve sistem durumunu kontrol et",
+            "sistem durumunu kontrol et ve ardından RAM'i temizle",
+        ] {
+            assert!(
+                vekil_adimi_var(m),
+                "süreç sonlandırma adımı üretmeli: «{m}»"
+            );
+        }
+    }
+
+    /// `cok_adimli_mi` de aynı kararı kullanır: kod cümlesindeki «optimize» tek başına
+    /// ikinci bir iş sınıfı saymaz.
+    #[test]
+    fn cok_adimli_mi_kod_optimizasyonunu_vekil_saymaz() {
+        assert!(!cok_adimli_mi("projeyi derle ve optimize et"));
+        assert!(!cok_adimli_mi("projeyi derle ve uyarıları temizle"));
+        assert!(cok_adimli_mi("sistemi kontrol et ve temizle"));
     }
 
     #[test]

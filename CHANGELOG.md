@@ -324,7 +324,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   aşağı itmiyor. Tam metin yine hiç kısaltılmıyor, ama yalnız görünen satırlar çiziliyor: 2 MB,
   satır sonu olmayan içerik ya da 20.000 satırlık dosya pencereyi dondurmuyor. Pencere ekran
   boyutuna uyuyor (1100×700'de de «Onayla / Reddet» görünür). Komut ya da içerikte satır başı,
-  sıfır genişlikli ya da yazı yönünü değiştiren karakter (ör. U+202E) varsa `⟦U+202E⟧` biçiminde
+  sıfır genişlikli, birleştirici ya da yazı yönünü değiştiren karakter (ör. U+202E, U+034F;
+  Unicode «Default_Ignorable» kümesinin tamamı) varsa `⟦U+202E⟧` biçiminde
   görünür yapılıyor ve uyarı çıkıyor; kısa komutlarda da. Hata ayıklama derlemesinde
   `TURK_ONAY_ONIZLEME=zincir|uzun` ile pencere örnek içerikle açılıyor (görsel deneme için;
   hiçbir şey çalıştırılmaz).

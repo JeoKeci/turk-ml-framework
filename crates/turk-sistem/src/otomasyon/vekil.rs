@@ -504,7 +504,11 @@ fn surec_olcumleri() -> (Vec<SurecOlcumu>, Darbogaz) {
             ram: (proc.memory() as f64 / toplam_ram * 100.0) as f32,
         })
         .collect();
-    (olcumler, darbogaz(cpu_ortalama(&sys), ram_yuzde(&sys)))
+    // Vekil döngüsündeki gibi TÜRK'ün kendi ağacının (cargo, rustc…) payı düşülür: yoksa
+    // bellek alarmı sırasında süren bir derleme darboğazı işlemci gösterip bellek
+    // adaylarını eler.
+    let cpu = (cpu_ortalama(&sys) - kendi_agaci_cpu(&sys)).max(0.0);
+    (olcumler, darbogaz(cpu, ram_yuzde(&sys)))
 }
 
 /// Ölçümlerden adayları seçer: korumalı olmayan ve darboğaz kaynağında eşiği aşan süreçler,

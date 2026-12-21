@@ -12,8 +12,13 @@ const KONTROL_ARALIGI: Duration = Duration::from_secs(5);
 const CPU_ESIK: f32 = 90.0;
 const RAM_ESIK: f32 = 90.0;
 const DISK_ESIK: f32 = 95.0;
-const SUREC_CPU_ESIK: f32 = 25.0;
+/// Bir sürecin aday sayılması için toplam işlemci kapasitesinin yüzdesi (bütün çekirdekler
+/// = %100). Tek çekirdeği dolduran süreç 8 çekirdekte %12,5'tir.
+const SUREC_CPU_ESIK: f32 = 10.0;
 const SUREC_RAM_YUZDE_ESIK: f32 = 5.0;
+/// Süreç CPU ölçümünün penceresi: sysinfo süreç CPU'sunu iki yenileme arasındaki farktan
+/// hesaplar; ilk yenilemede değer 0'dır.
+const CPU_OLCUM_ARALIGI: std::time::Duration = std::time::Duration::from_millis(500);
 const MAX_SONLANDIRMA: usize = 3;
 
 /// Yük eşiği ilk kez aşıldığında tek uyarı — mükerrer mesajı engeller.
@@ -379,32 +384,61 @@ pub(crate) fn sonlandirma_ozeti(adaylar: &[SurecKimligi]) -> String {
     }
 }
 
+/// Aday seçimi için bir sürecin ölçümü.
+#[derive(Debug, Clone)]
+struct SurecOlcumu {
+    kimlik: SurecKimligi,
+    /// Toplam işlemci kapasitesinin yüzdesi (0–100; bütün çekirdekler = 100).
+    cpu: f32,
+    /// Toplam belleğin yüzdesi.
+    ram: f32,
+}
+
 /// Yükü en yüksek, korumalı olmayan en fazla `MAX_SONLANDIRMA` süreç.
+///
+/// Süreç CPU'su iki ölçüm arasındaki farktan hesaplanır: önce yenilenir, `CPU_OLCUM_ARALIGI`
+/// beklenir, sonra yeniden yenilenir. Tek ölçümde sysinfo her sürecin CPU'sunu 0 verir ve
+/// seçim yalnız belleğe göre yapılırdı. Değer çekirdek sayısına bölünür; böylece eşik bütün
+/// makinelerde toplam kapasitenin yüzdesidir.
 pub fn surec_adaylari() -> Vec<SurecKimligi> {
+    adaylari_sec(surec_olcumleri())
+}
+
+/// Bütün süreçlerin iki örnekli CPU ve bellek ölçümü.
+fn surec_olcumleri() -> Vec<SurecOlcumu> {
+    let yenile = ProcessRefreshKind::new().with_cpu().with_memory();
     let mut sys = System::new_all();
-    sys.refresh_all();
-    sys.refresh_processes_specifics(ProcessRefreshKind::new().with_cpu().with_memory());
+    sys.refresh_processes_specifics(yenile);
+    std::thread::sleep(CPU_OLCUM_ARALIGI.max(sysinfo::MINIMUM_CPU_UPDATE_INTERVAL));
+    sys.refresh_processes_specifics(yenile);
 
-    let toplam_ram = sys.total_memory().max(1);
-    let mut adaylar: Vec<(SurecKimligi, f32)> = Vec::new();
+    let cekirdek = sys.cpus().len().max(1) as f32;
+    let toplam_ram = sys.total_memory().max(1) as f64;
+    sys.processes()
+        .iter()
+        .map(|(pid, proc)| SurecOlcumu {
+            kimlik: SurecKimligi::sistemden(*pid, proc),
+            cpu: proc.cpu_usage() / cekirdek,
+            ram: (proc.memory() as f64 / toplam_ram * 100.0) as f32,
+        })
+        .collect()
+}
 
-    for (pid, proc) in sys.processes() {
-        if surec_korumali(proc.name()) {
-            continue;
-        }
-        let cpu = proc.cpu_usage();
-        let ram_yuzde = (proc.memory() as f64 / toplam_ram as f64) * 100.0;
-        if cpu >= SUREC_CPU_ESIK || ram_yuzde >= SUREC_RAM_YUZDE_ESIK as f64 {
-            adaylar.push((SurecKimligi::sistemden(*pid, proc), cpu + ram_yuzde as f32));
-        }
-    }
-
-    adaylar.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
-
-    adaylar
+/// Ölçümlerden adayları seçer: korumalı olmayan, CPU ya da bellek eşiğini aşan süreçler,
+/// CPU + bellek yüzdesine göre azalan sırada, en fazla `MAX_SONLANDIRMA` tane.
+fn adaylari_sec(mut olcumler: Vec<SurecOlcumu>) -> Vec<SurecKimligi> {
+    olcumler.retain(|o| {
+        !surec_korumali(&o.kimlik.ad) && (o.cpu >= SUREC_CPU_ESIK || o.ram >= SUREC_RAM_YUZDE_ESIK)
+    });
+    olcumler.sort_by(|a, b| {
+        (b.cpu + b.ram)
+            .partial_cmp(&(a.cpu + a.ram))
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
+    olcumler
         .into_iter()
         .take(MAX_SONLANDIRMA)
-        .map(|(kimlik, _)| kimlik)
+        .map(|o| o.kimlik)
         .collect()
 }
 
@@ -426,8 +460,34 @@ fn surec_korumali(ad: &str) -> bool {
         "cargo",
         "rustc",
         "rust-analyzer",
-        "msmpeng",
         "winlogon",
+        // Güvenlik yazılımları: Vekil antivirüs ve güvenlik duvarı süreçlerini hiçbir zaman
+        // önermez ve sonlandırmaz (kapatmak makineyi korumasız bırakır).
+        "msmpeng",               // Microsoft Defender
+        "mssense",               // Defender for Endpoint algılayıcısı
+        "senseir",               // Defender for Endpoint
+        "sensecncproxy",         // Defender for Endpoint
+        "sensendr",              // Defender for Endpoint
+        "sensesampleuploader",   // Defender for Endpoint
+        "nissrv",                // Defender ağ denetimi
+        "mpdefendercoreservice", // Defender
+        "securityhealth",        // Windows Güvenlik
+        "smartscreen",           // Microsoft SmartScreen
+        "avp",                   // Kaspersky (avp.exe, avpui.exe)
+        "kaspersky",             // Kaspersky
+        "ksde",                  // Kaspersky Endpoint
+        "klnagent",              // Kaspersky ağ aracısı
+        "ekrn",                  // ESET
+        "avastsvc",              // Avast
+        "avastui",               // Avast
+        "avgsvc",                // AVG
+        "avgui",                 // AVG
+        "bdagent",               // Bitdefender
+        "bdservicehost",         // Bitdefender
+        "vsserv",                // Bitdefender
+        "mbam",                  // Malwarebytes
+        "mcshield",              // McAfee
+        "ccsvchst",              // Norton
         "fontdrvhost",
         "sihost",
         "taskhostw",
@@ -600,6 +660,108 @@ mod tests {
         assert!(surec_korumali("turk_sistem.exe"));
         assert!(surec_korumali("csrss.exe"));
         assert!(!surec_korumali("chrome.exe"));
+        assert!(!surec_korumali("msedge.exe"));
+    }
+
+    /// Antivirüs ve güvenlik süreçleri hiçbir zaman aday olmaz (Windows el denemesinde
+    /// Kaspersky'nin `avpui.exe` süreci önerildi).
+    #[test]
+    fn guvenlik_yazilimlari_korumali() {
+        for ad in [
+            "avp.exe",
+            "avpui.exe",
+            "MsMpEng.exe",
+            "NisSrv.exe",
+            "MsSense.exe",
+            "SenseIR.exe",
+            "SecurityHealthService.exe",
+            "ekrn.exe",
+            "AvastSvc.exe",
+            "bdagent.exe",
+            "MBAMService.exe",
+        ] {
+            assert!(surec_korumali(ad), "{ad} korumalı olmalı");
+        }
+    }
+
+    fn olcum(pid: u32, ad: &str, cpu: f32, ram: f32) -> SurecOlcumu {
+        SurecOlcumu {
+            kimlik: SurecKimligi::test_icin(pid, ad, 1_700_000_000),
+            cpu,
+            ram,
+        }
+    }
+
+    /// CPU'yu dolduran süreçler bellek kullanan ama boşta duran süreçlerin önüne geçer;
+    /// korumalı süreç ne kadar yüklü olursa olsun seçilmez.
+    #[test]
+    fn adaylar_cpu_ve_bellege_gore_secilir() {
+        let secilen = adaylari_sec(vec![
+            olcum(1, "msedge.exe", 0.3, 6.0),
+            olcum(2, "Taskmgr.exe", 1.0, 0.5),
+            olcum(3, "avpui.exe", 40.0, 2.0),
+            olcum(4, "hesap1.exe", 16.0, 0.4),
+            olcum(5, "hesap2.exe", 15.0, 0.4),
+            olcum(6, "hesap3.exe", 14.0, 0.4),
+        ]);
+        let adlar: Vec<&str> = secilen.iter().map(SurecKimligi::ad).collect();
+        assert_eq!(adlar, ["hesap1.exe", "hesap2.exe", "hesap3.exe"]);
+        // Eşiği aşmayan süreç hiç aday olmaz; bellek eşiği tek başına da yeter.
+        let secilen = adaylari_sec(vec![
+            olcum(1, "msedge.exe", 0.3, 6.0),
+            olcum(2, "Taskmgr.exe", 1.0, 0.5),
+        ]);
+        let adlar: Vec<&str> = secilen.iter().map(SurecKimligi::ad).collect();
+        assert_eq!(adlar, ["msedge.exe"]);
+    }
+
+    /// Tek ölçümde sysinfo süreç CPU'sunu 0 verir; iki örnekli ölçüm bir çekirdeği
+    /// dolduran gerçek bir alt süreci görür. Test yalnız kendi alt sürecine bakar.
+    #[test]
+    fn mesgul_alt_surecin_cpu_su_olculur() {
+        // cmd'nin `for /L` döngüsü milisaniyede başlar; PowerShell'in açılışı CI'da
+        // ölçüm penceresinden uzun sürüp süreci boşta gösterebiliyordu.
+        #[cfg(windows)]
+        let mut komut = {
+            let mut k = Command::new("cmd");
+            k.args(["/C", "for /L %i in (0,0,1) do @rem"]);
+            k
+        };
+        #[cfg(not(windows))]
+        let mut komut = {
+            let mut k = Command::new("sh");
+            k.args(["-c", "while :; do :; done"]);
+            k
+        };
+        let cocuk = komut
+            .stdout(std::process::Stdio::null())
+            .spawn()
+            .expect("meşgul alt süreç başlatılamadı");
+        let pid = cocuk.id();
+        let cekirdek = System::new_all().cpus().len().max(1) as f32;
+        // Bir çekirdeğin yarısından fazlası; paylaşımlı CI makinesinde pay bırakılır.
+        // Üç ölçüme kadar denenir: tek örnekli eski yol her denemede 0 verdiği için
+        // bu tekrar o hatayı gizlemez, yalnız sürecin ısınma süresini karşılar.
+        let esik = 50.0 / cekirdek;
+        let mut en_yuksek = None::<f32>;
+        for _ in 0..3 {
+            let cpu = surec_olcumleri()
+                .into_iter()
+                .find(|o| o.kimlik.pid() == pid)
+                .map(|o| o.cpu);
+            if let Some(c) = cpu {
+                en_yuksek = Some(en_yuksek.map_or(c, |e| e.max(c)));
+            }
+            if en_yuksek.is_some_and(|c| c >= esik) {
+                break;
+            }
+        }
+        temizle(cocuk);
+        let cpu = en_yuksek.unwrap_or_else(|| panic!("alt süreç (PID {pid}) ölçülmedi"));
+        assert!(
+            cpu >= esik,
+            "meşgul sürecin CPU'su {cpu} (çekirdek {cekirdek})"
+        );
     }
 
     // --- Süreç kimliği (S-02, K1): testler yalnız kendi başlattıkları alt süreci hedefler.

@@ -459,6 +459,11 @@ Son yayımlanan sürüm [0.4.0]'dır.
   nokta) atılıyor; «.», «..», «./src», «../x» olduğu gibi kalıyor. Listeleme başarısızsa yanıt
   «Dizini listeleyemedim» diyor. Testler: `dosya_listele_nokta_yolunu_korur`,
   `dosya_listele_hatasi_hazir_diye_yorumlanmaz`.
+- **Kokpit: Vekil uyarısı yük sürerken kapanmıyor** — Windows denemesinde işlemci %100'deyken
+  uyarı 10 sn sonra «Sistem yükü normale döndü» diye kapandı ve bekleyen aday listesi silindi;
+  uyarı açılmak için 3 ardışık ölçüm beklerken kapanmak için tek düşük ölçüm yetiyordu. Artık
+  normale dönüş de 3 ardışık ölçüm (yaklaşık 15 sn) istiyor. Test:
+  `tek_dusuk_olcum_kritikligi_bitirmez`.
 - **Kokpit: Vekil adayları darboğaz kaynağına göre seçiliyor** — Windows yeniden denemesinde
   (16 çekirdek, 12 meşgul döngü, işlemci %100) yükü yapan döngülerin hiçbiri listeye
   girmedi: her biri toplam kapasitenin %6–9'uydu ve %10'luk toplam eşiğin altında kaldı;

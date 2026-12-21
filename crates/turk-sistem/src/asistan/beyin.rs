@@ -401,6 +401,9 @@ impl AsistanBeyni {
             AracKomut::SistemDurumu => {
                 "İşte güncel sistem özeti. Görev Yöneticisi ile karşılaştırabilirsin."
             }
+            AracKomut::DosyaListele { .. } if ham.starts_with("Hata:") => {
+                "Dizini listeleyemedim; yolu kontrol et."
+            }
             AracKomut::DosyaListele { .. } => "Dizin listesi hazır.",
             AracKomut::ProjeDerle { .. } => {
                 if ham.contains('✗') || ham.to_lowercase().contains("error") {
@@ -717,6 +720,19 @@ mod tests {
         let y = onayla(&mut beyin).unwrap();
         assert!(y.contains("Araç: proje_kontrol"));
         assert!(beyin.bekleyen_islem().is_none());
+    }
+
+    /// Listeleme başarısızsa yanıt «Dizin listesi hazır» demez.
+    #[test]
+    fn dosya_listele_hatasi_hazir_diye_yorumlanmaz() {
+        let beyin = AsistanBeyni::yeni();
+        let arac = AracKomut::DosyaListele { yol: "yok".into() };
+        let y =
+            beyin.arac_sonucunu_yorumla("dosya listele yok", &arac, "Hata: Yol bulunamadı: yok");
+        assert!(!y.contains("hazır"), "{y}");
+        assert!(y.contains("listeleyemedim"), "{y}");
+        let y = beyin.arac_sonucunu_yorumla("dosya listele .", &arac, ". — 2 öğe:\na\nb");
+        assert!(y.contains("Dizin listesi hazır"), "{y}");
     }
 
     #[test]

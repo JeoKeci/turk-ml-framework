@@ -452,6 +452,13 @@ Son yayımlanan sürüm [0.4.0]'dır.
   yükten düşüyor ve yükü ancak eşik arka arkaya 3 ölçüm (yaklaşık 15 sn) aşılırsa kritik
   sayıyor. Testler: `kisa_sicrama_kritik_sayilmaz`, `kendi_agacinin_cpu_su_toplanir`,
   `kendi_alt_surecimiz_kendi_payimiza_sayilir`.
+- **Kokpit: «dosya listele .» ve göreli yollar doğru okunuyor** — Metinden yol ayıklanırken
+  baştaki ve sondaki bütün noktalar siliniyordu: «.» boş yola, «./src» kök dizindeki «/src»'ye
+  dönüyordu. Sohbetteki «dosya listele .» düğmesi bu yüzden «Yol bulunamadı» veriyor, yanıt
+  yine de «Dizin listesi hazır» diyordu. Artık yalnız cümle noktalaması (virgül, sondaki tek
+  nokta) atılıyor; «.», «..», «./src», «../x» olduğu gibi kalıyor. Listeleme başarısızsa yanıt
+  «Dizini listeleyemedim» diyor. Testler: `dosya_listele_nokta_yolunu_korur`,
+  `dosya_listele_hatasi_hazir_diye_yorumlanmaz`.
 - **Kokpit: otonom refaktör başarısızlıkta geri alır** — `proje_refaktor` aracı kaynak dosyayı
   değiştirip derleme temiz bitmediğinde (ya da bir adım hata verdiğinde) değişikliği yerinde
   bırakıyordu; otomatik onarımın dokunduğu başka dosyalar da öyle kalıyordu. Artık hat,

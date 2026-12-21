@@ -23,8 +23,9 @@ const SUREC_RAM_YUZDE_ESIK: f32 = 5.0;
 /// sıçraması onu yüklü gösterebilir.
 const CPU_OLCUM_ARALIGI: std::time::Duration = std::time::Duration::from_millis(1000);
 const MAX_SONLANDIRMA: usize = 3;
-/// Yük kritik sayılmadan önce eşiğin arka arkaya kaç ölçümde aşılması gerekir
-/// (`KONTROL_ARALIGI` ile yaklaşık 15 sn). Kısa bir sıçrama uyarı üretmez.
+/// Yük kritik sayılmadan önce eşiğin arka arkaya kaç ölçümde aşılması, normale dönmeden önce
+/// de kaç ölçümde altında kalması gerekir (`KONTROL_ARALIGI` ile yaklaşık 15 sn). Kısa bir
+/// sıçrama uyarı üretmez, tek bir düşük ölçüm de uyarıyı kapatmaz.
 const KRITIK_ARDISIK_OLCUM: u32 = 3;
 
 /// Yük eşiği ilk kez aşıldığında tek uyarı — mükerrer mesajı engeller.
@@ -283,21 +284,29 @@ async fn vekil_dongusu(tx: mpsc::Sender<VekilOlay>, mut rx_komut: mpsc::Receiver
     }
 }
 
-/// Eşiğin arka arkaya aşıldığı ölçüm sayısı. Yük ancak `KRITIK_ARDISIK_OLCUM` ölçüm boyunca
-/// eşiğin üstünde kalırsa kritik sayılır; tek bir düşük ölçüm sayacı sıfırlar.
+/// Kritik yük durumu, iki yönde de gecikmeli. Yük ancak `KRITIK_ARDISIK_OLCUM` ölçüm boyunca
+/// eşiğin üstünde kalırsa kritik olur ve ancak aynı sayıda ölçüm boyunca altında kalırsa
+/// kritiklikten çıkar. Tek bir aykırı ölçüm (kısa sıçrama ya da %100 civarında bir oynama)
+/// durumu değiştirmez; yoksa uyarı yük sürerken kapanıp bekleyen liste siliniyordu.
 #[derive(Debug, Default)]
 struct YukSayaci {
-    ardisik: u32,
+    kritik: bool,
+    /// Mevcut durumun tersini gösteren ardışık ölçüm sayısı
+    ters: u32,
 }
 
 impl YukSayaci {
     fn gozle(&mut self, esik_asildi: bool) -> bool {
-        self.ardisik = if esik_asildi {
-            self.ardisik.saturating_add(1)
+        if esik_asildi == self.kritik {
+            self.ters = 0;
         } else {
-            0
-        };
-        self.ardisik >= KRITIK_ARDISIK_OLCUM
+            self.ters = self.ters.saturating_add(1);
+            if self.ters >= KRITIK_ARDISIK_OLCUM {
+                self.kritik = esik_asildi;
+                self.ters = 0;
+            }
+        }
+        self.kritik
     }
 }
 
@@ -753,7 +762,25 @@ mod tests {
         assert!(!s.gozle(true));
         assert!(s.gozle(true), "üçüncü ardışık ölçümde kritik");
         assert!(s.gozle(true), "yük sürdükçe kritik kalır");
-        assert!(!s.gozle(false));
+    }
+
+    /// Windows denemesi: işlemci %100'deyken tek bir düşük ölçüm uyarıyı 10 sn sonra
+    /// «normale döndü» diye kapatıp bekleyen listeyi siliyordu.
+    #[test]
+    fn tek_dusuk_olcum_kritikligi_bitirmez() {
+        let mut s = YukSayaci::default();
+        for _ in 0..3 {
+            s.gozle(true);
+        }
+        assert!(s.gozle(false), "tek düşük ölçüm kritikliği bitirmez");
+        assert!(s.gozle(true));
+        assert!(s.gozle(false));
+        assert!(s.gozle(false), "araya yüksek ölçüm girince sayaç baştan");
+        assert!(
+            !s.gozle(false),
+            "üçüncü ardışık düşük ölçümde normale döner"
+        );
+        assert!(!s.gozle(true), "yeniden kritik olmak için yine üç ölçüm");
     }
 
     /// TÜRK'ün süreç ağacı (kendisi, cargo, onun rustc'leri) toplanır; ilgisiz süreçler ve

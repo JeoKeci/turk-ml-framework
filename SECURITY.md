@@ -55,17 +55,42 @@ Bildirimlere **72 saat** içinde dönüş yapmayı; **7 gün** içinde düzeltme
   Model dosyaları boyut sınırı olmadan çözülür; yalnızca güvendiğiniz modelleri yükleyin.
 - The Göktürk Kokpit desktop app (`crates/turk-sistem`) includes automation tools that run
   shell commands, write files and end processes on the user's machine. Each such action
-  needs explicit approval in an approval window; writes are limited to the working root
-  (or `TURK_CALISMA_KOKU`) and the TÜRK data directory, overwritten files are backed up,
+  needs explicit approval in an approval window (the one exception: a Vekil process list
+  shown in the chat can also be approved there with «evet», see below); writes are limited
+  to the working root (or `TURK_CALISMA_KOKU`) and the TÜRK data directory, overwritten
+  files are backed up,
   shell commands time out after 60 s, and every action is logged to
   `~/.turk/sistem/denetim.jsonl`. Vekil autonomous mode ends processes without asking,
   and only after you confirm it in its own window.
   Göktürk Kokpit masaüstü uygulamasındaki otomasyon araçları kabuk komutu çalıştırır,
-  dosya yazar ve süreç sonlandırır. Her biri onay penceresinde açık onay ister; yazma
-  çalışma kökü (ya da `TURK_CALISMA_KOKU`) ve TÜRK veri dizini ile sınırlıdır, üzerine
+  dosya yazar ve süreç sonlandırır. Her biri onay penceresinde açık onay ister (tek istisna:
+  sohbette gösterilen Vekil süreç listesi orada «evet» ile de onaylanabilir, aşağıya bakın);
+  yazma çalışma kökü (ya da `TURK_CALISMA_KOKU`) ve TÜRK veri dizini ile sınırlıdır, üzerine
   yazılan dosyanın yedeği alınır, kabuk komutları 60 saniyede kesilir ve her işlem
   `~/.turk/sistem/denetim.jsonl` denetim kaydına yazılır. Vekil'in otonom modu süreçleri
   sormadan sonlandırır ve yalnızca kendi penceresinde onaylandıktan sonra açılır.
+- Approval is bound to a specific request (ADR-0012). The library creates each request with
+  a unique id and a fixed plan; an approval names that id, its channel (`pencere` window or
+  `sohbet` chat) and the client (`kokpit`), and runs exactly the plan that was shown. A stale
+  or reused id runs nothing. In chat, a bare «evet» approves only a process list that was
+  shown in the chat with every name and PID and is still pending; if more than one such
+  request is pending, nothing is approved, and an approving message is not also sent to the
+  assistant. Plans that write files or run commands are approved only in the window.
+  Autonomous mode is a session-only grant for ending processes, and each autonomous action
+  is logged with that grant's id (`kaynak: "otonom"`). The library cannot verify that an
+  approval call really came from a person: a client that calls it is a trusted client
+  (today only Kokpit), and the log records which client made the claim.
+  Onay belirli bir isteğe bağlıdır (ADR-0012). Kütüphane her isteği tekil bir kimlik ve
+  değişmez bir planla kurar; onay bu kimliği, kanalını (`pencere` ya da `sohbet`) ve
+  istemciyi (`kokpit`) bildirir ve yalnız gösterilen planı çalıştırır. Eski ya da
+  kullanılmış kimlik hiçbir şey çalıştırmaz. Sohbette yalnız «evet», ancak sohbette her ad
+  ve PID'iyle gösterilmiş ve hâlâ bekleyen bir süreç listesini onaylar; böyle birden fazla
+  istek bekliyorsa hiçbiri onaylanmaz ve onay mesajı asistana ayrıca gönderilmez. Dosya
+  yazan ya da komut çalıştıran planlar yalnız pencereden onaylanır. Otonom mod yalnız bu
+  oturum için verilen bir süreç sonlandırma yetkisidir; her otonom eylem yetkinin kimliğiyle
+  (`kaynak: "otonom"`) kaydedilir. Kütüphane onay çağrısının gerçekten bir insandan
+  geldiğini doğrulayamaz: bu çağrıyı yapan istemci güvenilen istemcidir (bugün yalnız
+  Kokpit) ve kayıt beyanı hangi istemcinin yaptığını gösterir.
 
 ## Scope / Kapsam
 

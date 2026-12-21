@@ -519,14 +519,12 @@ pub enum VekilMetinKarari {
     OtonomKapat,
     /// «vekil otonom …» ama açma/kapatma anlaşılmadı
     OtonomAnlasilmadi,
-    /// Bekleyen sonlandırmaya açık «evet»
-    SonlandirmaOnayi,
     /// Vekil ile ilgisi yok
     Yok,
 }
 
 /// Mesajı kelime düzeyinde yorumlar. Alt dize eşleşmesi kullanılmaz: «açma», «aç» değildir;
-/// «onaylamıyorum» ya da «hayır» içeren mesaj onay sayılmaz.
+/// sohbet onayı burada değil, `onay::sohbet_onay_karari`'ndadır (ADR-0012).
 pub fn vekil_metin_karari(metin: &str) -> VekilMetinKarari {
     let k = guvenlik::kucuk_harf(metin);
     let kelimeler: Vec<&str> = k
@@ -554,34 +552,10 @@ pub fn vekil_metin_karari(metin: &str) -> VekilMetinKarari {
         };
     }
 
-    const OLUMLU: &[&str] = &[
-        "evet",
-        "onaylıyorum",
-        "onayliyorum",
-        "onayla",
-        "sonlandır",
-        "sonlandir",
-    ];
-    const DOLGU: &[&str] = &["lütfen", "lutfen", "tamam"];
-    // Yalnız onay kelimelerinden oluşan mesaj onaydır («evet», «Evet, sonlandır»). Başka bir
-    // soruya verilen «evet, notu kaydet» ya da olumsuz kelime içeren mesaj süreç sonlandırmaz.
-    let yalniz_onay = kelimeler
-        .iter()
-        .all(|w| OLUMLU.contains(w) || DOLGU.contains(w));
-    if var(OLUMLU) && yalniz_onay {
-        VekilMetinKarari::SonlandirmaOnayi
-    } else {
-        VekilMetinKarari::Yok
-    }
+    VekilMetinKarari::Yok
 }
 
-/// Sohbet paneline düşecek sabit TÜRK vekil uyarı metni.
-pub const TURK_VEKIL_UYARI_MESAJ: &str = "\
-[TÜRK Uyarısı]: sistemde yüksek yük tespit ettim. \
-Yükü en yüksek süreçleri Vekil panelinde listeledim; sonlandırmamı istersen «Sonlandır»a bas \
-ya da yalnız «evet» yaz. 🚨";
-
-/// Yük yüksek ama sonlandırılacak süreç önerilmiyor (ör. yalnız disk dolu).
+/// Sohbet paneline düşecek TÜRK vekil uyarısı: yük yüksek ama sonlandırılacak süreç önerilmiyor (ör. yalnız disk dolu).
 pub const TURK_VEKIL_ADAYSIZ_MESAJ: &str = "\
 [TÜRK Uyarısı]: sistemde yüksek yük tespit ettim, ama sonlandırmayı önereceğim bir süreç yok. \
 Disk doluysa süreç kapatmak yer açmaz; dosya temizliği gerekir. 🚨";
@@ -602,13 +576,12 @@ mod tests {
         assert_eq!(vekil_metin_karari("vekil otonom açma"), OtonomAnlasilmadi);
         assert_eq!(vekil_metin_karari("vekil otonom kapat"), OtonomKapat);
         assert_eq!(vekil_metin_karari("vekil otonom açma, kapat"), OtonomKapat);
-        assert_eq!(vekil_metin_karari("evet"), SonlandirmaOnayi);
-        assert_eq!(vekil_metin_karari("Evet, sonlandır"), SonlandirmaOnayi);
+        // Sohbet onayı `onay::sohbet_onay_karari`'nda (ADR-0012); burada yalnız otonom komutları.
+        assert_eq!(vekil_metin_karari("evet"), Yok);
         assert_eq!(vekil_metin_karari("onaylamıyorum"), Yok);
         assert_eq!(vekil_metin_karari("hayır, onay yok"), Yok);
         assert_eq!(vekil_metin_karari("optimize edilmiş model"), Yok);
         assert_eq!(vekil_metin_karari("hadi"), Yok);
-        assert_eq!(vekil_metin_karari("evet lütfen"), SonlandirmaOnayi);
         assert_eq!(vekil_metin_karari("evet, notu kaydet"), Yok);
         assert_eq!(vekil_metin_karari("Evet, dosyayı oluştur ve derle"), Yok);
         assert_eq!(vekil_metin_karari("evet dur"), Yok);
@@ -751,11 +724,11 @@ mod tests {
             .filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok())
             .find(|v| {
                 v["olay"] == "surec_sonlandirildi"
+                    && v["onay_id"] == yetki_id
                     && v["ayrinti"].as_str() == Some(kimlik.to_string().as_str())
             })
             .expect("otonom sonlandırma kaydı");
         assert_eq!(satir["kaynak"], "otonom");
-        assert_eq!(satir["onay_id"], yetki_id);
         assert_eq!(satir["istemci"], "test");
 
         assert!(durum.komut_uygula(VekilKomut::OtonomKapat).is_none());

@@ -239,6 +239,26 @@ impl OnayIstegi {
         }
     }
 
+    /// Sohbette gösterilecek metin; bütün istemciler aynı metni gösterir (ADR-0012 §2).
+    ///
+    /// Sohbet onayı ilk aşamada yalnız süreç sonlandırma listeleri için açıktır: metin her
+    /// sürecin adını ve PID'ini içerir. Tam içerik gösterimi gereken asistan planları ve
+    /// otonom yetki pencereye bağlıdır; onlar için `None` döner.
+    pub fn sohbet_metni(&self) -> Option<String> {
+        match &self.icerik {
+            IstekIcerigi::SurecListesi(liste) if !liste.is_empty() => Some(format!(
+                "Şu süreçler sonlandırılacak: {}. Onaylıyorsan yalnız «evet» yaz ya da Vekil \
+                 panelinde «Sonlandır»a bas; onay yalnız bu listeyi kapsar.",
+                liste
+                    .iter()
+                    .map(ToString::to_string)
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            )),
+            _ => None,
+        }
+    }
+
     /// Sonlandırılacak süreçler (salt okunur); istek bir süreç listesi değilse boş.
     pub fn surecler(&self) -> &[SurecKimligi] {
         match &self.icerik {
@@ -343,6 +363,71 @@ impl OnaylanmisIstek {
     }
 }
 
+/// Sohbetteki bir mesajın onay anlamı.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SohbetKarari {
+    /// Mesaj, sohbette gösterilmiş ve hâlâ bekleyen tek isteği onaylıyor.
+    Onayla(OnayKimligi),
+    /// Mesaj onay sözcüklerinden oluşuyor, ama sohbette gösterilmiş ve bekleyen birden fazla
+    /// istek var: hiçbiri onaylanmaz, kullanıcıya hangisi olduğu sorulur.
+    Belirsiz,
+    /// Mesaj bir onay değil ya da onaylanabilecek (gösterilmiş ve bekleyen) istek yok.
+    Yok,
+}
+
+/// Sohbette onay kararının tek yeri; istemciler bu mantığı kopyalamaz (ADR-0012 §2).
+///
+/// - Mesaj yalnız onay ve dolgu sözcüklerinden oluşmalı: «evet», «Evet, sonlandır» onaydır;
+///   «evet, notu kaydet», «onaylamıyorum» ya da «hayır» onay değildir.
+/// - Onay yalnız istemcinin sohbette `sohbet_metni()` ile gösterdiği **ve** hâlâ bekleyen
+///   bir isteğe bağlanır; «şu an ne bekliyorsa» ona değil.
+/// - Gösterilmiş ve bekleyen birden fazla istek varsa sonuç `Belirsiz`; onay verilmez.
+///
+/// `Onayla` dönen mesaj onay olarak tüketilmiştir; istemci onu asistana ayrıca göndermez.
+pub fn sohbet_onay_karari(
+    metin: &str,
+    sohbette_gosterilen: &[OnayKimligi],
+    bekleyen: &[OnayKimligi],
+) -> SohbetKarari {
+    if !yalniz_onay_mi(metin) {
+        return SohbetKarari::Yok;
+    }
+    let mut adaylar: Vec<OnayKimligi> = sohbette_gosterilen
+        .iter()
+        .copied()
+        .filter(|k| bekleyen.contains(k))
+        .collect();
+    adaylar.sort_unstable();
+    adaylar.dedup();
+    match adaylar.as_slice() {
+        [] => SohbetKarari::Yok,
+        [tek] => SohbetKarari::Onayla(*tek),
+        _ => SohbetKarari::Belirsiz,
+    }
+}
+
+/// Mesaj yalnız onay ve dolgu sözcüklerinden mi oluşuyor (kelime düzeyinde; alt dize değil)?
+fn yalniz_onay_mi(metin: &str) -> bool {
+    const OLUMLU: &[&str] = &[
+        "evet",
+        "onaylıyorum",
+        "onayliyorum",
+        "onayla",
+        "sonlandır",
+        "sonlandir",
+    ];
+    const DOLGU: &[&str] = &["lütfen", "lutfen", "tamam"];
+    let k = guvenlik::kucuk_harf(metin);
+    let kelimeler: Vec<&str> = k
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|w| !w.is_empty())
+        .collect();
+    kelimeler.iter().any(|w| OLUMLU.contains(w))
+        && kelimeler
+            .iter()
+            .all(|w| OLUMLU.contains(w) || DOLGU.contains(w))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -371,6 +456,73 @@ mod tests {
             .into_iter()
             .find(|v| v["olay"] == olay && v["onay_id"] == kimlik.deger())
             .unwrap_or_else(|| panic!("kayıt yok: {olay} {kimlik}"))
+    }
+
+    /// U-7 (ADR-0012): sohbet onayı kararı tablosu.
+    #[test]
+    fn sohbet_onay_karari_tablosu() {
+        use SohbetKarari::*;
+        let (a, b, c) = (
+            OnayKimligi::yeni(),
+            OnayKimligi::yeni(),
+            OnayKimligi::yeni(),
+        );
+        // tek gösterilmiş ve bekleyen → onay
+        assert_eq!(sohbet_onay_karari("evet", &[a], &[a]), Onayla(a));
+        assert_eq!(
+            sohbet_onay_karari("Evet, sonlandır", &[a], &[a, b]),
+            Onayla(a)
+        );
+        assert_eq!(sohbet_onay_karari("evet lütfen", &[a], &[a]), Onayla(a));
+        // bekliyor ama sohbette gösterilmedi → yok
+        assert_eq!(sohbet_onay_karari("evet", &[], &[a]), Yok);
+        assert_eq!(sohbet_onay_karari("evet", &[b], &[a]), Yok);
+        // gösterilmiş ama artık beklemiyor (onaylandı, reddedildi, yük geçti) → yok
+        assert_eq!(sohbet_onay_karari("evet", &[a], &[]), Yok);
+        assert_eq!(sohbet_onay_karari("evet", &[a], &[c]), Yok);
+        // iki gösterilmiş ve bekleyen → belirsiz
+        assert_eq!(sohbet_onay_karari("evet", &[a, b], &[a, b]), Belirsiz);
+        // aynı kimlik iki kez gösterildiyse tek istektir
+        assert_eq!(sohbet_onay_karari("evet", &[a, a], &[a]), Onayla(a));
+        // onay sözcüğü dışında içerik → yok
+        for metin in [
+            "evet, notu kaydet",
+            "Evet, dosyayı oluştur ve derle",
+            "evet dur",
+            "hayır",
+            "hayır, onay yok",
+            "onaylamıyorum",
+            "tamam",
+            "",
+            "optimize edilmiş model",
+        ] {
+            assert_eq!(sohbet_onay_karari(metin, &[a], &[a]), Yok, "{metin:?}");
+        }
+    }
+
+    /// U-8 (ADR-0012): süreç listesi isteğinin sohbet metni her adı ve PID'i içerir;
+    /// pencereye bağlı istekler sohbette onaylanamaz.
+    #[test]
+    fn sohbet_metni_somut_icerik_icerir() {
+        guvenlik::test_ortami();
+        let liste = vec![
+            SurecKimligi::test_icin(4120, "chrome.exe", 1_700_000_000),
+            SurecKimligi::test_icin(5300, "Code.exe", 1_700_000_100),
+        ];
+        let metin = OnayIstegi::surec_listesi(liste.clone())
+            .sohbet_metni()
+            .expect("süreç listesi sohbette gösterilir");
+        for k in &liste {
+            assert!(metin.contains(&k.to_string()), "{k} yok: {metin}");
+        }
+        assert!(metin.contains("«evet»"), "{metin}");
+        assert!(OnayIstegi::surec_listesi(Vec::new())
+            .sohbet_metni()
+            .is_none());
+        assert!(OnayIstegi::otonom_yetki().sohbet_metni().is_none());
+        assert!(OnayIstegi::asistan(ornek("sohbet_u8.txt"))
+            .sohbet_metni()
+            .is_none());
     }
 
     #[test]

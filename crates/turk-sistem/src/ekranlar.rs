@@ -2154,6 +2154,11 @@ impl OnayGorunumu {
         }
     }
 
+    /// Pencerenin gösterdiği onay isteğinin kimliği (önizlemede `None`).
+    pub(crate) fn kimlik(&self) -> Option<OnayKimligi> {
+        self.kimlik
+    }
+
     fn satirlar(&mut self, sutun: usize) -> &[Vec<String>] {
         if self.bolunmus.as_ref().map(|(s, _)| *s) != Some(sutun) {
             let v = self

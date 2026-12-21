@@ -459,6 +459,13 @@ Son yayımlanan sürüm [0.4.0]'dır.
   nokta) atılıyor; «.», «..», «./src», «../x» olduğu gibi kalıyor. Listeleme başarısızsa yanıt
   «Dizini listeleyemedim» diyor. Testler: `dosya_listele_nokta_yolunu_korur`,
   `dosya_listele_hatasi_hazir_diye_yorumlanmaz`.
+- **Kokpit: Vekil uyarıları birikmiyor; otonom komutu asistana gitmiyor** — Windows el
+  denemesinde geçmiş yük uyarıları sohbette geçerliymiş gibi kalıyor, «Son eylem» yük
+  normale dönünce güncellenmiyordu. Artık son uyarı yük geçince, yeni uyarı gelince, onay ya
+  da retle sohbette yerinde «Yük uyarısı kapandı: …» notuna dönüyor ve normale dönüş «Son
+  eylem»e yazılıyor. «vekil otonom aç/kapat» yalnız Vekil'e gidiyor, asistana ayrıca
+  sorulmuyor. «Onay bekleniyor» satırı aynı istek için her mesajda değil, yalnız yeni istekte
+  yazılıyor. Test: `eski_yuk_uyarisi_yerinde_kapanir`.
 - **Kokpit: otonom refaktör başarısızlıkta geri alır** — `proje_refaktor` aracı kaynak dosyayı
   değiştirip derleme temiz bitmediğinde (ya da bir adım hata verdiğinde) değişikliği yerinde
   bırakıyordu; otomatik onarımın dokunduğu başka dosyalar da öyle kalıyordu. Artık hat,

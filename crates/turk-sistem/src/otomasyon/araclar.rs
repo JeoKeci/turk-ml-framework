@@ -806,13 +806,24 @@ fn yol_ayikla(metin: &str) -> Option<String> {
     }
     for parca in metin.split_whitespace() {
         if parca.contains(':') || parca.starts_with('/') || parca.starts_with('.') {
-            return Some(parca.trim_matches(|c| c == ',' || c == '.').to_string());
+            return Some(yol_noktalamasini_at(parca).to_string()).filter(|y| !y.is_empty());
         }
         if parca.ends_with(".txt") || parca.ends_with(".rs") {
             return Some(parca.to_string());
         }
     }
     None
+}
+
+/// Yolun etrafındaki cümle noktalamasını atar: virgüller ve sondaki tek nokta («src/lib.rs.»
+/// → «src/lib.rs»). Yolun kendisi olan noktalara dokunmaz: «.», «..», «./src» ve «../x»
+/// olduğu gibi kalır (eskiden «.» boş yola, «./src» de kök dizindeki «/src»'ye dönüyordu).
+fn yol_noktalamasini_at(parca: &str) -> &str {
+    let yol = parca.trim_matches(',');
+    if yol.chars().all(|c| c == '.') {
+        return yol;
+    }
+    yol.strip_suffix('.').unwrap_or(yol)
 }
 
 fn komut_ayikla(metin: &str) -> Option<String> {
@@ -884,6 +895,24 @@ mod tests {
     fn salt_okunur_arac_onaysiz_calisir() {
         guvenlik::test_ortami();
         assert!(arac_calistir(&AracKomut::SistemDurumu, None).is_ok());
+    }
+
+    /// Windows el denemesi: sohbetteki «dosya listele .» düğmesi yolu boş bırakıyor, yanıtta
+    /// hem «Yol bulunamadı» hem «Dizin listesi hazır» çıkıyordu.
+    #[test]
+    fn dosya_listele_nokta_yolunu_korur() {
+        let yol = |metin: &str| match metinden_arac_ayikla(metin) {
+            Some(AracKomut::DosyaListele { yol }) => yol,
+            diger => panic!("{metin}: DosyaListele bekleniyordu, {diger:?}"),
+        };
+        assert_eq!(yol("dosya listele ."), ".");
+        assert_eq!(yol("dosya listele .."), "..");
+        assert_eq!(yol("dosya listele ./src"), "./src");
+        assert_eq!(yol("dosya listele ../belgeler,"), "../belgeler");
+        assert_eq!(yol("dosya listele /tmp."), "/tmp");
+        assert_eq!(yol("dosya listele"), ".");
+        let cikti = arac_calistir(&AracKomut::DosyaListele { yol: ".".into() }, None).unwrap();
+        assert!(!cikti.starts_with("Hata:"), "{cikti}");
     }
 
     #[test]

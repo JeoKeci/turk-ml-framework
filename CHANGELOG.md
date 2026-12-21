@@ -459,6 +459,14 @@ Son yayımlanan sürüm [0.4.0]'dır.
   nokta) atılıyor; «.», «..», «./src», «../x» olduğu gibi kalıyor. Listeleme başarısızsa yanıt
   «Dizini listeleyemedim» diyor. Testler: `dosya_listele_nokta_yolunu_korur`,
   `dosya_listele_hatasi_hazir_diye_yorumlanmaz`.
+- **Kokpit: Vekil adayları darboğaz kaynağına göre seçiliyor** — Windows yeniden denemesinde
+  (16 çekirdek, 12 meşgul döngü, işlemci %100) yükü yapan döngülerin hiçbiri listeye
+  girmedi: her biri toplam kapasitenin %6–9'uydu ve %10'luk toplam eşiğin altında kaldı;
+  liste açık oyunla boştaki msedge'e kaldı. Artık süreç eşiği tek çekirdeğe göre (%50) ve
+  adaylar yalnız darboğaz olan kaynağa göre seçilip sıralanıyor: işlemci darboğazında bellek
+  sıralamayı etkilemiyor, bellek darboğazında (bellek eşiği aşılmış, işlemci rahat) yalnız
+  bellek sayılıyor. Ölçüm penceresi 500 ms'den 1 sn'ye çıktı. Testler:
+  `dagilmis_islemci_yukunde_mesgul_surecler_secilir`, `darbogaz_bellek_yalniz_islemci_rahatken`.
 - **Kokpit: Vekil uyarıları birikmiyor; otonom komutu asistana gitmiyor** — Windows el
   denemesinde geçmiş yük uyarıları sohbette geçerliymiş gibi kalıyor, «Son eylem» yük
   normale dönünce güncellenmiyordu. Artık son uyarı yük geçince, yeni uyarı gelince, onay ya

@@ -12,13 +12,16 @@ const KONTROL_ARALIGI: Duration = Duration::from_secs(5);
 const CPU_ESIK: f32 = 90.0;
 const RAM_ESIK: f32 = 90.0;
 const DISK_ESIK: f32 = 95.0;
-/// Bir sürecin aday sayılması için toplam işlemci kapasitesinin yüzdesi (bütün çekirdekler
-/// = %100). Tek çekirdeği dolduran süreç 8 çekirdekte %12,5'tir.
-const SUREC_CPU_ESIK: f32 = 10.0;
+/// İşlemci darboğazında bir sürecin aday sayılması için tek çekirdeğin yüzdesi (bir çekirdeği
+/// dolduran süreç = 100). Toplam kapasiteye göre bir eşik çok çekirdekli makinede yükü
+/// paylaşan süreçlerin hiçbirini yakalamıyordu: 16 çekirdekte tek çekirdeği dolduran süreç
+/// toplamın %6,25'i.
+const SUREC_CPU_CEKIRDEK_ESIK: f32 = 50.0;
 const SUREC_RAM_YUZDE_ESIK: f32 = 5.0;
 /// Süreç CPU ölçümünün penceresi: sysinfo süreç CPU'sunu iki yenileme arasındaki farktan
-/// hesaplar; ilk yenilemede değer 0'dır.
-const CPU_OLCUM_ARALIGI: std::time::Duration = std::time::Duration::from_millis(500);
+/// hesaplar; ilk yenilemede değer 0'dır. Pencere kısa olursa boştaki bir sürecin anlık
+/// sıçraması onu yüklü gösterebilir.
+const CPU_OLCUM_ARALIGI: std::time::Duration = std::time::Duration::from_millis(1000);
 const MAX_SONLANDIRMA: usize = 3;
 /// Yük kritik sayılmadan önce eşiğin arka arkaya kaç ölçümde aşılması gerekir
 /// (`KONTROL_ARALIGI` ile yaklaşık 15 sn). Kısa bir sıçrama uyarı üretmez.
@@ -446,51 +449,81 @@ pub(crate) fn sonlandirma_ozeti(adaylar: &[SurecKimligi]) -> String {
 #[derive(Debug, Clone)]
 struct SurecOlcumu {
     kimlik: SurecKimligi,
-    /// Toplam işlemci kapasitesinin yüzdesi (0–100; bütün çekirdekler = 100).
+    /// Tek çekirdeğin yüzdesi (bir çekirdeği dolduran süreç = 100; çok iş parçacıklı süreçte
+    /// 100'ü aşabilir).
     cpu: f32,
     /// Toplam belleğin yüzdesi.
     ram: f32,
+}
+
+/// Hangi kaynak darboğaz: adaylar yalnız o kaynağa göre seçilir ve sıralanır.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Darbogaz {
+    Cpu,
+    Ram,
+}
+
+/// Bellek eşiği aşılmış ama işlemci eşiği aşılmamışsa bellek, aksi halde işlemci.
+fn darbogaz(cpu: f32, ram: f32) -> Darbogaz {
+    if ram >= RAM_ESIK && cpu < CPU_ESIK {
+        Darbogaz::Ram
+    } else {
+        Darbogaz::Cpu
+    }
 }
 
 /// Yükü en yüksek, korumalı olmayan en fazla `MAX_SONLANDIRMA` süreç.
 ///
 /// Süreç CPU'su iki ölçüm arasındaki farktan hesaplanır: önce yenilenir, `CPU_OLCUM_ARALIGI`
 /// beklenir, sonra yeniden yenilenir. Tek ölçümde sysinfo her sürecin CPU'sunu 0 verir ve
-/// seçim yalnız belleğe göre yapılırdı. Değer çekirdek sayısına bölünür; böylece eşik bütün
-/// makinelerde toplam kapasitenin yüzdesidir.
+/// seçim yalnız belleğe göre yapılırdı. Aynı pencerede sistemin işlemci ve bellek doluluğu da
+/// ölçülür; adaylar darboğaz olan kaynağa göre seçilir.
 pub fn surec_adaylari() -> Vec<SurecKimligi> {
-    adaylari_sec(surec_olcumleri())
+    let (olcumler, darbogaz) = surec_olcumleri();
+    adaylari_sec(olcumler, darbogaz)
 }
 
-/// Bütün süreçlerin iki örnekli CPU ve bellek ölçümü.
-fn surec_olcumleri() -> Vec<SurecOlcumu> {
+/// Bütün süreçlerin iki örnekli CPU ve bellek ölçümü ve o andaki darboğaz.
+fn surec_olcumleri() -> (Vec<SurecOlcumu>, Darbogaz) {
     let yenile = ProcessRefreshKind::new().with_cpu().with_memory();
     let mut sys = System::new_all();
+    sys.refresh_cpu();
     sys.refresh_processes_specifics(yenile);
     std::thread::sleep(CPU_OLCUM_ARALIGI.max(sysinfo::MINIMUM_CPU_UPDATE_INTERVAL));
+    sys.refresh_cpu();
+    sys.refresh_memory();
     sys.refresh_processes_specifics(yenile);
 
-    let cekirdek = sys.cpus().len().max(1) as f32;
     let toplam_ram = sys.total_memory().max(1) as f64;
-    sys.processes()
+    let olcumler = sys
+        .processes()
         .iter()
         .map(|(pid, proc)| SurecOlcumu {
             kimlik: SurecKimligi::sistemden(*pid, proc),
-            cpu: proc.cpu_usage() / cekirdek,
+            cpu: proc.cpu_usage(),
             ram: (proc.memory() as f64 / toplam_ram * 100.0) as f32,
         })
-        .collect()
+        .collect();
+    (olcumler, darbogaz(cpu_ortalama(&sys), ram_yuzde(&sys)))
 }
 
-/// Ölçümlerden adayları seçer: korumalı olmayan, CPU ya da bellek eşiğini aşan süreçler,
-/// CPU + bellek yüzdesine göre azalan sırada, en fazla `MAX_SONLANDIRMA` tane.
-fn adaylari_sec(mut olcumler: Vec<SurecOlcumu>) -> Vec<SurecKimligi> {
-    olcumler.retain(|o| {
-        !surec_korumali(&o.kimlik.ad) && (o.cpu >= SUREC_CPU_ESIK || o.ram >= SUREC_RAM_YUZDE_ESIK)
-    });
+/// Ölçümlerden adayları seçer: korumalı olmayan ve darboğaz kaynağında eşiği aşan süreçler,
+/// o kaynağın kullanımına göre azalan sırada, en fazla `MAX_SONLANDIRMA` tane. İşlemci
+/// darboğazında bellek sıralamayı etkilemez: belleği çok ama işlemcisi boşta bir tarayıcı,
+/// işlemciyi dolduran süreçlerin önüne geçemez.
+fn adaylari_sec(mut olcumler: Vec<SurecOlcumu>, darbogaz: Darbogaz) -> Vec<SurecKimligi> {
+    let deger = |o: &SurecOlcumu| match darbogaz {
+        Darbogaz::Cpu => o.cpu,
+        Darbogaz::Ram => o.ram,
+    };
+    let esik = match darbogaz {
+        Darbogaz::Cpu => SUREC_CPU_CEKIRDEK_ESIK,
+        Darbogaz::Ram => SUREC_RAM_YUZDE_ESIK,
+    };
+    olcumler.retain(|o| !surec_korumali(&o.kimlik.ad) && deger(o) >= esik);
     olcumler.sort_by(|a, b| {
-        (b.cpu + b.ram)
-            .partial_cmp(&(a.cpu + a.ram))
+        deger(b)
+            .partial_cmp(&deger(a))
             .unwrap_or(std::cmp::Ordering::Equal)
     });
     olcumler
@@ -827,27 +860,70 @@ mod tests {
         }
     }
 
+    fn adlar(secilen: &[SurecKimligi]) -> Vec<&str> {
+        secilen.iter().map(SurecKimligi::ad).collect()
+    }
+
     /// CPU'yu dolduran süreçler bellek kullanan ama boşta duran süreçlerin önüne geçer;
     /// korumalı süreç ne kadar yüklü olursa olsun seçilmez.
     #[test]
     fn adaylar_cpu_ve_bellege_gore_secilir() {
-        let secilen = adaylari_sec(vec![
-            olcum(1, "msedge.exe", 0.3, 6.0),
-            olcum(2, "Taskmgr.exe", 1.0, 0.5),
-            olcum(3, "avpui.exe", 40.0, 2.0),
-            olcum(4, "hesap1.exe", 16.0, 0.4),
-            olcum(5, "hesap2.exe", 15.0, 0.4),
-            olcum(6, "hesap3.exe", 14.0, 0.4),
-        ]);
-        let adlar: Vec<&str> = secilen.iter().map(SurecKimligi::ad).collect();
-        assert_eq!(adlar, ["hesap1.exe", "hesap2.exe", "hesap3.exe"]);
-        // Eşiği aşmayan süreç hiç aday olmaz; bellek eşiği tek başına da yeter.
-        let secilen = adaylari_sec(vec![
-            olcum(1, "msedge.exe", 0.3, 6.0),
-            olcum(2, "Taskmgr.exe", 1.0, 0.5),
-        ]);
-        let adlar: Vec<&str> = secilen.iter().map(SurecKimligi::ad).collect();
-        assert_eq!(adlar, ["msedge.exe"]);
+        let secilen = adaylari_sec(
+            vec![
+                olcum(1, "msedge.exe", 5.0, 6.0),
+                olcum(2, "Taskmgr.exe", 16.0, 0.5),
+                olcum(3, "avpui.exe", 640.0, 2.0),
+                olcum(4, "hesap1.exe", 99.0, 0.4),
+                olcum(5, "hesap2.exe", 98.0, 0.4),
+                olcum(6, "hesap3.exe", 97.0, 0.4),
+            ],
+            Darbogaz::Cpu,
+        );
+        assert_eq!(adlar(&secilen), ["hesap1.exe", "hesap2.exe", "hesap3.exe"]);
+        // Bellek darboğazında yalnız bellek sayılır.
+        let secilen = adaylari_sec(
+            vec![
+                olcum(1, "msedge.exe", 5.0, 6.0),
+                olcum(2, "Taskmgr.exe", 16.0, 0.5),
+                olcum(4, "hesap1.exe", 99.0, 0.4),
+            ],
+            Darbogaz::Ram,
+        );
+        assert_eq!(adlar(&secilen), ["msedge.exe"]);
+    }
+
+    /// Windows yeniden denemesi (16 çekirdek, 12 meşgul döngü, işlemci %100): her döngü
+    /// toplamın %6–9'u olduğu için %10'luk toplam eşiği hiçbirini seçmiyor, liste oyunla
+    /// boştaki msedge'e kalıyordu. Çekirdek eşiği ve yalnız CPU'ya göre sıralama döngüleri seçer;
+    /// belleği büyük ama işlemcisi düşük msedge seçilmez.
+    #[test]
+    fn dagilmis_islemci_yukunde_mesgul_surecler_secilir() {
+        let mut olcumler = vec![
+            olcum(1, "StrandedSteam.exe", 92.0, 3.0),
+            olcum(2, "msedge.exe", 72.0, 4.4),
+        ];
+        for i in 0..12 {
+            olcumler.push(olcum(
+                100 + i,
+                "powershell.exe",
+                100.0 + i as f32 * 0.1,
+                0.3,
+            ));
+        }
+        let secilen = adaylari_sec(olcumler, Darbogaz::Cpu);
+        assert_eq!(
+            adlar(&secilen),
+            ["powershell.exe", "powershell.exe", "powershell.exe"]
+        );
+        assert!(secilen.iter().all(|k| k.pid() >= 100));
+    }
+
+    #[test]
+    fn darbogaz_bellek_yalniz_islemci_rahatken() {
+        assert_eq!(darbogaz(95.0, 50.0), Darbogaz::Cpu);
+        assert_eq!(darbogaz(95.0, 95.0), Darbogaz::Cpu);
+        assert_eq!(darbogaz(40.0, 95.0), Darbogaz::Ram);
+        assert_eq!(darbogaz(40.0, 40.0), Darbogaz::Cpu);
     }
 
     /// Tek ölçümde sysinfo süreç CPU'sunu 0 verir; iki örnekli ölçüm bir çekirdeği
@@ -877,10 +953,11 @@ mod tests {
         // Bir çekirdeğin yarısından fazlası; paylaşımlı CI makinesinde pay bırakılır.
         // Üç ölçüme kadar denenir: tek örnekli eski yol her denemede 0 verdiği için
         // bu tekrar o hatayı gizlemez, yalnız sürecin ısınma süresini karşılar.
-        let esik = 50.0 / cekirdek;
+        let esik = SUREC_CPU_CEKIRDEK_ESIK;
         let mut en_yuksek = None::<f32>;
         for _ in 0..3 {
             let cpu = surec_olcumleri()
+                .0
                 .into_iter()
                 .find(|o| o.kimlik.pid() == pid)
                 .map(|o| o.cpu);

@@ -724,11 +724,11 @@ mod tests {
             .filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok())
             .find(|v| {
                 v["olay"] == "surec_sonlandirildi"
+                    && v["onay_id"] == yetki_id
                     && v["ayrinti"].as_str() == Some(kimlik.to_string().as_str())
             })
             .expect("otonom sonlandırma kaydı");
         assert_eq!(satir["kaynak"], "otonom");
-        assert_eq!(satir["onay_id"], yetki_id);
         assert_eq!(satir["istemci"], "test");
 
         assert!(durum.komut_uygula(VekilKomut::OtonomKapat).is_none());

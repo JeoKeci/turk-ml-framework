@@ -306,6 +306,8 @@ struct TurkSistemGui {
     vekil_istek: Option<OnayIstegi>,
     /// Sohbette `sohbet_metni()` ile gösterilmiş Vekil isteğinin kimliği
     vekil_sohbette_gosterilen: Option<OnayKimligi>,
+    /// Sohbetteki son Vekil yük uyarısı (sıra, metin): liste geçersizleşince güncellenir
+    vekil_sohbet_uyarisi: Option<(usize, String)>,
     vekil_otonom_mod: bool,
     /// Otonom yetki isteği: varsa onay penceresi açıktır
     vekil_otonom_istek: Option<OnayIstegi>,
@@ -441,6 +443,7 @@ impl TurkSistemGui {
             kritik_yuk: false,
             vekil_istek: None,
             vekil_sohbette_gosterilen: None,
+            vekil_sohbet_uyarisi: None,
             vekil_otonom_mod: false,
             vekil_otonom_istek: None,
             onay_bekleyen: ekranlar::onay_onizlemesi(),
@@ -617,8 +620,10 @@ impl TurkSistemGui {
                     self.log_ekle(format!(
                         "🚨 YÜKSEK YÜK — CPU:{cpu:.0}% RAM:{ram:.0}% Disk:{disk:.0}%"
                     ));
+                    self.vekil_uyarisini_kapat("yerine yenisi geldi");
                     {
                         let mut g = self.sohbet.lock().expect("sohbet");
+                        self.vekil_sohbet_uyarisi = Some((g.len(), uyari.clone()));
                         g.push(("TÜRK".into(), uyari));
                     }
                     ctx.request_repaint();
@@ -629,7 +634,10 @@ impl TurkSistemGui {
                         // Yük geçti: bekleyen öneri artık geçersiz; düşürülür, yürütülmez.
                         self.vekil_istek = None;
                         self.vekil_sohbette_gosterilen = None;
-                        self.log_ekle("▸ Sistem yükü normale döndü.");
+                        self.vekil_uyarisini_kapat(
+                            "sistem yükü normale döndü, hiçbir süreç kapatılmadı",
+                        );
+                        self.log_ekle("▸ [TÜRK Vekil] Sistem yükü normale döndü.");
                         ctx.request_repaint();
                     }
                 }
@@ -650,7 +658,8 @@ impl TurkSistemGui {
     }
 
     /// Sohbetten Vekil komutları (kelime düzeyinde, bkz. `vekil_metin_karari`).
-    fn vekil_komut_isle(&mut self, metin: &str) {
+    /// Mesaj bir Vekil komutuysa onu uygular ve `true` döner; komut asistana ayrıca gitmez.
+    fn vekil_komut_isle(&mut self, metin: &str) -> bool {
         use turk_sistem::otomasyon::{vekil_metin_karari, VekilMetinKarari};
         match vekil_metin_karari(metin) {
             VekilMetinKarari::OtonomAc => self.vekil_otonom_iste(),
@@ -658,7 +667,19 @@ impl TurkSistemGui {
             VekilMetinKarari::OtonomAnlasilmadi => self.log_ekle(
                 "▸ [TÜRK Vekil] Otonom mod komutu anlaşılmadı: «vekil otonom aç» ya da «vekil otonom kapat» yaz.",
             ),
-            _ => {}
+            VekilMetinKarari::Yok => return false,
+        }
+        true
+    }
+
+    /// Sohbetteki son Vekil yük uyarısını yerinde günceller: liste artık geçerli değilse
+    /// (yük geçti, onaylandı, reddedildi) uyarı biriken eski bir çağrı gibi durmaz.
+    fn vekil_uyarisini_kapat(&mut self, sonuc: &str) {
+        let Some((sira, metin)) = self.vekil_sohbet_uyarisi.take() else {
+            return;
+        };
+        if let Ok(mut g) = self.sohbet.lock() {
+            sohbet_uyarisini_kapat(&mut g, sira, &metin, sonuc);
         }
     }
 
@@ -743,6 +764,7 @@ impl TurkSistemGui {
         match istek.onayla(kaynak, ISTEMCI) {
             Ok(onaylanmis) => {
                 let _ = self.vekil_tx.try_send(VekilKomut::Yurut(onaylanmis));
+                self.vekil_uyarisini_kapat(&format!("sonlandırma onaylandı ({adlar})"));
                 self.log_ekle(format!("▸ [TÜRK Vekil] Sonlandırma onaylandı: {adlar}"));
             }
             Err(e) => self.log_ekle(format!("✗ [TÜRK Vekil] {e}")),
@@ -754,6 +776,7 @@ impl TurkSistemGui {
         if let Some(istek) = self.vekil_istek.take() {
             istek.reddet(OnayKaynagi::Pencere, ISTEMCI);
         }
+        self.vekil_uyarisini_kapat("sonlandırma reddedildi, hiçbir süreç kapatılmadı");
         self.log_ekle("▸ [TÜRK Vekil] Sonlandırma reddedildi; hiçbir süreç kapatılmadı.");
     }
 
@@ -904,7 +927,9 @@ impl TurkSistemGui {
             return;
         }
 
-        self.vekil_komut_isle(&metin);
+        if self.vekil_komut_isle(&metin) {
+            return;
+        }
 
         if self.turk_dusunuyor {
             self.bekleyen_komutlar.push_back(metin.clone());
@@ -1071,7 +1096,13 @@ impl TurkSistemGui {
                         semantik,
                         onay,
                     } => {
-                        if onay.is_some() {
+                        // Aynı istek için her mesajda yeniden yazılmaz; yalnız yeni istekte.
+                        let yeni_istek = onay.as_ref().map(|(k, _)| *k);
+                        let gosterilen = self
+                            .onay_bekleyen
+                            .as_ref()
+                            .and_then(ekranlar::OnayGorunumu::kimlik);
+                        if yeni_istek.is_some() && yeni_istek != gosterilen {
                             log_satirlari.push("⚠ Onay bekleniyor — onay penceresine bak.".into());
                         }
                         self.onay_bekleyen =
@@ -1389,4 +1420,50 @@ fn ana_disk_yuzdesi() -> Option<f32> {
                 0.0
             }
         })
+}
+
+/// `sira`daki mesaj hâlâ gösterilen uyarıysa yerine kapanış notunu yazar. Sohbet arada
+/// temizlenmiş ya da kaymışsa başka bir mesaj ezilmez; `true` yalnız güncellemede.
+fn sohbet_uyarisini_kapat(
+    sohbet: &mut [(String, String)],
+    sira: usize,
+    metin: &str,
+    sonuc: &str,
+) -> bool {
+    match sohbet.get_mut(sira).filter(|(_, m)| m == metin) {
+        Some((_, eski)) => {
+            *eski = format!("[TÜRK Vekil] Yük uyarısı kapandı: {sonuc}.");
+            true
+        }
+        None => false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn eski_yuk_uyarisi_yerinde_kapanir() {
+        let uyari = "[TÜRK Vekil] Yük kritik: ...".to_string();
+        let mut sohbet = vec![
+            ("Sen".to_string(), "merhaba".to_string()),
+            ("TÜRK".to_string(), uyari.clone()),
+        ];
+        assert!(sohbet_uyarisini_kapat(
+            &mut sohbet,
+            1,
+            &uyari,
+            "sistem yükü normale döndü"
+        ));
+        assert_eq!(
+            sohbet[1].1,
+            "[TÜRK Vekil] Yük uyarısı kapandı: sistem yükü normale döndü."
+        );
+        // İkinci kez (artık metin değişti) ve kaymış/temizlenmiş sohbette hiçbir şey ezilmez.
+        assert!(!sohbet_uyarisini_kapat(&mut sohbet, 1, &uyari, "x"));
+        assert!(!sohbet_uyarisini_kapat(&mut sohbet, 0, &uyari, "x"));
+        assert!(!sohbet_uyarisini_kapat(&mut sohbet, 9, &uyari, "x"));
+        assert_eq!(sohbet[0].1, "merhaba");
+    }
 }

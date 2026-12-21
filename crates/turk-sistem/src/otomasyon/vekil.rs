@@ -464,6 +464,11 @@ fn surec_korumali(ad: &str) -> bool {
         // Güvenlik yazılımları: Vekil antivirüs ve güvenlik duvarı süreçlerini hiçbir zaman
         // önermez ve sonlandırmaz (kapatmak makineyi korumasız bırakır).
         "msmpeng",               // Microsoft Defender
+        "mssense",               // Defender for Endpoint algılayıcısı
+        "senseir",               // Defender for Endpoint
+        "sensecncproxy",         // Defender for Endpoint
+        "sensendr",              // Defender for Endpoint
+        "sensesampleuploader",   // Defender for Endpoint
         "nissrv",                // Defender ağ denetimi
         "mpdefendercoreservice", // Defender
         "securityhealth",        // Windows Güvenlik
@@ -667,6 +672,8 @@ mod tests {
             "avpui.exe",
             "MsMpEng.exe",
             "NisSrv.exe",
+            "MsSense.exe",
+            "SenseIR.exe",
             "SecurityHealthService.exe",
             "ekrn.exe",
             "AvastSvc.exe",
@@ -712,10 +719,12 @@ mod tests {
     /// dolduran gerçek bir alt süreci görür. Test yalnız kendi alt sürecine bakar.
     #[test]
     fn mesgul_alt_surecin_cpu_su_olculur() {
+        // cmd'nin `for /L` döngüsü milisaniyede başlar; PowerShell'in açılışı CI'da
+        // ölçüm penceresinden uzun sürüp süreci boşta gösterebiliyordu.
         #[cfg(windows)]
         let mut komut = {
-            let mut k = Command::new("powershell");
-            k.args(["-NoProfile", "-Command", "while ($true) {}"]);
+            let mut k = Command::new("cmd");
+            k.args(["/C", "for /L %i in (0,0,1) do @rem"]);
             k
         };
         #[cfg(not(windows))]
@@ -728,19 +737,30 @@ mod tests {
             .stdout(std::process::Stdio::null())
             .spawn()
             .expect("meşgul alt süreç başlatılamadı");
-        std::thread::sleep(Duration::from_millis(300));
-        let cekirdek = System::new_all().cpus().len().max(1) as f32;
-        let olcum = surec_olcumleri()
-            .into_iter()
-            .find(|o| o.kimlik.pid() == cocuk.id());
         let pid = cocuk.id();
-        temizle(cocuk);
-        let olcum = olcum.unwrap_or_else(|| panic!("alt süreç (PID {pid}) ölçülmedi"));
+        let cekirdek = System::new_all().cpus().len().max(1) as f32;
         // Bir çekirdeğin yarısından fazlası; paylaşımlı CI makinesinde pay bırakılır.
+        // Üç ölçüme kadar denenir: tek örnekli eski yol her denemede 0 verdiği için
+        // bu tekrar o hatayı gizlemez, yalnız sürecin ısınma süresini karşılar.
+        let esik = 50.0 / cekirdek;
+        let mut en_yuksek = None::<f32>;
+        for _ in 0..3 {
+            let cpu = surec_olcumleri()
+                .into_iter()
+                .find(|o| o.kimlik.pid() == pid)
+                .map(|o| o.cpu);
+            if let Some(c) = cpu {
+                en_yuksek = Some(en_yuksek.map_or(c, |e| e.max(c)));
+            }
+            if en_yuksek.is_some_and(|c| c >= esik) {
+                break;
+            }
+        }
+        temizle(cocuk);
+        let cpu = en_yuksek.unwrap_or_else(|| panic!("alt süreç (PID {pid}) ölçülmedi"));
         assert!(
-            olcum.cpu >= 50.0 / cekirdek,
-            "meşgul sürecin CPU'su {} (çekirdek {cekirdek})",
-            olcum.cpu
+            cpu >= esik,
+            "meşgul sürecin CPU'su {cpu} (çekirdek {cekirdek})"
         );
     }
 

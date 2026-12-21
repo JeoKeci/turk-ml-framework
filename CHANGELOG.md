@@ -440,7 +440,7 @@ Son yayımlanan sürüm [0.4.0]'dır.
   dolduran süreçler listeye girmedi, boşta duran msedge, Taskmgr ve Kaspersky'nin `avpui`
   süreci önerildi. Artık CPU iki ölçüm arasındaki farktan (500 ms) hesaplanıyor ve çekirdek
   sayısına bölünüyor; eşik toplam kapasitenin %10'u (önce çekirdek başına %25'ti). Antivirüs
-  ve güvenlik süreçleri (Kaspersky, Microsoft Defender ve Windows Güvenlik, ESET, Avast,
+  ve güvenlik süreçleri (Kaspersky, Microsoft Defender, Defender for Endpoint ve Windows Güvenlik, ESET, Avast,
   AVG, Bitdefender, Malwarebytes, McAfee, Norton) korumalı listede: hiçbir zaman önerilmez ve
   sonlandırılmaz. Testler: `mesgul_alt_surecin_cpu_su_olculur` (gerçek meşgul alt süreç; eski
   tek ölçümde 0,002 okunuyordu), `adaylar_cpu_ve_bellege_gore_secilir`,

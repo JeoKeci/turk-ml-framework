@@ -20,6 +20,9 @@ const SUREC_RAM_YUZDE_ESIK: f32 = 5.0;
 /// hesaplar; ilk yenilemede değer 0'dır.
 const CPU_OLCUM_ARALIGI: std::time::Duration = std::time::Duration::from_millis(500);
 const MAX_SONLANDIRMA: usize = 3;
+/// Yük kritik sayılmadan önce eşiğin arka arkaya kaç ölçümde aşılması gerekir
+/// (`KONTROL_ARALIGI` ile yaklaşık 15 sn). Kısa bir sıçrama uyarı üretmez.
+const KRITIK_ARDISIK_OLCUM: u32 = 3;
 
 /// Yük eşiği ilk kez aşıldığında tek uyarı — mükerrer mesajı engeller.
 static YUK_UYARISI_AKTIF: AtomicBool = AtomicBool::new(false);
@@ -227,17 +230,22 @@ impl VekilDurumu {
 async fn vekil_dongusu(tx: mpsc::Sender<VekilOlay>, mut rx_komut: mpsc::Receiver<VekilKomut>) {
     let mut sys = System::new_all();
     let mut durum = VekilDurumu::default();
+    let mut yuk_sayaci = YukSayaci::default();
 
     loop {
         tokio::select! {
             _ = time::sleep(KONTROL_ARALIGI) => {
                 sys.refresh_cpu();
                 sys.refresh_memory();
+                sys.refresh_processes_specifics(ProcessRefreshKind::new().with_cpu());
 
-                let cpu = cpu_ortalama(&sys);
+                // TÜRK'ün kendi işi (onaylanan cargo check, açılış) kullanıcının uygulamalarını
+                // kapatma önerisi doğurmasın: kendi süreç ağacımızın payı düşülür.
+                let cpu = (cpu_ortalama(&sys) - kendi_agaci_cpu(&sys)).max(0.0);
                 let ram = ram_yuzde(&sys);
                 let disk = ana_disk_yuzde();
-                let (kritik, surec_onerilir) = yuk_karari(cpu, ram, disk);
+                let (asildi, surec_onerilir) = yuk_karari(cpu, ram, disk);
+                let kritik = yuk_sayaci.gozle(asildi);
 
                 if kritik {
                     if !YUK_UYARISI_AKTIF.swap(true, Ordering::SeqCst) {
@@ -270,6 +278,56 @@ async fn vekil_dongusu(tx: mpsc::Sender<VekilOlay>, mut rx_komut: mpsc::Receiver
             }
         }
     }
+}
+
+/// Eşiğin arka arkaya aşıldığı ölçüm sayısı. Yük ancak `KRITIK_ARDISIK_OLCUM` ölçüm boyunca
+/// eşiğin üstünde kalırsa kritik sayılır; tek bir düşük ölçüm sayacı sıfırlar.
+#[derive(Debug, Default)]
+struct YukSayaci {
+    ardisik: u32,
+}
+
+impl YukSayaci {
+    fn gozle(&mut self, esik_asildi: bool) -> bool {
+        self.ardisik = if esik_asildi {
+            self.ardisik.saturating_add(1)
+        } else {
+            0
+        };
+        self.ardisik >= KRITIK_ARDISIK_OLCUM
+    }
+}
+
+/// TÜRK'ün kendi süreci ve onun başlattığı alt süreçlerin (cargo, rustc…) toplam CPU'su,
+/// toplam kapasitenin yüzdesi olarak.
+fn kendi_agaci_cpu(sys: &System) -> f32 {
+    let cekirdek = sys.cpus().len().max(1) as f32;
+    let surecler: Vec<(u32, Option<u32>, f32)> = sys
+        .processes()
+        .iter()
+        .map(|(pid, p)| (pid.as_u32(), p.parent().map(Pid::as_u32), p.cpu_usage()))
+        .collect();
+    agac_cpu(&surecler, std::process::id()) / cekirdek
+}
+
+/// `kok` ve torunlarının CPU toplamı. Girdi (pid, ebeveyn, cpu); döngüye karşı korumalı.
+fn agac_cpu(surecler: &[(u32, Option<u32>, f32)], kok: u32) -> f32 {
+    let mut agac = vec![kok];
+    let mut i = 0;
+    while i < agac.len() {
+        let ebeveyn = agac[i];
+        for &(pid, ust, _) in surecler {
+            if ust == Some(ebeveyn) && !agac.contains(&pid) {
+                agac.push(pid);
+            }
+        }
+        i += 1;
+    }
+    surecler
+        .iter()
+        .filter(|(pid, _, _)| agac.contains(pid))
+        .map(|(_, _, cpu)| cpu)
+        .sum()
 }
 
 /// (yük kritik mi, süreç sonlandırma önerilir mi). Sonlandırma yalnız CPU ya da RAM
@@ -645,6 +703,83 @@ mod tests {
         assert_eq!(vekil_metin_karari("evet, notu kaydet"), Yok);
         assert_eq!(vekil_metin_karari("Evet, dosyayı oluştur ve derle"), Yok);
         assert_eq!(vekil_metin_karari("evet dur"), Yok);
+    }
+
+    /// Kısa bir sıçrama (ör. Kokpit açılışı) uyarı üretmez; yük ancak arka arkaya
+    /// `KRITIK_ARDISIK_OLCUM` ölçüm eşiğin üstünde kalırsa kritik olur.
+    #[test]
+    fn kisa_sicrama_kritik_sayilmaz() {
+        let mut s = YukSayaci::default();
+        assert!(!s.gozle(true));
+        assert!(!s.gozle(false), "tek düşük ölçüm sayacı sıfırlar");
+        assert!(!s.gozle(true));
+        assert!(!s.gozle(true));
+        assert!(s.gozle(true), "üçüncü ardışık ölçümde kritik");
+        assert!(s.gozle(true), "yük sürdükçe kritik kalır");
+        assert!(!s.gozle(false));
+    }
+
+    /// TÜRK'ün süreç ağacı (kendisi, cargo, onun rustc'leri) toplanır; ilgisiz süreçler ve
+    /// ebeveyn döngüsü sonucu bozmaz.
+    #[test]
+    fn kendi_agacinin_cpu_su_toplanir() {
+        let surecler = [
+            (100, Some(1), 5.0),
+            (200, Some(100), 20.0),
+            (300, Some(200), 150.0),
+            (301, Some(200), 90.0),
+            (400, Some(1), 300.0),
+            (500, Some(501), 7.0),
+            (501, Some(500), 7.0),
+        ];
+        assert_eq!(agac_cpu(&surecler, 100), 265.0, "turk + cargo + iki rustc");
+        assert_eq!(
+            agac_cpu(&surecler, 400),
+            300.0,
+            "kullanıcının uygulaması ayrı"
+        );
+        assert_eq!(agac_cpu(&surecler, 500), 14.0, "döngü sonsuza gitmez");
+        assert_eq!(agac_cpu(&surecler, 999), 0.0);
+    }
+
+    /// Gerçek alt süreç: kendi ağacımızda başlattığımız meşgul süreç TÜRK'ün payına sayılır.
+    #[test]
+    fn kendi_alt_surecimiz_kendi_payimiza_sayilir() {
+        // PowerShell açılışı CI'da ölçüm penceresinden uzun sürebilir; cmd döngüsü hemen döner.
+        #[cfg(windows)]
+        let mut komut = {
+            let mut k = Command::new("cmd");
+            k.args(["/C", "for /L %i in (0,0,1) do @rem"]);
+            k
+        };
+        #[cfg(not(windows))]
+        let mut komut = {
+            let mut k = Command::new("sh");
+            k.args(["-c", "while :; do :; done"]);
+            k
+        };
+        let cocuk = komut
+            .stdout(std::process::Stdio::null())
+            .spawn()
+            .expect("meşgul alt süreç başlatılamadı");
+        let mut sys = System::new_all();
+        let cekirdek = sys.cpus().len().max(1) as f32;
+        // Üç ölçüme kadar: yalnız alt sürecin ısınma süresini karşılar.
+        let mut pay = 0.0_f32;
+        for _ in 0..3 {
+            std::thread::sleep(Duration::from_millis(500));
+            sys.refresh_cpu();
+            sys.refresh_processes_specifics(ProcessRefreshKind::new().with_cpu());
+            pay = pay.max(kendi_agaci_cpu(&sys));
+            if pay >= 50.0 / cekirdek {
+                break;
+            }
+        }
+        temizle(cocuk);
+        assert!(
+            pay >= 50.0 / cekirdek,
+            "kendi ağacımızın payı {pay} (çekirdek {cekirdek})"
+        );
     }
 
     #[test]

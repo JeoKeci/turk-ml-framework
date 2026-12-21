@@ -445,6 +445,13 @@ Son yayımlanan sürüm [0.4.0]'dır.
   sonlandırılmaz. Testler: `mesgul_alt_surecin_cpu_su_olculur` (gerçek meşgul alt süreç; eski
   tek ölçümde 0,002 okunuyordu), `adaylar_cpu_ve_bellege_gore_secilir`,
   `guvenlik_yazilimlari_korumali`.
+- **Kokpit: TÜRK'ün kendi işi ve kısa sıçramalar Vekil uyarısı üretmiyor** — Onaylanan
+  `cargo check` ya da Kokpit'in açılışı tek bir 5 saniyelik ölçümde CPU eşiğini aşınca Vekil
+  kritik yük ilan ediyor ve kullanıcının uygulamalarını kapatmayı öneriyordu. Artık Vekil
+  TÜRK'ün kendi süreç ağacının (kendisi ve başlattığı cargo, rustc…) CPU payını toplam
+  yükten düşüyor ve yükü ancak eşik arka arkaya 3 ölçüm (yaklaşık 15 sn) aşılırsa kritik
+  sayıyor. Testler: `kisa_sicrama_kritik_sayilmaz`, `kendi_agacinin_cpu_su_toplanir`,
+  `kendi_alt_surecimiz_kendi_payimiza_sayilir`.
 - **Kokpit: otonom refaktör başarısızlıkta geri alır** — `proje_refaktor` aracı kaynak dosyayı
   değiştirip derleme temiz bitmediğinde (ya da bir adım hata verdiğinde) değişikliği yerinde
   bırakıyordu; otomatik onarımın dokunduğu başka dosyalar da öyle kalıyordu. Artık hat,

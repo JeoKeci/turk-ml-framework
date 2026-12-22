@@ -459,6 +459,11 @@ Son yayımlanan sürüm [0.4.0]'dır.
   nokta) atılıyor; «.», «..», «./src», «../x» olduğu gibi kalıyor. Listeleme başarısızsa yanıt
   «Dizini listeleyemedim» diyor. Testler: `dosya_listele_nokta_yolunu_korur`,
   `dosya_listele_hatasi_hazir_diye_yorumlanmaz`.
+- **Kokpit: Vekil, Kokpit'in kendi işlemci payını yükten düşmüyor** — Windows denemesinde
+  işlemci 36 sn %100'deyken uyarı gelmedi: Vekil TÜRK'ün bütün süreç ağacını, Kokpit'in kendisi
+  dahil (~%12), toplamdan düşüyordu ve kalan yük %90 eşiğinin altında kalıyordu. Artık yalnız
+  TÜRK'ün başlattığı alt süreçler (cargo, rustc…) düşülüyor. Test: `kendi_agacinin_cpu_su_toplanir`
+  (genişletildi).
 - **Kokpit: sistem ölçümleri arayüzü bekletmiyor** — Bellek, CPU, disk G/Ç (bütün süreç
   listesinin taranmasıyla) ve disk doluluğu ölçümleri her karede arayüz iş parçacığında
   yapılıyordu; Windows denemesinde işlemci %100'deyken Kokpit tıklamalara geç yanıt verdi.

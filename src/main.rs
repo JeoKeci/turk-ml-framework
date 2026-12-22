@@ -17,12 +17,54 @@ use turk::{cihaz_listesi_metin, model_bilgi_metin, model_indir, zoo_listesi_meti
 
 use std::env;
 use std::fs;
-use std::io::{self, BufRead, Write};
+use std::io::{self, BufRead, IsTerminal, Write};
 use std::path::Path;
 use std::process;
 
 use env_logger::Builder;
 use log::{error, info, LevelFilter};
+
+// ─── Renkli çıktı ──────────────────────────────────────────────────────────
+/// `\x1b[...m` renk kodlarını siler.
+fn renksiz(metin: &str) -> String {
+    let mut parcalar = metin.split("\x1b[");
+    let mut sonuc = parcalar.next().unwrap_or_default().to_string();
+    for parca in parcalar {
+        let kod = parca
+            .find(|c: char| !c.is_ascii_digit() && c != ';')
+            .filter(|&i| parca[i..].starts_with('m'));
+        match kod {
+            Some(i) => sonuc.push_str(&parca[i + 1..]),
+            None => {
+                sonuc.push_str("\x1b[");
+                sonuc.push_str(parca);
+            }
+        }
+    }
+    sonuc
+}
+
+/// Çıktı terminale değil dosyaya ya da boruya gidiyorsa renk kodları yazılmaz.
+fn renklendir(metin: String, akis: &impl IsTerminal) -> String {
+    if akis.is_terminal() {
+        metin
+    } else {
+        renksiz(&metin)
+    }
+}
+
+// Bu dosyadaki bütün iletiler aynı kuraldan geçsin diye standart makroların yerini alır.
+macro_rules! println {
+    () => { std::println!() };
+    ($($a:tt)*) => { std::println!("{}", renklendir(format!($($a)*), &io::stdout())) };
+}
+macro_rules! print {
+    ($($a:tt)*) => { std::print!("{}", renklendir(format!($($a)*), &io::stdout())) };
+}
+macro_rules! eprintln {
+    () => { std::eprintln!() };
+    ($($a:tt)*) => { std::eprintln!("{}", renklendir(format!($($a)*), &io::stderr())) };
+}
 
 // ─── Sabitler ──────────────────────────────────────────────────────────────
 const VERSIYON: &str = env!("CARGO_PKG_VERSION");
@@ -376,7 +418,8 @@ fn dosyayi_calistir(dosya_yolu: &str) -> Result<()> {
     let sonuc = betik::dosya_calistir(&mut dil, yol, &icerik, false, &mut |olay| match olay {
         BetikOlay::KomutBasliyor { satir, kaynak } => info!("[{satir:>3}] {kaynak}"),
         BetikOlay::KomutSonucu { deger, .. } => deger_yazdir(deger),
-        BetikOlay::Yazdir(metin) => println!("  {metin}"),
+        // Betiğin kendi çıktısı olduğu gibi yazılır
+        BetikOlay::Yazdir(metin) => std::println!("  {metin}"),
     });
 
     match sonuc {
@@ -879,7 +922,8 @@ fn etkisesimli_mod() -> Result<()> {
                 false,
                 &mut |olay| match olay {
                     BetikOlay::KomutSonucu { deger, .. } => deger_yazdir(deger),
-                    BetikOlay::Yazdir(metin) => println!("  {metin}"),
+                    // Betiğin kendi çıktısı olduğu gibi yazılır
+                    BetikOlay::Yazdir(metin) => std::println!("  {metin}"),
                     BetikOlay::KomutBasliyor { .. } => {}
                 },
             );

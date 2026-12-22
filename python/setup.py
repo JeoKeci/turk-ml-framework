@@ -5,7 +5,7 @@ setup(
     # PyPI'deki resmi paket `turk-ml` (Rust ikilisi, maturin ile); "turk" adı
     # başka bir PyPI projesine ait olduğundan burada ayrı bir ad kullanılır.
     name="turk-ml-sarmalayici",
-    version="0.5.0",
+    version="0.5.1",
     py_modules=["turk", "cli"],
     install_requires=[],
     extras_require={"numpy": ["numpy>=1.19.0"]},

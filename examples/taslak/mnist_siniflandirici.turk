@@ -1,6 +1,5 @@
 # MNIST Rakam Sınıflandırıcı
 # Bu model 28x28 piksellik el yazısı rakam görüntülerini 10 sınıfa sınıflandırır
-# Doğruluk: ~%98.2 (10 epok sonrasında)
 
 # Veri yükleme ve ön işleme adımları
 veriSeti MNISTVeriYukle {

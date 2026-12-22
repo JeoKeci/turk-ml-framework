@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/SphereXLabs/turk-ml-framework/actions/workflows/ci.yml/badge.svg)](https://github.com/SphereXLabs/turk-ml-framework/actions/workflows/ci.yml)
 [![Docs / Pages](https://github.com/SphereXLabs/turk-ml-framework/actions/workflows/docs.yml/badge.svg)](https://spherexlabs.github.io/turk-ml-framework/turk/)
-[![Rust](https://img.shields.io/badge/Rust-1.75%2B-orange.svg)](https://www.rust-lang.org/)
+[![Rust](https://img.shields.io/badge/Rust-1.85%2B-orange.svg)](https://www.rust-lang.org/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 
 TÜRK, Türkçe kullanarak yapay sinir ağları oluşturmanızı, eğitmenizi ve değerlendirmenizi sağlayan açık kaynaklı bir yapay zeka kütüphanesi ve DSL (Domain Specific Language) projesidir.
@@ -25,7 +25,7 @@ TÜRK, Türkçe kullanarak yapay sinir ağları oluşturmanızı, eğitmenizi ve
 | | Canlı deneyim |
 |---|----------------|
 | **[Göktürk Kokpit](https://spherexlabs.github.io/turk-ml-framework/kokpit/)** | **ALPER v0.4** — TF-IDF→MLP niyet, Softmax çubukları, `bilgi_bankasi.json` (≥150 kart) + Wikipedia, not/sayaç/birim araçları, canlı döviz. Harici LLM yok. |
-| **[WASM Playground](https://spherexlabs.github.io/turk-ml-framework/playground/)** | Türkçe DSL ile XOR/MLP eğitimi · loss/accuracy telemetrisi · canlı çıkarım · **2D karar sınırı** ısı haritası (`x0,x1 ∈ [0,1]`). |
+| **[WASM Playground](https://spherexlabs.github.io/turk-ml-framework/playground/)** | Türkçe DSL ile XOR/MLP eğitimi · kayıp/doğruluk grafiği · canlı çıkarım · **2D karar sınırı** ısı haritası (`x0,x1 ∈ [0,1]`). |
 
 ```text
 kokpit/                 →  ALPER sohbet + Softmax + araçlar + WASM panel
@@ -47,20 +47,41 @@ TÜRK projesi, Türkçe odaklı bir yapay zeka dili ve ekosistemi oluşturmayı 
 
 Bu vizyon doğrultusunda, TÜRK projesi yalnızca bir dil veya kütüphane değil, Türkçe konuşan topluluklar için kapsamlı bir yapay zeka geliştirme platformu olmayı amaçlar.
 
-## 🌟 Özellikler
+### Bugün neredeyiz?
 
-- **Türkçe Programlama Dili**: Yapay sinir ağlarını Türkçe komutlarla tanımlayın ve eğitin
-- **WASM Playground & ALPER Kokpit**: Tarayıcıda DSL + yerli niyet beyni (TF-IDF → `turk` MLP) / açık web araştırma / canlı çıkarım
-- **Kolay Kullanım**: Basit sözdizimi ile karmaşık yapay sinir ağları oluşturun
-- **Çeşitli Ağ Mimarileri**: Yoğun, evrişim, gömme, RNN / LSTM / GRU ve öz-dikkat katmanları
-- **Türkçe Metin İşleme**: Türkçe kurallarına uygun küçük harf, eklemeli yapıya uygun alt-sözcük (BPE) tokenizer, `metin_veri_yukle` / `tahmin_metin` ve 600 yorumluk Türkçe duygu veri seti
-- **Farklı Optimizasyon Algoritmaları**: SGD, Adam, AdamW, RMSProp
-- **Kapsamlı Kayıp Fonksiyonları**: MSE, MAE, Cross Entropy, Binary Cross Entropy
-- **Metrikler**: Doğruluk, kesinlik, duyarlılık, F1-skoru (ikili sınıflandırmada 0.5 eşiği)
-- **Hassasiyet & Hız**: Varsayılan `f64`; isteğe bağlı `f32`; Rayon ile paralel CPU
-- **Serileştirme**: Modelleri JSON formatında kaydedin ve yükleyin
-- **Ön İşleme Araçları**: Veri normalleştirme, standartlaştırma ve daha fazlası
-- **MNIST ve Diğer Veri Setleri**: Örnekler ve başlangıç kodları
+| Vizyon | Bugün çalışan | Henüz olmayan |
+|--------|---------------|---------------|
+| Kendi dilimizle geliştirme | İşlev, yapı, isteğe bağlı tip, modül, hata yakalama; denetleyici, biçimlendirici, VS Code eklentisi | Dil sunucusu (LSP), paket yöneticisi |
+| Kendi yapay zekamızı kendi dilimizle eğitmek | `.turk` ile baştan sona eğitilen sınıflandırıcılar (XOR, MNIST, küçük bir duygu modeli) | Gerçek Türkçe veriyle eğitilmiş model, metin üreten dil modeli |
+| Topluluk odaklı erişim | Türkçe dersler, kurulum istemeyen tarayıcı demosu, açık kaynak | crates.io / PyPI paketi |
+
+## 🌟 Kanıtlanmış yetenekler
+
+Bu tabloda yalnız bugün çalışan ve nasıl sınandığı belli olan yetenekler var.
+
+| Yetenek | Nasıl doğrulanıyor |
+|---------|--------------------|
+| **Türkçe programlama dili**: `işlev`, `yapı`, `eğer`, `her … için`, `dene / yakala`, `kullan`, isteğe bağlı tipler | Birim ve entegrasyon testleri, her değişiklikte CI'da |
+| **`turk denetle` ve `turk bicimle`**: eğitmeden katman, veri, ad ve tip denetimi; tek biçim | CI çalışan bütün örnekleri denetler |
+| **Katmanlar**: yoğun, evrişim (1D / 2D), gömme, RNN / LSTM / GRU, öz-dikkat, dropout, batch norm | Sonlu fark gradyan testleri; XOR ve MNIST eğitimi |
+| **MNIST**: 5.000 örnekle yoğun ağ %93,7, CNN %87 doğrulama doğruluğu | 22 Aralık 2026'da 4 çekirdekli Linux makinede ölçüldü, eğitim 2 ve 6 saniye |
+| **ONNX dışa aktarma** | 12 model ONNX Runtime ile karşılaştırılır (`scripts/onnx_dogrula.py`); en büyük fark 3,5 × 10⁻⁷ |
+| **GPU** (`gpu` özelliği, wgpu) | Testler yazılımsal Vulkan ile koşar; RX 6600 ölçümleri [docs/performans.md](docs/performans.md) içinde |
+| **Tarayıcıda eğitim** (Playground, web Kokpit) | WASM derlemesi CI'da; sayfaların yardımcı kodu JS testleriyle |
+| **Masaüstü Kokpit**: Eğitim Stüdyosu, komut asistanı, Vekil | Windows ve Linux'ta testler ve release derlemesi CI'da |
+
+**Bilinen sınırlar**
+
+- Duygu modeli bir gösterimdir. Kalıplarla üretilmiş yorumlarda eğitilip eğitimde görmediği 160 elle
+  yazılmış yorumda sınandığında doğruluğu ortalama **%50,3**, yani yazı tura düzeyindedir. Sorun
+  veridir; gerçek Türkçe veri işi [#57](https://github.com/SphereXLabs/turk-ml-framework/issues/57)'dedir.
+- ALPER ve masaüstü asistanı dil modeli değildir. Biri küçük bir niyet sınıflandırıcısı ve bilgi
+  kartları, öteki kural tabanlı bir komut asistanıdır; tanımadıkları isteği uydurarak yanıtlamazlar.
+- CUDA yolu gerçek bir NVIDIA kartında henüz doğrulanmadı.
+
+Kütüphanede ayrıca SGD / Adam / AdamW / RMSProp, MSE / MAE / çapraz entropi kayıpları, doğruluk /
+kesinlik / duyarlılık / F1 ölçütleri, Türkçe alt-sözcük (BPE) tokenizer, JSON ve ikili model kaydı,
+`f32` / `f64` hassasiyet ve paralel CPU vardır.
 
 ## 🏗 Mimari Özet
 
@@ -88,7 +109,7 @@ Ağır modeller ve kullanıcı önbelleği `~/.turk/` altında tutulur (repoya c
 | `docs/` | Ek mimari / sayfa dokümanları |
 | `python/` | `turk-py` sarmalayıcı |
 | `editors/vscode-turk/` | VS Code sözdizimi renklendirme eklentisi |
-| `model_zoo/` | İndirilebilir `.turk` modelleri |
+| `model_zoo/` | Programa gömülü hazır `.turk` betikleri ve verileri |
 
 ## 🚀 Hızlı Başlangıç
 
@@ -105,12 +126,11 @@ Ağır modeller ve kullanıcı önbelleği `~/.turk/` altında tutulur (repoya c
 # Kaynak koddan (şu an tek kurulum yolu; hazır ikililer için v0.4.0 sürüm sayfası)
 git clone https://github.com/SphereXLabs/turk-ml-framework.git
 cd turk-ml-framework
-cargo build --release
+cargo build --release      # target/release/turk (Windows: turk.exe)
 cargo test
 
-# Windows — Göktürk Kokpit / ALPER GUI
-.\scripts\cargo.ps1 build --features gui
-cargo run --bin turk_gui --features gui
+# Masaüstü Göktürk Kokpit (Rust 1.96+; Linux paketleri INSTALL.md'de)
+cargo run --release -p turk-sistem
 
 # Yardımcı scriptler: scripts/  ·  örnek .turk dosyaları: examples/
 # Canlı Kokpit: https://spherexlabs.github.io/turk-ml-framework/kokpit/
@@ -201,7 +221,7 @@ Bu dosyayı çalıştırmak için:
 turk calistir model.turk   # ya da: turk run model.turk
 turk denetle model.turk    # eğitmeden doğrula ve uyarıları göster (turk check; --kati: uyarı da hata)
 turk bicimle model.turk    # girinti ve boşlukları düzenle (--denetle: yalnızca denetle)
-turk zoo calistir xor      # hazır modeli indirip çalıştır (turk zoo list)
+turk zoo calistir xor      # programla gelen hazır betiği çalıştır (turk zoo list)
 turk veri mnist mnist_train.csv 5000   # MNIST'i indirip CSV'ye çevir
 ```
 
@@ -321,46 +341,15 @@ tahmin_metin("Kitap hiç de kötü değildi", "Mağazayı hiç beğenmedim")
 "Mağazayı hiç beğenmedim" → olumsuz (%99)
 ```
 
-Doğrulama doğruluğu çalıştırmaya göre yaklaşık %83–93'tür. Öz-dikkat sürümü:
-`examples/duygu_dikkat.turk`.
+Rastgele ayrılan doğrulama kümesinde doğruluk ortalama %87 dolayındadır. Bu sayı yanıltıcı olabilir:
+600 yorumun 440'ı kalıplardan üretildiği için aynı kalıplar hem eğitimde hem doğrulamada bulunur.
+Modelin görmediği elle yazılmış yorumlarda doğruluk %50,3'tür (10 koşunun ortalaması). Bu örnek
+Türkçe metin hattının nasıl çalıştığını gösterir; gerçek yorumları sınıflandırmak için kullanmayın.
+Öz-dikkat sürümü: `examples/duygu_dikkat.turk`.
 
 ### MNIST Sınıflandırıcı
 
-```rust
-// examples/mnist_classifier.rs
-use turk::{
-    Sequential, Dense, Dropout,
-    Adam, CrossEntropy,
-    Result
-};
-
-fn main() -> Result<()> {
-    // MNIST veri setini yükle
-    let mnist = load_mnist_data()?;
-    let (x_train, y_train, x_test, y_test) = prepare_mnist_data(&mnist)?;
-    
-    // Model oluştur
-    let mut model = Sequential::new();
-    model.add(Dense::new(784, 128, "relu"));
-    model.add(Dropout::new(0.3));
-    model.add(Dense::new(128, 64, "relu"));
-    model.add(Dense::new(64, 10, "softmax"));
-    
-    // Modeli derle
-    model.compile(Adam::new(0.001), CrossEntropy::new());
-    
-    // Eğit
-    model.fit(&x_train, &y_train, 5, 32, None)?;
-    
-    // Değerlendir
-    let test_loss = model.evaluate(&x_test, &y_test)?;
-    println!("Test kaybı: {}", test_loss);
-    
-    Ok(())
-}
-```
-
-Aynı örneği TÜRK diliyle de yazabiliriz (`examples/turk_mnist.turk`):
+TÜRK diliyle (`examples/turk_mnist.turk`):
 
 ```
 # Önce: turk veri mnist mnist_train.csv 5000   (MNIST'i indirip CSV'ye çevirir)
@@ -377,7 +366,8 @@ yazdir("Doğrulama kaybı:", kayip, "doğruluk:", dogruluk())
 kaydet("rakam_siniflandirici.json")
 ```
 
-Daha fazla örnek için `examples/` dizinine bakın.
+Rust API sürümü: [`examples/mnist_classifier.rs`](examples/mnist_classifier.rs)
+(`cargo run --release --example mnist_classifier`). Daha fazla örnek için `examples/` dizinine bakın.
 
 ## 📋 Desteklenen Operasyonlar ve İşlevler
 
@@ -471,12 +461,12 @@ Daha fazla bilgi için [CONTRIBUTING.md](CONTRIBUTING.md) dosyasına bakın.
 
 ## 🎓 Eğitim ve Öğrenme
 
-TÜRK projesinin önemli bir hedefi, yapay zeka ve makine öğrenimi kavramlarını Türkçe diliyle öğretmektir. Bu amaçla:
+TÜRK projesinin önemli bir hedefi, yapay zeka ve makine öğrenimi kavramlarını Türkçe öğretmektir. Bugün hazır olanlar:
 
-- 📚 **Türkçe Eğitim Materyalleri**: Temel kavramları anlatan dokümantasyon
-- 🎬 **Video Eğitimleri**: Adım adım öğreticiler
-- 📝 **Interaktif Örnekler**: Çevrimiçi denemeler yapabileceğiniz Jupyter notebook benzeri araçlar
-- 🏫 **Topluluk Atölyeleri**: Düzenli eğitim etkinlikleri
+- **[Dört ders](docs/egitim/README.md)**: ilk model, betik dili, veri ve doğrulama, Türkçe metin. Her dersin çalışan bir betiği var.
+- **[Playground](https://spherexlabs.github.io/turk-ml-framework/playground/)**: kurulum yapmadan tarayıcıda deneyin.
+- **[Dil başvurusu](docs/dil_referansi.md)**: bütün komutlar, tipler ve hata iletileri.
+- **[İyi ilk görevler](docs/iyi_ilk_gorevler.md)**: katkıya başlamak isteyenler için.
 
 ## 📄 Lisans
 

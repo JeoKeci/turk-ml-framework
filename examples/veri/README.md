@@ -22,8 +22,9 @@ python3 examples/veri/duygu_uret.py
 ```
 
 Kullanan örnek: [`examples/duygu_analizi.turk`](../duygu_analizi.turk). Gömme + LSTM
-modeli doğrulama kümesinde çalıştırmaya göre yaklaşık **%83–93** doğruluk verir
-(rastgele başlangıç ağırlıkları ve rastgele doğrulama bölmesi yüzünden sonuç değişir).
+modeli rastgele ayrılan doğrulama kümesinde ortalama **%87** dolayında doğruluk verir. Aynı
+kalıplar iki kümeye de düştüğü için bu sayı iyimserdir: yalnız üretilen yorumlarla eğitilip
+160 elle yazılmış yorumda sınanan modelin doğruluğu ortalama **%50,3**'tür (10 koşu).
 
 Veri seti küçüktür ve gösterim amaçlıdır; gerçek bir duygu analizi modeli için
 binlerce gerçek yorum gerekir.

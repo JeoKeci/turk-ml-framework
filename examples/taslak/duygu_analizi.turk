@@ -1,6 +1,5 @@
 # Türkçe Film Yorumları Duygu Analizi Modeli
 # Bu model, Türkçe film yorumlarını olumlu veya olumsuz olarak sınıflandırır
-# Doğruluk: ~%87.5 (5 epok sonrasında)
 
 # Veri yükleme ve ön işleme
 veriSeti TurkceFilmYorumlari {

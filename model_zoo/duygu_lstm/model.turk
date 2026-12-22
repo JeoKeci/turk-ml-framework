@@ -11,7 +11,8 @@ katman_ekle(dropout(0.3))
 katman_ekle(yogun(16, 1, "sigmoid"))
 derle(adam(0.01), ikili_capraz_entropi)
 kaydet("duygu_model.json")
-# Doğrulama kümesi 120 örnek: doğruluk koşudan koşuya birkaç puan oynar (~%85–92)
+# Doğrulama kümesi 120 örnek: doğruluk koşudan koşuya birkaç puan oynar (ortalama ~%87).
+# Yorumların çoğu kalıptan üretildi; görülmemiş gerçek yorumlarda sonuç yazı tura düzeyindedir.
 egit(20, 16, sabir=5)
 yazdir("Doğrulama doğruluğu:", yuvarla(dogruluk() * 100, 1), "%")
 sozluk_kaydet("duygu_sozluk.json")

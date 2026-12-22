@@ -1,6 +1,5 @@
 # CIFAR-10 Görüntü Sınıflandırma Modeli
 # Bu model, 32x32 piksellik CIFAR-10 veri setindeki 10 sınıfı ayırt edebilen bir CNN modelidir
-# Doğruluk: ~%85 (30 epok sonrasında)
 
 # Veri yükleme
 veriSeti CIFAR10VeriYukle {

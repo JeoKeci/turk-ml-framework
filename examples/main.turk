@@ -1,6 +1,7 @@
 # TÜRK — XOR sınıflandırıcı (BatchNorm + erken durdurma)
 # Çalıştır: cargo run -- run examples/main.turk
 
+tohum(7)  # her çalıştırmada aynı sonuç
 model_olustur()
 katman_ekle(yogun(2, 8, "relu"))
 katman_ekle(batch_norm(8))

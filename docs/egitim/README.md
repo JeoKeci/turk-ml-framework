@@ -14,9 +14,12 @@ metin sınıflandırmayı adım adım öğrenin. Her dersin çalıştırılabili
 Kurulum:
 
 ```bash
-pip install turk-ml        # ya da: cargo install turk-ml
+git clone https://github.com/SphereXLabs/turk-ml-framework.git
+cd turk-ml-framework
+cargo install --path crates/turk-cli   # `turk` komutunu kurar
 turk --help
 ```
 
-Kaynaktan çalıştırıyorsanız `turk` yerine `cargo run --release --` yazın.
+Rust kurulumu ve öteki yollar: [INSTALL.md](../../INSTALL.md). Kurmadan denemek için `turk`
+yerine `cargo run --release --` yazın.
 Tüm komutlar ve katmanlar için: [Dil referansı](../dil_referansi.md).

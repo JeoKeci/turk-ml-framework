@@ -1,6 +1,8 @@
 # Ders 1 — İlk model: XOR
 # Çalıştır: turk run examples/egitim/01_ilk_model.turk
 
+tohum(42)  # her çalıştırmada aynı sonuç
+
 model_olustur()
 katman_ekle(yogun(2, 8, "relu"))
 katman_ekle(yogun(8, 1, "sigmoid"))

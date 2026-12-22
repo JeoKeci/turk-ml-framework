@@ -740,7 +740,10 @@ impl TurkSistemGui {
                 }
                 if self.turk_dusunuyor {
                     ui.horizontal(|ui| {
-                        ui.spinner();
+                        // Dönen gösterge her karede yeniden çizim ister: yalnız pencere öndeyken.
+                        if ui.input(|i| i.focused) {
+                            ui.spinner();
+                        }
                         ui.label(
                             RichText::new("TÜRK düşünüyor…")
                                 .italics()

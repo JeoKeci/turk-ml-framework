@@ -192,7 +192,9 @@ impl TurkSistemGui {
             } else {
                 r.basari
             };
-            if self.studyo.calisiyor() {
+            // Dönen gösterge her karede yeniden çizim ister; pencere arka plandayken
+            // 60 kare çizilmesin diye yerine sabit nokta konur.
+            if self.studyo.calisiyor() && ui.input(|i| i.focused) {
                 ui.spinner();
             } else {
                 durum_noktasi(ui, renk);

@@ -464,6 +464,9 @@ Son yayımlanan sürüm [0.4.0]'dır.
   ana sayfadaki canlı durum dalgasında, ses kaydında ve asistan yanıt verirken, pencere de
   odaktaysa çiziliyor. Öteki durumlarda ölçüm adımıyla aynı aralıkta (250 ms) çiziliyor; tıklama ve
   tuşlar yine anında çizdiriyor. Test: `hareket_yokken_seyrek_cizilir`.
+- **Kokpit: dönen göstergeler pencere arka plandayken çizilmiyor** — egui'nin dönen göstergesi her
+  karede yeniden çizim istiyor ve 250 ms aralığını geçersiz kılıyordu. Stüdyo betiği çalışırken ve
+  asistan düşünürken gösterge artık yalnız pencere öndeyken dönüyor.
 - **Kokpit: Vekil, Kokpit'in kendi işlemci payını yükten düşmüyor** — Windows denemesinde
   işlemci 36 sn %100'deyken uyarı gelmedi: Vekil TÜRK'ün bütün süreç ağacını, Kokpit'in kendisi
   dahil (~%12), toplamdan düşüyordu ve kalan yük %90 eşiğinin altında kalıyordu. Artık yalnız

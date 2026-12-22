@@ -459,6 +459,11 @@ Son yayımlanan sürüm [0.4.0]'dır.
   nokta) atılıyor; «.», «..», «./src», «../x» olduğu gibi kalıyor. Listeleme başarısızsa yanıt
   «Dizini listeleyemedim» diyor. Testler: `dosya_listele_nokta_yolunu_korur`,
   `dosya_listele_hatasi_hazir_diye_yorumlanmaz`.
+- **Kokpit: yerine yenisi gelen onay isteği sohbette söyleniyor** — Asistan aynı anda yalnız bir
+  onay isteği tutar; yeni istek eskisini iptal ediyor, bunu yalnız denetim kaydına yazıyordu.
+  Windows denemesinde önceki istek (cargo check) sohbette hiçbir not olmadan düştü. Artık yeni
+  isteğin yanıtı «ℹ Önceki onay isteği iptal edildi, hiçbir şey çalıştırılmadı: …» satırıyla
+  başlıyor. Test: `eski_kimlikle_onay_reddedilir` (genişletildi).
 - **Kokpit: Vekil önde açık uygulamayı en sona alıyor** — Windows denemesinde iki turda da
   aday listesinin başında kullanıcının açık oyunu vardı. Artık ön plandaki pencerenin sahibi
   süreç eşiği aşsa bile öteki adayların arkasına konuyor; yalnız başka yeterli aday yoksa

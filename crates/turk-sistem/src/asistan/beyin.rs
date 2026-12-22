@@ -257,14 +257,23 @@ impl AsistanBeyni {
         )))
     }
 
+    /// Yeni isteği onaya bırakır. Aynı anda yalnız bir istek bekler: önceki istek varsa iptal
+    /// edilir ve bu, yanıtın başında söylenir (yoksa önceki istek sohbette sessizce düşerdi).
     fn onaya_birak(&mut self, islem: BekleyenIslem) -> String {
+        let mut iptal_notu = String::new();
         if let Some(eski) = self.bekleyen.take() {
+            let ozet = eski
+                .islem()
+                .map(|i| i.ozet_satirlari().join("; "))
+                .unwrap_or_default();
+            iptal_notu =
+                format!("ℹ Önceki onay isteği iptal edildi, hiçbir şey çalıştırılmadı: {ozet}\n");
             eski.birak("iptal_yeni_istek", KayitKaynagi::Sistem, None);
         }
         let satirlar = islem.ozet_satirlari();
         self.bekleyen = Some(OnayIstegi::asistan(islem));
         format!(
-            "⚠ Onay gerekiyor — bu işlem dosya yazar, süreç başlatır ya da sonlandırır:\n{}\n\
+            "{iptal_notu}⚠ Onay gerekiyor — bu işlem dosya yazar, süreç başlatır ya da sonlandırır:\n{}\n\
              Onay penceresinden «Onayla» ya da «Reddet» seç.",
             satirlar
                 .iter()
@@ -852,9 +861,15 @@ mod tests {
         std::fs::create_dir_all(&kok).unwrap();
         let (a, b) = (kok.join("a.txt"), kok.join("b.txt"));
         let mut beyin = AsistanBeyni::yeni();
-        beyin.onaya_birak(dosya_yazma(&a));
+        let ilk = beyin.onaya_birak(dosya_yazma(&a));
+        assert!(!ilk.contains("iptal edildi"), "{ilk}");
         let eski = kimlik(&beyin);
-        beyin.onaya_birak(dosya_yazma(&b));
+        // Windows denemesi: önceki istek sohbette hiçbir not olmadan düşüyordu.
+        let ikinci = beyin.onaya_birak(dosya_yazma(&b));
+        assert!(
+            ikinci.starts_with("ℹ Önceki onay isteği iptal edildi") && ikinci.contains("a.txt"),
+            "{ikinci}"
+        );
         let yeni = kimlik(&beyin);
         assert_ne!(eski, yeni);
 

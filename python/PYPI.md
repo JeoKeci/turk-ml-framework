@@ -13,6 +13,7 @@ turk repl
 
 ```turk
 # xor.turk
+tohum(42)  # her çalıştırmada aynı sonuç
 model_olustur()
 katman_ekle(yogun(2, 8, "relu"))
 katman_ekle(yogun(8, 1, "sigmoid"))

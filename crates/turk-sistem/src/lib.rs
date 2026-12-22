@@ -13,9 +13,8 @@ pub mod ses;
 
 pub use asistan::{
     cok_adimli_mi, hafiza_tara, hafiza_tara_ozet, otonom_zincir_planla_ve_yurut, plan_olustur,
-    zincir_yurut, AsistanBeyni, AsistanYanit, BekleyenIslem, Beyin, BeyinTuru, Hafiza,
-    HafizaHavuzu, HafizaMerkezi, SemantikKayit, TurkSistem, ZincirAdimi, ZincirSonuc,
-    SISTEM_PROMPT,
+    zincir_yurut, AsistanBeyni, AsistanYanit, BekleyenIslem, Hafiza, HafizaHavuzu, HafizaMerkezi,
+    SemantikKayit, TurkSistem, ZincirAdimi, ZincirSonuc,
 };
 pub use otomasyon::{
     arac_calistir, canli_hava_durumu_cek, cpu_kullanim_guncelle, cpu_kullanim_oku,

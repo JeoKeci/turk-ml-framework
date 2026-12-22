@@ -1,7 +1,9 @@
 //! TÜRK otonom proje refaktörü — çoklu dosya analizi, kod enjeksiyonu ve derleme zinciri.
 
 use super::derleyici::otonom_derle_dongusu_ic;
-use super::kod_ustasi::{cozumle_yol, dosya_oku, dosya_yaz, kod_enjekte_et, DegisiklikKaydi};
+use super::kod_ustasi::{
+    cozumle_yol, dosya_oku, dosya_yaz, kod_enjekte_et, DegisiklikKaydi, SatirliMetin,
+};
 use super::sistem::proje_kok_dizini;
 use std::collections::HashSet;
 use std::fs;
@@ -376,26 +378,14 @@ fn enjeksiyon_hedefi_bul(icerik: &str) -> String {
 }
 
 fn yorum_satirlari_temizle(icerik: &str) -> String {
-    let mut satirlar: Vec<&str> = Vec::new();
-    for satir in icerik.lines() {
+    let mut metin = SatirliMetin::yeni(icerik);
+    metin.sakla(|satir| {
         let t = satir.trim();
-        if t.is_empty() {
-            continue;
-        }
-        if t == "//" || t.starts_with("// TODO") && t.len() < 8 {
-            continue;
-        }
-        if t.starts_with("//") && t.len() <= 3 {
-            continue;
-        }
-        satirlar.push(satir);
-    }
-    let birlesik = satirlar.join("\n");
-    if icerik.ends_with('\n') {
-        format!("{birlesik}\n")
-    } else {
-        birlesik
-    }
+        let bos_yorum = t.starts_with("//") && t.len() <= 3;
+        let bos_todo = t.starts_with("// TODO") && t.len() < 8;
+        !(t.is_empty() || bos_yorum || bos_todo)
+    });
+    metin.metin()
 }
 
 fn siber_yardimci_fonksiyon() -> String {
@@ -554,6 +544,10 @@ mod tests {
         let girdi = "fn a() {}\n//\n\nfn b() {}\n";
         let cikti = yorum_satirlari_temizle(girdi);
         assert!(!cikti.contains("\n//\n"));
+        assert_eq!(
+            yorum_satirlari_temizle("fn a() {}\r\n//\r\nfn b() {}\r\n"),
+            "fn a() {}\r\nfn b() {}\r\n"
+        );
     }
 
     #[test]

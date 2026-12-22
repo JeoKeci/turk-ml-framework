@@ -18,6 +18,7 @@ Son yayımlanan sürüm [0.5.0]'dır.
   yorumlarıyla (60.409 eğitim) eğitilir ve sabit test kümesinde %83,5 doğruluk, %78,3 dengeli
   doğruluk verir. Veri (CC BY-SA 4.0) depoda değildir; `scripts/duygu_film_indir.py` sabit sürümü
   indirip özetini doğrular. Kaynak, kıyaslar ve bilinen kusurlar: `data/duygu_film/README.md`.
+- `turk calistir --sessiz dosya.turk`: ayrıntı günlüğünü gizler; betiğin çıktısı ve uyarılar kalır.
 
 ### Changed
 
@@ -29,6 +30,17 @@ Son yayımlanan sürüm [0.5.0]'dır.
 
 - `turk check`, `tahmin_metin(...)` sonucunda metin yöntemi çağıran betikleri artık «yok değerinin
   yöntemi yok» diye reddetmiyor.
+- **Kokpit: başarısız otomatik onarım geri alınıyor** — «otonom derle» projeyi derlenir hâle
+  getiremezse değiştirdiği dosyalar özgün hâline döner. Yarıda duran zincir, önceki adımların
+  değişikliklerinin durduğunu ve yedeklerin yerini söyler.
+- **Kokpit: Windows satır sonları bozulmuyor** — kod ekleme, yorum temizliği ve otomatik onarım
+  dokunmadığı satırların `CRLF` / `LF` sonunu korur.
+- Kokpit'in hafıza dosyası atomik yazılıyor; yazma yarıda kesilirse eski dosya sağlam kalır.
+
+### Removed
+
+- Kokpit'te hiçbir yoldan çağrılmayan GGUF ve «yerel beyin» iskeleti (#54). Asistan önceden de
+  kural tabanlıydı; davranışı değişmedi.
 
 ## [0.5.0] — 2026-12-23
 

@@ -1,12 +1,10 @@
-# Kokpit'in macOS denetimi. GitHub'ın macOS makineleri bazen dakikalarca sıra vermiyor
-# ve iş iptal ediliyor; ana CI'ı kırmızıya çevirmemesi için ayrı bir iş akışıdır.
+# Kokpit'in macOS denetimi. GitHub'ın macOS makineleri sık sık sıra vermiyor ve iş 15 dakika
+# sonra iptal ediliyor; PR'ları bekletmemesi için gecede bir koşar. Elle de başlatılabilir.
 name: macOS
 
 on:
-  push:
-    branches: [main]
-  pull_request:
-    branches: [main]
+  schedule:
+    - cron: '17 1 * * *' # 04.17 (Türkiye)
   workflow_dispatch:
 
 permissions:

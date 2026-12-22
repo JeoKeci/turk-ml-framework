@@ -76,12 +76,29 @@ jobs:
           name: ${{ matrix.asset_name }}_gui.exe
           path: target/release/${{ matrix.asset_name }}_gui.exe
 
+  vscode-eklentisi:
+    name: VS Code eklentisi (.vsix)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Paketle
+        working-directory: editors/vscode-turk
+        run: |
+          cp ../../LICENSE .
+          npx --yes @vscode/vsce@4.1.1 package --out turk-dili.vsix
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: turk-dili.vsix
+          path: editors/vscode-turk/turk-dili.vsix
+
   create-release:
     name: Create Release
-    needs: build
+    needs: [build, vscode-eklentisi]
     runs-on: ubuntu-latest
     permissions:
       contents: write
+    outputs:
+      surum: ${{ steps.get_version.outputs.version }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -107,6 +124,7 @@ jobs:
 
             - Linux (x64): `turk-linux-amd64`
             - Windows (x64): `turk-windows-amd64.exe`, `turk-windows-amd64_gui.exe`
+            - VS Code eklentisi: `turk-dili.vsix`
 
             ## Kurulum
 
@@ -207,3 +225,13 @@ jobs:
           merge-multiple: true
           path: dist
       - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
+
+  # Yayımlanan paketler temiz makinede kurulup çalıştırılır (yayını geri almaz, haber verir)
+  kurulum-denemesi:
+    name: Kurulum denemesi
+    needs: [create-release, publish-crate, publish-pypi]
+    permissions:
+      contents: read
+    uses: ./.github/workflows/kurulum.yml
+    with:
+      surum: ${{ needs.create-release.outputs.surum }}

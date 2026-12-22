@@ -83,3 +83,10 @@ test("başlığı birebir sorulan kart daha yüksek puanlı komşusuna yenilmez"
   assert.equal(searchKnowledgeBank("kuantum bilgisayar").article.title, "Kuantum Bilgisayar");
   assert.equal(searchKnowledgeBank("parçacıklar").article.title, "Dolanıklık");
 });
+
+test("«kaç eder» hedef birim sayılmaz", () => {
+  for (const soru of ["5 GB kaç eder", "5 gb kaç olur?", "5 gb kaç yapar"]) {
+    assert.equal(convertUnit(soru)?.output, 5120, soru);
+  }
+  assert.equal(convertUnit("5 gb kaç tb"), null);
+});

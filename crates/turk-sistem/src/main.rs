@@ -37,6 +37,9 @@ const ZINCIR_MUHUR_METIN: &str =
 const CPU_OLCUM_ARALIGI: Duration = Duration::from_millis(1000);
 const DISK_IO_ARALIGI: Duration = Duration::from_millis(1000);
 const ANIMASYON_ARALIGI: Duration = Duration::from_millis(16);
+/// Hareketli bir şey görünmezken yeniden çizim aralığı: ölçüm adımıyla (`TELEMETRI_ADIMI`) aynı,
+/// böylece değerler yine her yeni örnekte ekrana gelir. Tıklama ve tuşlar zaten anında çizdirir.
+const BOSTA_CIZIM_ARALIGI: Duration = Duration::from_millis(250);
 /// Notlar ekranındaki listenin diskten yeniden okunma aralığı.
 const NOT_YENILEME_ARALIGI: Duration = Duration::from_secs(5);
 struct DiskIoOlcum {
@@ -600,6 +603,17 @@ impl TurkSistemGui {
             }
         }
         None
+    }
+
+    /// Ekranda sürekli hareket eden bir şey var mı: açılış, tanıtım turu, ana sayfadaki canlı
+    /// durum dalgası, ses seviyesi göstergesi ya da asistanın akan yanıtı.
+    fn animasyon_gorunur(&self) -> bool {
+        self.splash_baslangic.elapsed() < kokpit_ui::SPLASH_SURESI
+            || self.tur_adim.is_some()
+            || self.alan == Alan::AnaSayfa
+            || self.ses_dinliyor
+            || self.ses_ceviriyor
+            || self.turk_dusunuyor
     }
 
     fn vekil_sonraki_tarama_kalan(&self) -> f32 {
@@ -1456,9 +1470,21 @@ impl eframe::App for TurkSistemGui {
         self.olcek_esitle(ctx);
         self.kapanisi_denetle(ctx);
 
-        ctx.request_repaint_after(ANIMASYON_ARALIGI);
+        let odakta = ctx.input(|i| i.focused);
+        ctx.request_repaint_after(cizim_araligi(self.animasyon_gorunur(), odakta));
 
         self.ekran_ciz(ui, ctx);
+    }
+}
+
+/// Kokpit önceden hep saniyede ~60 kare çiziyordu. Windows'ta işlemci %100'deyken bu Kokpit'e
+/// makinenin ~%12'sine mal oluyordu (debug derleme). Artık 60 kare yalnız hareket görünürken ve
+/// pencere odaktayken çiziliyor.
+fn cizim_araligi(animasyon_gorunur: bool, odakta: bool) -> Duration {
+    if animasyon_gorunur && odakta {
+        ANIMASYON_ARALIGI
+    } else {
+        BOSTA_CIZIM_ARALIGI
     }
 }
 
@@ -1505,6 +1531,22 @@ fn sohbet_uyarisini_kapat(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Hareket yokken ya da pencere arka plandayken saniyede 60 kare çizilmez.
+    #[test]
+    fn hareket_yokken_seyrek_cizilir() {
+        assert_eq!(cizim_araligi(true, true), ANIMASYON_ARALIGI);
+        assert_eq!(cizim_araligi(false, true), BOSTA_CIZIM_ARALIGI);
+        assert_eq!(
+            cizim_araligi(true, false),
+            BOSTA_CIZIM_ARALIGI,
+            "arka plandaki pencere"
+        );
+        assert_eq!(
+            BOSTA_CIZIM_ARALIGI, TELEMETRI_ADIMI,
+            "değerler her örnekte ekrana gelir"
+        );
+    }
 
     /// Ölçümler arka planda yapılır: arayüz hiçbir ölçüm yapmadan dolu bir örnek okur.
     #[test]

@@ -1053,7 +1053,8 @@
     /** «kaç X» ile istenen hedef birim (yazılmadıysa ya da tanınmıyorsa null). */
     function requestedUnit(text) {
       const m = normalizeTr(text).match(/(?:kaç|kac|=|\bto)\s*([a-zçğışöü]+)/);
-      if (!m) return null;
+      // «5 GB kaç eder» hedef birim istemez; tablodaki varsayılan hedef kullanılır
+      if (!m || /^(eder|ediyor|olur|oluyor|yapar|yapiyor|yapıyor|demek|tane|tanedir)$/.test(m[1])) return null;
       const ADLAR = {
         GB: ["gb", "gib"], MB: ["mb", "mib"], KB: ["kb", "kib"], TB: ["tb", "tib"], B: ["byte", "b"],
         km: ["km", "kilometre"], m: ["m", "metre"], mil: ["mil", "mile"], cm: ["cm", "santim", "santimetre"],

@@ -160,10 +160,10 @@ jobs:
             target: x86_64
           - os: windows-latest
             target: x64
-          - os: macos-14
+          - os: macos-15
             target: aarch64
           # Intel Mac: Apple Silicon runner'da çapraz derlenir (macos-13 runner'ları kaldırıldı)
-          - os: macos-14
+          - os: macos-15
             target: x86_64
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

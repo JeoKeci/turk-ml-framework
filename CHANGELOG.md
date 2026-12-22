@@ -459,6 +459,11 @@ Son yayımlanan sürüm [0.4.0]'dır.
   nokta) atılıyor; «.», «..», «./src», «../x» olduğu gibi kalıyor. Listeleme başarısızsa yanıt
   «Dizini listeleyemedim» diyor. Testler: `dosya_listele_nokta_yolunu_korur`,
   `dosya_listele_hatasi_hazir_diye_yorumlanmaz`.
+- **Kokpit: hareket yokken saniyede 60 kare çizilmiyor** — Kokpit her ekranda, pencere arka
+  plandayken bile saniyede ~60 kare çiziyordu. Artık 60 kare yalnız açılışta, tanıtım turunda,
+  ana sayfadaki canlı durum dalgasında, ses kaydında ve asistan yanıt verirken, pencere de
+  odaktaysa çiziliyor. Öteki durumlarda ölçüm adımıyla aynı aralıkta (250 ms) çiziliyor; tıklama ve
+  tuşlar yine anında çizdiriyor. Test: `hareket_yokken_seyrek_cizilir`.
 - **Kokpit: Vekil, Kokpit'in kendi işlemci payını yükten düşmüyor** — Windows denemesinde
   işlemci 36 sn %100'deyken uyarı gelmedi: Vekil TÜRK'ün bütün süreç ağacını, Kokpit'in kendisi
   dahil (~%12), toplamdan düşüyordu ve kalan yük %90 eşiğinin altında kalıyordu. Artık yalnız

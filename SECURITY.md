@@ -4,13 +4,15 @@
 
 | Version / Sürüm | Supported / Destek |
 |-----------------|--------------------|
-| `v0.5.x`        | ✅ Yes / Evet      |
-| `v0.4.x`        | ⚠️ Best effort / Mümkün olduğunda |
+| `main` (unreleased / yayımlanmadı) | ✅ Yes / Evet |
+| `v0.4.x` (latest release / son yayın) | ⚠️ Best effort / Mümkün olduğunda |
 | `< v0.4`        | ❌ No / Hayır      |
 
-We accept security fixes for the current **v0.5.x** line and backport to **v0.4.x** when feasible.
+Security fixes land on `main` first and are backported to **v0.4.x** when feasible. The `0.5.0`
+in the package manifests has not been released.
 
-**v0.5.x** hattına güvenlik düzeltmeleri öncelikli olarak alınır; **v0.4.x** için mümkün olduğunda yama sağlanır.
+Güvenlik düzeltmeleri önce `main` dalına alınır; **v0.4.x** için mümkün olduğunda yama sağlanır.
+Paket manifestlerinde yazan `0.5.0` yayımlanmadı.
 
 ---
 

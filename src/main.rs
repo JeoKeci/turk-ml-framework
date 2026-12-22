@@ -95,7 +95,8 @@ fn main() {
         .filter_level(LevelFilter::Warn)
         .init();
 
-    if let Err(e) = run() {
+    // Windows'ta ana iş parçacığının yığını 1 MB: betikler geniş yığında çalışır
+    if let Err(e) = betik::genis_yiginda(run) {
         // Betik hataları kaynak satırıyla birlikte zaten gösterildi; ikinci kez basma
         if !HATA_GOSTERILDI.load(std::sync::atomic::Ordering::Relaxed) {
             eprintln!("\n  \x1b[31m✗ Hata:\x1b[0m {e}\n");

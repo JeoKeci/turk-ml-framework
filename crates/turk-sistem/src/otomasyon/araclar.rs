@@ -409,7 +409,11 @@ pub fn metin_arac_niyeti(metin: &str) -> bool {
         return true;
     }
     let k = kucuk_harf(metin);
-    if kod_yaz_niyeti_mi(&k) || otonom_derle_niyeti_mi(&k) || refaktor_niyeti_mi(&k) {
+    if kod_yaz_niyeti_mi(&k)
+        || otonom_derle_niyeti_mi(&k)
+        || refaktor_niyeti_mi(&k)
+        || notlari_listele_niyeti_mi(&k)
+    {
         return true;
     }
     const TETIKLER: &[&str] = &[
@@ -568,6 +572,12 @@ pub fn metinden_arac_ayikla(metin: &str) -> Option<AracKomut> {
         }
     }
 
+    if notlari_listele_niyeti_mi(&k) {
+        return Some(AracKomut::HafizaTara {
+            anahtar_kelime: String::new(),
+        });
+    }
+
     if hafiza_niyeti_mi(&k) {
         let anahtar = hafiza_anahtar_ayikla(metin);
         if !anahtar.is_empty() {
@@ -664,6 +674,26 @@ fn kod_yaz_ayikla(metin: &str) -> Option<AracKomut> {
         icerik,
         enjekte_hedef: None,
     })
+}
+
+/// «notlarımı göster», «notlari listele», «notlarım»: bütün notların listesi.
+fn notlari_listele_niyeti_mi(k: &str) -> bool {
+    let kelimeler: Vec<&str> = k
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|w| !w.is_empty())
+        .collect();
+    let not = kelimeler.iter().any(|w| {
+        matches!(
+            *w,
+            "notlar" | "notları" | "notlari" | "notlarım" | "notlarim" | "notlarımı" | "notlarimi"
+        )
+    });
+    let fiil = kelimeler.iter().any(|w| {
+        ["göster", "goster", "listele", "getir"]
+            .iter()
+            .any(|f| w.starts_with(f))
+    });
+    not && (fiil || kelimeler.len() == 1)
 }
 
 fn hafiza_niyeti_mi(k: &str) -> bool {
@@ -777,18 +807,15 @@ fn dosya_olustur_ayikla(metin: &str) -> Option<(String, String)> {
         "dosya olustur",
     ] {
         if let Some((_, son)) = harf_duyarsiz_bul(metin, tetik) {
-            let icerik = metin[son..].trim();
+            // «not al: rapor yaz»: tetikten sonraki noktalama notun parçası değildir
+            let icerik = metin[son..]
+                .trim_start_matches(|c: char| c.is_whitespace() || matches!(c, ':' | ',' | '-'))
+                .trim_end();
             if !icerik.is_empty() {
-                if let Some(yol) = yol_ayikla(icerik) {
-                    let metin_kalan = icerik
-                        .split_whitespace()
-                        .skip_while(|p| *p == yol.as_str() || yol.contains(p))
-                        .collect::<Vec<_>>()
-                        .join(" ");
-                    if metin_kalan.is_empty() {
-                        return Some((yol, String::new()));
-                    }
-                    return Some((yol, metin_kalan));
+                // Yol yalnız ilk kelimedeyse yoldur; notun ortasında geçen yol metindir
+                let ilk = icerik.split_whitespace().next().unwrap_or("");
+                if let Some(yol) = yol_ayikla(ilk) {
+                    return Some((yol, icerik[ilk.len()..].trim().to_string()));
                 }
                 return Some((String::new(), icerik.to_string()));
             }
@@ -805,7 +832,7 @@ fn yol_ayikla(metin: &str) -> Option<String> {
         }
     }
     for parca in metin.split_whitespace() {
-        if parca.contains(':') || parca.starts_with('/') || parca.starts_with('.') {
+        if surucu_yolu_mu(parca) || parca.starts_with('/') || parca.starts_with('.') {
             return Some(yol_noktalamasini_at(parca).to_string()).filter(|y| !y.is_empty());
         }
         if parca.ends_with(".txt") || parca.ends_with(".rs") {
@@ -813,6 +840,12 @@ fn yol_ayikla(metin: &str) -> Option<String> {
         }
     }
     None
+}
+
+/// `C:\...` ya da `C:/...` mi? («15:30» ve «al:» yol değildir.)
+fn surucu_yolu_mu(parca: &str) -> bool {
+    let b = parca.trim_start_matches(',').as_bytes();
+    b.len() >= 3 && b[0].is_ascii_alphabetic() && b[1] == b':' && matches!(b[2], b'\\' | b'/')
 }
 
 /// Yolun etrafındaki cümle noktalamasını atar: virgüller ve sondaki tek nokta («src/lib.rs.»
@@ -848,7 +881,7 @@ fn komut_ayikla(metin: &str) -> Option<String> {
 
 pub fn yardim_metni() -> String {
     "\
-TÜRK Komutları (yerel, API yok):
+TÜRK Komutları (bilgisayarında çalışır; yalnız hava durumu internete çıkar):
 • sistem durumu — CPU, RAM, disk
 • dosya listele . — dizin içeriği
 • not al <metin> — ~/.turk/sistem/notlar/ altına .txt kaydeder
@@ -857,7 +890,8 @@ TÜRK Komutları (yerel, API yok):
 • proje derle — cargo check (özet)
 • JSON: {\"arac\":\"dosya_olustur\",\"parametre\":\"not.txt\",\"parametre2\":\"merhaba\"}
 • JSON: {\"arac\":\"proje_kontrol\",\"parametre\":\".\"}
-• geçen haftaki notumu bul selam — hafıza taraması
+• notlarımı göster — son notların listesi
+• notumu bul selam — notlarda arama
 • izmirde hava durumu kaç — canlı hava (web_arama)
 • kod_yaz / src/bin/deneme.rs merhaba dünya — Rust dosyası oluştur
 • otonom derle / uyarıları kod_ustasi ile temizle — self-healing cargo check
@@ -958,6 +992,45 @@ mod tests {
             assert!(yol.is_empty());
             assert!(icerik.contains("TÜRK"));
         }
+    }
+
+    #[test]
+    fn not_al_iki_nokta_ve_saat_dosya_adi_sayilmaz() {
+        let not = |metin: &str| match metinden_arac_ayikla(metin) {
+            Some(AracKomut::DosyaOlustur { yol, icerik }) => (yol, icerik),
+            diger => panic!("{metin}: DosyaOlustur bekleniyordu, {diger:?}"),
+        };
+        let bos = |i: &str| (String::new(), i.to_string());
+        assert_eq!(not("not al: rapor yaz"), bos("rapor yaz"));
+        assert_eq!(not("Not al : süt al"), bos("süt al"));
+        assert_eq!(not("not al toplantı 15:30"), bos("toplantı 15:30"));
+        assert_eq!(not("not al: \"süt al\""), bos("süt al"));
+        assert_eq!(not("not al yedek /tmp içinde"), bos("yedek /tmp içinde"));
+        assert_eq!(
+            not("not al liste.txt süt, ekmek"),
+            ("liste.txt".to_string(), "süt, ekmek".to_string())
+        );
+        assert_eq!(
+            not(r"dosya yaz C:\not.txt merhaba"),
+            (r"C:\not.txt".to_string(), "merhaba".to_string())
+        );
+    }
+
+    #[test]
+    fn notlarimi_goster_not_listesini_acar() {
+        for m in [
+            "notlarimi goster",
+            "Notlarımı göster",
+            "notları listele",
+            "notlarım",
+        ] {
+            assert!(
+                matches!(metinden_arac_ayikla(m),
+                    Some(AracKomut::HafizaTara { ref anahtar_kelime }) if anahtar_kelime.is_empty()),
+                "{m}"
+            );
+        }
+        assert!(metinden_arac_ayikla("notlar çok düşük geldi").is_none());
     }
 
     #[test]

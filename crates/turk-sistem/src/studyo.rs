@@ -369,10 +369,16 @@ impl Studyo {
             } => {
                 self.guncel_epoch = epoch_sayisi;
                 self.toplam_epoch = self.toplam_epoch.max(epoch_sayisi);
+                // Doğrulama verisi yoksa en iyi epoch seçilmez: değer son epoch'un kaybıdır
+                let ad = if en_iyi_dogrulama.is_some() {
+                    "en iyi kayıp"
+                } else {
+                    "son kayıp"
+                };
                 self.cikti_ekle(
                     CiktiTuru::Basari,
                     format!(
-                        "Eğitim bitti: {epoch_sayisi} epoch, en iyi kayıp {en_iyi:.6}{}",
+                        "Eğitim bitti: {epoch_sayisi} epoch, {ad} {en_iyi:.6}{}",
                         en_iyi_dogrulama
                             .map(|v| format!(", doğrulama {v:.6}"))
                             .unwrap_or_default()

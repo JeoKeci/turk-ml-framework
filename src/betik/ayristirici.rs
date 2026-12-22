@@ -10,7 +10,7 @@ use std::rc::Rc;
 use super::sozcuk::{konumlu_hata, sozcuklere_bol, tek_satir, Sozcuk, Tur};
 use super::tip::Tip;
 use super::{
-    katla, nesne, oneri, Alan, Deger, Deyim, DslArgumanlari, Ifade, Islec, Islev, Kullanim,
+    katla, nesne, oneri, yigin, Alan, Deger, Deyim, DslArgumanlari, Ifade, Islec, Islev, Kullanim,
     YapiTanimi, DSL_KOMUTLARI, YERLESIK_ISLEVLER,
 };
 use crate::error::{Result, TurkError};
@@ -18,10 +18,23 @@ use crate::error::{Result, TurkError};
 /// Bir ayrıştırmada bildirilen en çok hata.
 const AZAMI_HATA: usize = 10;
 
+/// İç içe parantez, blok, liste ve tekli işleçlerin toplam derinlik sınırı.
+const AZAMI_IC_ICE: usize = 200;
+
+/// Bir ifadenin ağaç yüksekliği sınırı: `a + b + c + …` zinciri her terimde
+/// ağacı bir düzey derinleştirir ve sonraki aşamalar ağacı özyineleyerek gezer.
+const AZAMI_YUKSEKLIK: usize = 500;
+
 struct Ayristirici<'a> {
     kaynak: &'a str,
     s: Vec<Sozcuk>,
     i: usize,
+    /// Şu anki iç içelik (bkz. [`AZAMI_IC_ICE`])
+    ic_ice: usize,
+    /// Son ayrıştırılan ifadenin ağaç yüksekliği
+    yukseklik: usize,
+    /// İç içelik ya da uzunluk sınırı aşıldı; kalan kaynak denenmez
+    sinir_asildi: bool,
 }
 
 /// Hata ile birlikte hatalı deyimin başlangıcı (kurtarma için).
@@ -33,7 +46,48 @@ impl<'a> Ayristirici<'a> {
             kaynak,
             s: sozcuklere_bol(kaynak)?,
             i: 0,
+            ic_ice: 0,
+            yukseklik: 0,
+            sinir_asildi: false,
         })
+    }
+
+    /// `is`i bir düzey daha derinde çalıştırır; sınır aşılırsa hata verir.
+    fn derinde<T>(&mut self, is: impl FnOnce(&mut Self) -> Sonuc<T>) -> Sonuc<T> {
+        if self.ic_ice >= AZAMI_IC_ICE || yigin::doldu_mu() {
+            self.sinir_asildi = true;
+            let s = self.su_an();
+            return Err(konumlu_hata(
+                s.satir,
+                s.sutun,
+                format!(
+                    "Çok fazla iç içe parantez ya da blok (en çok {AZAMI_IC_ICE}); \
+                     ara sonuçları değişkenlere, blokları işlevlere ayırın"
+                ),
+            ));
+        }
+        self.ic_ice += 1;
+        let sonuc = is(self);
+        self.ic_ice -= 1;
+        sonuc
+    }
+
+    /// `alt` yüksekliğindeki ifadelerin üstüne bir düğüm eklendiğini kaydeder.
+    fn dugum(&mut self, alt: usize) -> Sonuc<()> {
+        self.yukseklik = alt + 1;
+        if self.yukseklik > AZAMI_YUKSEKLIK {
+            self.sinir_asildi = true;
+            let s = self.su_an();
+            return Err(konumlu_hata(
+                s.satir,
+                s.sutun,
+                format!(
+                    "İfade çok uzun (en çok {AZAMI_YUKSEKLIK} ardışık işlem); \
+                     ara sonuçları değişkenlere bölün ya da bir liste ve döngü kullanın"
+                ),
+            ));
+        }
+        Ok(())
     }
 
     fn bak(&self) -> &Tur {
@@ -173,7 +227,7 @@ impl<'a> Ayristirici<'a> {
                 Ok(d) => deyimler.push(d),
                 Err(e) => {
                     hatalar.push(e);
-                    if hatalar.len() >= AZAMI_HATA {
+                    if hatalar.len() >= AZAMI_HATA || self.sinir_asildi {
                         // Kalanı atla
                         while !matches!(self.bak(), Tur::Son) {
                             self.ilerle();
@@ -196,7 +250,11 @@ impl<'a> Ayristirici<'a> {
         if !self.sembol_mu("{") {
             return Err(self.hata_burada(format!("'{anahtar}' başlığı '{{' ile bitmeli")));
         }
-        let govde = self.blok(false, hatalar);
+        let govde = self.derinde(|a| Ok(a.blok(false, hatalar)))?;
+        if self.sinir_asildi {
+            // Asıl hata listede; 'Blok kapanmadı' gibi yan hatalar eklenmesin
+            return Err(hatalar.pop().expect("sınır hatası kaydedildi"));
+        }
         if !self.sembol_mu("}") {
             return Err(self.hata_at(bas, "Blok kapanmadı: '}' eksik"));
         }
@@ -605,9 +663,9 @@ impl<'a> Ayristirici<'a> {
         if !self.sembol_mu("[") {
             return Ok(tip);
         }
-        let mut ic = vec![self.tip()?];
+        let mut ic = vec![self.derinde(Self::tip)?];
         while self.sembol_mu(",") {
-            ic.push(self.tip()?);
+            ic.push(self.derinde(Self::tip)?);
         }
         self.bekle("]")?;
         match (tip, ic.len()) {
@@ -628,6 +686,9 @@ impl<'a> Ayristirici<'a> {
 
     /// `egitt 10` gibi tanınmayan bir satır için anlaşılır mesaj.
     fn bilinmeyen_komut(&self, bas_i: usize, ozgun: TurkError) -> TurkError {
+        if self.sinir_asildi {
+            return ozgun;
+        }
         if let Tur::Ad(ad) = &self.s[bas_i].tur {
             if !matches!(
                 self.s[bas_i + 1].tur,
@@ -650,13 +711,15 @@ impl<'a> Ayristirici<'a> {
     // ── İfadeler ──────────────────────────────────────────────────────────
 
     fn ifade(&mut self) -> Sonuc<Ifade> {
-        self.veya()
+        self.derinde(Self::veya)
     }
 
     fn veya(&mut self) -> Sonuc<Ifade> {
         let mut sol = self.ve()?;
         while self.kelime_mi("veya") || self.sembol_mu("||") {
+            let y = self.yukseklik;
             let sag = self.ve()?;
+            self.dugum(y.max(self.yukseklik))?;
             sol = Ifade::Ikili(Islec::Veya, Box::new(sol), Box::new(sag));
         }
         Ok(sol)
@@ -665,7 +728,9 @@ impl<'a> Ayristirici<'a> {
     fn ve(&mut self) -> Sonuc<Ifade> {
         let mut sol = self.degil()?;
         while self.kelime_mi("ve") || self.sembol_mu("&&") {
+            let y = self.yukseklik;
             let sag = self.degil()?;
+            self.dugum(y.max(self.yukseklik))?;
             sol = Ifade::Ikili(Islec::Ve, Box::new(sol), Box::new(sag));
         }
         Ok(sol)
@@ -673,7 +738,9 @@ impl<'a> Ayristirici<'a> {
 
     fn degil(&mut self) -> Sonuc<Ifade> {
         if self.kelime_mi("degil") || self.sembol_mu("!") {
-            return Ok(Ifade::Degil(Box::new(self.degil()?)));
+            let ic = self.derinde(Self::degil)?;
+            self.dugum(self.yukseklik)?;
+            return Ok(Ifade::Degil(Box::new(ic)));
         }
         self.karsilastirma()
     }
@@ -690,7 +757,9 @@ impl<'a> Ayristirici<'a> {
             _ => return Ok(sol),
         };
         self.ilerle();
+        let y = self.yukseklik;
         let sag = self.toplama()?;
+        self.dugum(y.max(self.yukseklik))?;
         Ok(Ifade::Ikili(islec, Box::new(sol), Box::new(sag)))
     }
 
@@ -703,7 +772,9 @@ impl<'a> Ayristirici<'a> {
                 _ => return Ok(sol),
             };
             self.ilerle();
+            let y = self.yukseklik;
             let sag = self.carpma()?;
+            self.dugum(y.max(self.yukseklik))?;
             sol = Ifade::Ikili(islec, Box::new(sol), Box::new(sag));
         }
     }
@@ -718,19 +789,25 @@ impl<'a> Ayristirici<'a> {
                 _ => return Ok(sol),
             };
             self.ilerle();
+            let y = self.yukseklik;
             let sag = self.tekli()?;
+            self.dugum(y.max(self.yukseklik))?;
             sol = Ifade::Ikili(islec, Box::new(sol), Box::new(sag));
         }
     }
 
     fn tekli(&mut self) -> Sonuc<Ifade> {
         if self.sembol_mu("-") {
-            return Ok(Ifade::Eksi(Box::new(self.tekli()?)));
+            let ic = self.derinde(Self::tekli)?;
+            self.dugum(self.yukseklik)?;
+            return Ok(Ifade::Eksi(Box::new(ic)));
         }
         let mut ifade = self.birincil()?;
         loop {
+            let y = self.yukseklik;
             if self.sembol_mu("[") {
                 let indeks = self.ifade()?;
+                self.dugum(y.max(self.yukseklik))?;
                 self.bekle("]")?;
                 ifade = Ifade::Indeks(Box::new(ifade), Box::new(indeks));
             } else if self.sembol_mu(".") {
@@ -741,6 +818,7 @@ impl<'a> Ayristirici<'a> {
                 self.ilerle();
                 if self.sembol_mu("(") {
                     let (argumanlar, adlandirilmis) = self.argumanlar()?;
+                    self.dugum(y.max(self.yukseklik))?;
                     ifade = Ifade::Yontem {
                         nesne: Box::new(ifade),
                         ad,
@@ -748,6 +826,7 @@ impl<'a> Ayristirici<'a> {
                         adlandirilmis,
                     };
                 } else {
+                    self.dugum(y)?;
                     ifade = Ifade::Uye(Box::new(ifade), ad);
                 }
             } else {
@@ -762,6 +841,8 @@ impl<'a> Ayristirici<'a> {
     fn argumanlar(&mut self) -> Sonuc<(Vec<Ifade>, Vec<(String, Ifade)>)> {
         let mut konumsal = Vec::new();
         let mut adlandirilmis: Vec<(String, Ifade)> = Vec::new();
+        let mut en_yuksek = 0;
+        self.yukseklik = 0;
         if self.sembol_mu(")") {
             return Ok((konumsal, adlandirilmis));
         }
@@ -782,6 +863,8 @@ impl<'a> Ayristirici<'a> {
                 }
                 konumsal.push(self.ifade()?);
             }
+            en_yuksek = en_yuksek.max(self.yukseklik);
+            self.yukseklik = en_yuksek;
             if self.sembol_mu(",") {
                 continue;
             }
@@ -793,16 +876,20 @@ impl<'a> Ayristirici<'a> {
     /// `{` sonrasından `}` dahil: `anahtar: değer` çiftleri. Satır sonları yok sayılır.
     fn sozluk(&mut self) -> Sonuc<Ifade> {
         let mut ciftler = Vec::new();
+        let mut en_yuksek = 0;
         loop {
             self.satir_sonlarini_atla();
             if self.sembol_mu("}") {
+                self.dugum(en_yuksek)?;
                 return Ok(Ifade::Sozluk(ciftler));
             }
             let anahtar = self.ifade()?;
+            en_yuksek = en_yuksek.max(self.yukseklik);
             self.satir_sonlarini_atla();
             self.bekle(":")?;
             self.satir_sonlarini_atla();
             let deger = self.ifade()?;
+            en_yuksek = en_yuksek.max(self.yukseklik);
             ciftler.push((anahtar, deger));
             self.satir_sonlarini_atla();
             if self.sembol_mu(",") {
@@ -810,6 +897,7 @@ impl<'a> Ayristirici<'a> {
             }
             self.satir_sonlarini_atla();
             if self.sembol_mu("}") {
+                self.dugum(en_yuksek)?;
                 return Ok(Ifade::Sozluk(ciftler));
             }
             return Err(self.hata_burada("Sözlükte ',' ya da '}' bekleniyordu"));
@@ -819,11 +907,15 @@ impl<'a> Ayristirici<'a> {
     /// Virgülle ayrılmış ifadeler, `kapanis`a kadar.
     fn liste(&mut self, kapanis: &str) -> Sonuc<Vec<Ifade>> {
         let mut ogeler = Vec::new();
+        let mut en_yuksek = 0;
+        self.yukseklik = 0;
         if self.sembol_mu(kapanis) {
             return Ok(ogeler);
         }
         loop {
             ogeler.push(self.ifade()?);
+            en_yuksek = en_yuksek.max(self.yukseklik);
+            self.yukseklik = en_yuksek;
             if self.sembol_mu(",") {
                 continue;
             }
@@ -834,6 +926,7 @@ impl<'a> Ayristirici<'a> {
 
     fn birincil(&mut self) -> Sonuc<Ifade> {
         let s = self.su_an().clone();
+        self.yukseklik = 0;
         match &s.tur {
             Tur::Sembol("(") => {
                 self.ilerle();
@@ -847,9 +940,11 @@ impl<'a> Ayristirici<'a> {
                 }
                 // Demet: `(a,)`, `(a, b)`
                 let mut ogeler = vec![ic];
+                let y = self.yukseklik;
                 if !self.sembol_mu(")") {
                     ogeler.extend(self.liste(")")?);
                 }
+                self.dugum(y.max(self.yukseklik))?;
                 Ok(Ifade::Demet(ogeler))
             }
             Tur::Sembol("{") => {
@@ -858,7 +953,9 @@ impl<'a> Ayristirici<'a> {
             }
             Tur::Sembol("[") => {
                 self.ilerle();
-                Ok(Ifade::Liste(self.liste("]")?))
+                let ogeler = self.liste("]")?;
+                self.dugum(self.yukseklik)?;
+                Ok(Ifade::Liste(ogeler))
             }
             Tur::Metin(m) => {
                 self.ilerle();
@@ -882,7 +979,17 @@ impl<'a> Ayristirici<'a> {
                 }
                 if DSL_KOMUTLARI.contains(&katli.as_str()) {
                     let ham = self.ham_argumanlar()?;
-                    let argumanlar = dsl_argumanlari(&ham).map(Box::new);
+                    // Argümanlar ayrı ayrıştırılır; iç içelik oradan sürer
+                    let sonuc = self.derinde(|a| Ok(dsl_argumanlari_derinde(&ham, a.ic_ice)))?;
+                    let (argumanlar, yukseklik) = match sonuc {
+                        Ok(Some((argumanlar, y))) => (Some(Box::new(argumanlar)), y),
+                        Ok(None) => (None, 0),
+                        Err(mesaj) => {
+                            self.sinir_asildi = true;
+                            return Err(self.hata_at(&s, mesaj));
+                        }
+                    };
+                    self.dugum(yukseklik)?;
                     return Ok(Ifade::Dsl {
                         ad: katli,
                         ham,
@@ -891,6 +998,7 @@ impl<'a> Ayristirici<'a> {
                 }
                 self.ilerle();
                 let (argumanlar, adlandirilmis) = self.argumanlar()?;
+                self.dugum(self.yukseklik)?;
                 Ok(Ifade::Cagri {
                     ad: ad.clone(),
                     argumanlar,
@@ -961,13 +1069,31 @@ pub(super) fn ayristir(kaynak: &str) -> Result<Vec<Deyim>> {
 
 /// Model komutunun argümanlarını ifade olarak ayrıştırır. Eski, ifadeye
 /// uymayan biçimlerde (`veri_yukle(veri/x.csv)`) `None` döner.
+#[cfg(test)]
 pub(super) fn dsl_argumanlari(ham: &str) -> Option<DslArgumanlari> {
+    let (argumanlar, _) = dsl_argumanlari_derinde(ham, 0).ok()??;
+    Some(argumanlar)
+}
+
+/// `dsl_argumanlari`, `ic_ice` düzeyinden başlayarak; ağaç yüksekliğini de
+/// döndürür. İç içelik ya da uzunluk sınırı aşılırsa `Err(mesaj)`.
+fn dsl_argumanlari_derinde(
+    ham: &str,
+    ic_ice: usize,
+) -> std::result::Result<Option<(DslArgumanlari, usize)>, &'static str> {
     let kaynak = format!("({ham})");
-    let mut a = Ayristirici::yeni(&kaynak).ok()?;
-    a.bekle("(").ok()?;
-    let sonuc = a.argumanlar().ok()?;
+    let Ok(mut a) = Ayristirici::yeni(&kaynak) else {
+        return Ok(None);
+    };
+    a.ic_ice = ic_ice;
+    let sonuc = a.bekle("(").and_then(|()| a.argumanlar());
+    if a.sinir_asildi {
+        return Err("Komutun argümanları çok derin iç içe ya da çok uzun; \
+                    ara sonuçları değişkenlere ayırın");
+    }
     a.satir_sonlarini_atla();
-    matches!(a.bak(), Tur::Son).then_some(sonuc)
+    let tam = matches!(a.bak(), Tur::Son);
+    Ok(sonuc.ok().filter(|_| tam).map(|s| (s, a.yukseklik)))
 }
 
 /// Tek bir ifadeyi ayrıştırır (model komutu argümanları için).

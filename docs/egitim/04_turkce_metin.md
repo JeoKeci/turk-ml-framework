@@ -66,7 +66,9 @@ kaydet("egitim_duygu_model.json")
 5. **`sozluk_kaydet`**: sözlük modelin bir parçasıdır; modeli başka yerde kullanırken
    `sozluk_yukle` + `yukle` birlikte gerekir.
 
-Örnek çıktı (veri küçük olduğu için doğruluk çalıştırmaya göre yaklaşık %80–90):
+Örnek çıktı (doğruluk çalıştırmaya göre değişir). Bu doğruluk iyimserdir, çünkü yorumların çoğu
+aynı kalıplardan üretilmiştir; model görmediği gerçek yorumlarda yazı tura düzeyinde kalır
+([ayrıntı](../../examples/veri/README.md)):
 
 ```text
 Doğrulama doğruluğu: 90 %

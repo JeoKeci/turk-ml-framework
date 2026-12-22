@@ -326,7 +326,9 @@ fn gradyan_kirpma_global_normu_sinirlar() {
         .map(|(a, b)| (a - b) * (a - b))
         .sum::<Float>()
         .sqrt();
-    assert!((adim - 1e-3).abs() < 1e-9, "adım normu {adim}");
+    // Adım, 1 dolayındaki ağırlıkların farkından bulunur: hata payı duyarlığın yuvarlamasıdır
+    let pay = (10.0 * Float::EPSILON).max(1e-9);
+    assert!((adim - 1e-3).abs() < pay, "adım normu {adim}");
 
     assert!(m.set_gradyan_kirpma(Some(0.0)).is_err());
     assert!(m.set_gradyan_kirpma(Some(Float::NAN)).is_err());

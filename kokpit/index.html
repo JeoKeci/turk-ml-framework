@@ -8,7 +8,8 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Sora:wght@400;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet" />
-  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.8/dist/chart.umd.min.js"></script>
+  <!-- Chart.js siteyle birlikte sunulur (playground/vendor) -->
+  <script src="../playground/vendor/chart-4.4.8.umd.js"></script>
   <style>
     :root {
       --bg0:#080a0e; --bg1:#10151e; --bg2:#171e2b; --line:rgba(110,198,212,.16);
@@ -160,8 +161,8 @@
           <div class="chart-wrap"><canvas id="chart"></canvas></div>
           <div class="telemetry">
             <div class="metric"><div class="k">Epoch</div><div class="v" id="m-epoch">—</div></div>
-            <div class="metric"><div class="k">Loss</div><div class="v" id="m-loss">—</div></div>
-            <div class="metric"><div class="k">Accuracy</div><div class="v" id="m-acc">—</div></div>
+            <div class="metric"><div class="k">Kayıp</div><div class="v" id="m-loss">—</div></div>
+            <div class="metric"><div class="k">Doğruluk</div><div class="v" id="m-acc">—</div></div>
           </div>
           <pre class="summary" id="summary">(model / beyin özeti)</pre>
         </section>
@@ -180,7 +181,7 @@
     </div>
 
     <footer>
-      <span>SphereX Labs · TÜRK v0.4 · ALPER v0.4</span>
+      <span id="surum">SphereX Labs · TÜRK · ALPER v0.4</span>
       <a href="../playground/">Playground</a>
       <a href="../turk/">Dokümantasyon</a>
     </footer>
@@ -356,8 +357,8 @@
       data: {
         labels: [],
         datasets: [
-          { label: "Loss", data: [], borderColor: "#e8c478", tension: 0.25, pointRadius: 1.5, borderWidth: 2, yAxisID: "y" },
-          { label: "Accuracy", data: [], borderColor: "#6ec6d4", tension: 0.25, pointRadius: 1.5, borderWidth: 2, yAxisID: "y1" },
+          { label: "Kayıp", data: [], borderColor: "#e8c478", tension: 0.25, pointRadius: 1.5, borderWidth: 2, yAxisID: "y" },
+          { label: "Doğruluk", data: [], borderColor: "#6ec6d4", tension: 0.25, pointRadius: 1.5, borderWidth: 2, yAxisID: "y1" },
         ],
       },
       options: {
@@ -570,7 +571,7 @@
             btn.disabled = true;
             try {
               const r = await trainEngineFromCode(code, "Motor · sohbet DSL");
-              addBubble("bot", `**Canlı eğitim tamam.**\n- Loss: \`${r.loss}\` · Acc: \`${r.acc}\`\n- Sağdaki Canlı Telemetri güncellendi.`, {
+              addBubble("bot", `**Canlı eğitim tamam.**\n- Kayıp: \`${r.loss}\` · Doğruluk: \`${r.acc}\`\n- Sağdaki Canlı Telemetri güncellendi.`, {
                 badges: [{ text: "tek tık eğit", kind: "ok" }],
                 chips: followUpChips("model_egit_xor"),
               });
@@ -629,7 +630,7 @@
       const confPct = ((classified?.confidence || 0) * 100).toFixed(1);
       addBubble("bot",
         `Bu girdiyi henüz **güvenle bilmiyorum** (güven %${confPct}).\n\n` +
-        `Alttaki **Öğret & Yeniden Eğit** alanına cümleyi yazıp bir niyet seçin — yaklaşık **1 saniye**de beynime eklerim ` +
+        `Ben serbest sohbet eden bir dil modeli değilim; tanımadığım cümleyi uydurmam. Alttaki **Öğret & Yeniden Eğit** alanına cümleyi yazıp bir niyet seçerseniz beynimi yeniden eğitirim ` +
         `ve \`localStorage\`’da kalır.\n\n` +
         `Örnek: \`${text.slice(0, 48)}${text.length > 48 ? "…" : ""}\` → uygun niyet\n` +
         `veya sohbette: \`Öğren: ${text.slice(0, 40)} -> kimlik_sohbet\``,
@@ -728,12 +729,12 @@
       const acc = ((meta.final_accuracy || 0) * 100).toFixed(1);
       const cacheNote = meta.fromCache ? " · önbellekten" : ` · ${(meta.ms / 1000).toFixed(2)}s eğitim`;
       brainMeta.textContent =
-        `Beyin v${ALPER_VERSION} · ${meta.sample_count || "?"} örn · %${acc}${cacheNote} · vocab=${vocab.length}` +
+        `Beyin v${ALPER_VERSION} · ${meta.sample_count || "?"} örn · eğitim doğruluğu %${acc}${cacheNote} · vocab=${vocab.length}` +
         (taughtN ? ` · +${taughtN} öğretilen` : "");
       summaryEl.textContent =
         `ALPER MLP: girdi=${meta.input_dim} → 64 → 32 → ${meta.output_dim} (softmax)\n` +
         `Adam lr≈0.035 · batch=${TRAIN_BATCH} · epochs=${TRAIN_EPOCHS}\n` +
-        `niyet=${INTENTS.length} · accuracy %${acc}${meta.fromCache ? " · CACHE HIT" : ` · eğitim ${(meta.ms / 1000).toFixed(2)}s`}\n` +
+        `niyet=${INTENTS.length} · eğitim doğruluğu %${acc}${meta.fromCache ? " · CACHE HIT" : ` · eğitim ${(meta.ms / 1000).toFixed(2)}s`}\n` +
         `makale=${Object.keys(ARTICLES).length} · hash=${brainFingerprint().slice(0, 8)} · harici LLM yok`;
       setStatus(meta.fromCache ? `ALPER hazır (önbellek, %${acc})` : `ALPER hazır (%${acc}, ${(meta.ms / 1000).toFixed(2)}s)`, "ok");
     }
@@ -864,6 +865,11 @@
     function searchKnowledgeBank(query, minScore = 0.12) {
       if (!kbReady || !kbArticles.length) return null;
       const qv = vectorize(query, kbVocab).vector;
+      // Başlığı birebir sorulan kart, benzerlik puanı daha yüksek komşusuna yenilmez
+      // («kuantum bilgisayar» → «Dolanıklık» değil)
+      const aranan = normalizeTr(query);
+      const birebir = kbArticles.findIndex((a) => normalizeTr(a.title) === aranan);
+      if (birebir >= 0) return { score: cosineSim(qv, kbVectors[birebir]), article: kbArticles[birebir] };
       let best = null;
       for (let i = 0; i < kbArticles.length; i++) {
         const score = cosineSim(qv, kbVectors[i]);
@@ -1044,6 +1050,21 @@
       return wrap;
     }
 
+    /** «kaç X» ile istenen hedef birim (yazılmadıysa ya da tanınmıyorsa null). */
+    function requestedUnit(text) {
+      const m = normalizeTr(text).match(/(?:kaç|kac|=|\bto)\s*([a-zçğışöü]+)/);
+      if (!m) return null;
+      const ADLAR = {
+        GB: ["gb", "gib"], MB: ["mb", "mib"], KB: ["kb", "kib"], TB: ["tb", "tib"], B: ["byte", "b"],
+        km: ["km", "kilometre"], m: ["m", "metre"], mil: ["mil", "mile"], cm: ["cm", "santim", "santimetre"],
+        "inç": ["inç", "inc", "inch"], kg: ["kg", "kilo", "kilogram"], lb: ["lb", "pound"],
+        L: ["l", "litre", "liter"], mL: ["ml", "mililitre"],
+        "°C": ["c", "celsius", "celcius", "santigrat"], "°F": ["f", "fahrenheit"],
+      };
+      for (const [birim, adlar] of Object.entries(ADLAR)) if (adlar.includes(m[1])) return birim;
+      return m[1];
+    }
+
     const UNIT_TABLE = [
       { re: /(\d+(?:[.,]\d+)?)\s*(gb|gib)\s*(kaç|kac|=|to)?\s*(mb|mib)?/i, from: "GB", to: "MB", f: (x) => x * 1024 },
       { re: /(\d+(?:[.,]\d+)?)\s*(tb|tib)\s*(kaç|kac|=|to)?\s*(gb|gib)?/i, from: "TB", to: "GB", f: (x) => x * 1024 },
@@ -1052,7 +1073,8 @@
       { re: /(\d+(?:[.,]\d+)?)\s*(gb|gib)\s*(kaç|kac)?\s*(byte)/i, from: "GB", to: "B", f: (x) => x * 1024 ** 3 },
       { re: /(\d+(?:[.,]\d+)?)\s*(km)\s*(kaç|kac|=|to)?\s*(mil|mile)/i, from: "km", to: "mil", f: (x) => x * 0.621371 },
       { re: /(\d+(?:[.,]\d+)?)\s*(mil|mile)\s*(kaç|kac|=|to)?\s*(km)/i, from: "mil", to: "km", f: (x) => x * 1.60934 },
-      { re: /(\d+(?:[.,]\d+)?)\s*(m)\s*(kaç|kac)?\s*(km)/i, from: "m", to: "km", f: (x) => x / 1000 },
+      { re: /(\d+(?:[.,]\d+)?)\s*(km|kilometre)\s*(kaç|kac|=|to)?\s*(m\b|metre)/i, from: "km", to: "m", f: (x) => x * 1000 },
+      { re: /(\d+(?:[.,]\d+)?)\s*(m|metre)\s*(kaç|kac)?\s*(km)/i, from: "m", to: "km", f: (x) => x / 1000 },
       { re: /(\d+(?:[.,]\d+)?)\s*(cm)\s*(kaç|kac|=|to)?\s*(inç|inc|inch)/i, from: "cm", to: "inç", f: (x) => x / 2.54 },
       { re: /(\d+(?:[.,]\d+)?)\s*(inç|inc|inch)\s*(kaç|kac|=|to)?\s*(cm)/i, from: "inç", to: "cm", f: (x) => x * 2.54 },
       { re: /(\d+(?:[.,]\d+)?)\s*(kg)\s*(kaç|kac|=|to)?\s*(pound|lb)/i, from: "kg", to: "lb", f: (x) => x * 2.20462 },
@@ -1079,7 +1101,10 @@
           return { from: "°F", to: "°C", input: x, output: (x - 32) * 5 / 9 };
         }
       }
+      // İstenen hedef satırınkiyle aynı değilse o satır yanlış yanıttır («5 gb kaç tb» → MB)
+      const hedef = requestedUnit(t);
       for (const row of UNIT_TABLE) {
+        if (hedef && row.to !== hedef) continue;
         const m = t.match(row.re) || n.match(row.re);
         if (!m) continue;
         const x = Number(String(m[1]).replace(",", "."));
@@ -1097,6 +1122,14 @@
     function isPureGreeting(text) {
       const n = normalizeTr(text);
       return /^(selam|selamlar|merhaba|merhabalar|hey|hi|hello|gunaydin|iyi aksamlar|iyi gunler|iyi geceler)(\s+alper)?[!?.]*$/.test(n);
+    }
+    /** Beynin seçtiği araç niyetinin cümlede bir karşılığı var mı? Araç olmayan niyetler serbest. */
+    function aracaUygun(intent, n) {
+      if (["not_al", "sayac_baslat", "birim_cevir"].includes(intent)) return false;
+      if (intent === "saat_tarih") return /saat|tarih|gun|takvim|zaman|hafta|yil/.test(n);
+      if (intent === "hesaplama") return /\d|hesap|topla|carp|bol|cikar|karekok|yuzde/.test(n);
+      if (intent === "sistem_durumu") return /sistem|durum|rapor|surum|bellek/.test(n);
+      return true;
     }
     function shouldWebFallback(classified, text) {
       if (!classified || classified.intent === "web_arastirma") return false;
@@ -1457,8 +1490,10 @@
     function extractUserName(text) {
       const n = text.trim();
       let m = n.match(/(?:benim\s+ad[ıi]m|ad[ıi]m|ismim|benim\s+ismim)\s+(?:ise?\s+)?([A-Za-zÇĞİÖŞÜçğıöşü]{2,24})/i);
-      if (m) return m[1];
-      m = n.match(/ben\s+([A-Za-zÇĞİÖŞÜçğıöşü]{2,24})(?:\s|$)/i);
+      // «benim adım ne?» bir sorudur; «Ne» ad olarak kaydediliyordu
+      if (m) return /^(ne|nedir|neydi|kim|kimdi|hangi|yok|var)$/i.test(m[1]) ? null : m[1];
+      // «ben Ayşe» addır, «ben geldim» değildir: tek kelime ve büyük harfle başlamalı
+      m = n.match(/^[Bb]en\s+([A-ZÇĞİÖŞÜ][A-Za-zÇĞİÖŞÜçğıöşü]{1,23})[.!]?$/);
       if (m && !/^(bir|ben|sen|alper)$/i.test(m[1])) return m[1];
       return null;
     }
@@ -1662,7 +1697,7 @@
         body = deepenConcept(text);
       } else if (context.lastModelMetrics) {
         const m = context.lastModelMetrics;
-        body += `- Son motor: loss=\`${m.loss}\`, acc=\`${m.acc}\` (${m.label || m.preset})\n- Loss yüksekse lr düşürün; val kötüyse dropout/sabır.`;
+        body += `- Son motor: kayıp=\`${m.loss}\`, doğruluk=\`${m.acc}\` (${m.label || m.preset})\n- Kayıp yüksekse lr düşürün; val kötüyse dropout/sabır.`;
       } else if (prev === "kavram_aciklama" || prev === "rust_mimari_soru" || prev === "web_arastirma") {
         body = deepenConcept(text);
       } else {
@@ -1715,7 +1750,7 @@
         setDialogContext(intent, "tesekkur");
       } else if (intent === "mizah_sohbet") {
         const joke = MIZAH[Math.floor(Math.random() * MIZAH.length)];
-        addBubble("bot", `**Kısa espri**${greetName}\n\n${joke}\n\n_(Loss’unuz düşsün.)_`, { badges, chips });
+        addBubble("bot", `**Kısa espri**${greetName}\n\n${joke}\n\n_(Kaybınız düşsün.)_`, { badges, chips });
         setDialogContext(intent, "mizah");
       } else if (intent === "kimlik_sohbet") {
         const nKim = normalizeTr(text);
@@ -1807,14 +1842,14 @@
       } else if (intent === "model_egit_xor") {
         addBubble("bot", "XOR motorunu eğitiyorum…", { badges, interim: true });
         const r = await trainEngine("xor", "Motor · XOR");
-        badges.push({ text: `loss ${r.loss}`, kind: "metric" }, { text: `acc ${r.acc}`, kind: "ok" });
-        addBubble("bot", `**XOR tamam**${greetName}.\n- Loss: \`${r.loss}\` · Acc: \`${r.acc}\``, { badges, chips });
+        badges.push({ text: `kayıp ${r.loss}`, kind: "metric" }, { text: `doğruluk ${r.acc}`, kind: "ok" });
+        addBubble("bot", `**XOR tamam**${greetName}.\n- Kayıp: \`${r.loss}\` · Doğruluk: \`${r.acc}\``, { badges, chips });
         setDialogContext(intent, "xor", { lastModelMetrics: r });
       } else if (intent === "model_egit_derin") {
         addBubble("bot", "Derin MLP eğitimi…", { badges, interim: true });
         const r = await trainEngine("mlp", "Motor · Derin MLP");
-        badges.push({ text: `loss ${r.loss}`, kind: "metric" }, { text: `acc ${r.acc}`, kind: "ok" });
-        addBubble("bot", `**Derin MLP tamam.**\n- Loss: \`${r.loss}\` · Acc: \`${r.acc}\`\n- Val + erken durdurma aktif`, { badges, chips });
+        badges.push({ text: `kayıp ${r.loss}`, kind: "metric" }, { text: `doğruluk ${r.acc}`, kind: "ok" });
+        addBubble("bot", `**Derin MLP tamam.**\n- Kayıp: \`${r.loss}\` · Doğruluk: \`${r.acc}\`\n- Val + erken durdurma aktif`, { badges, chips });
         setDialogContext(intent, "derin_mlp", { lastModelMetrics: r });
       } else if (intent === "kod_uretme_dsl") {
         const { kind, code } = dslFor(text);
@@ -1823,11 +1858,11 @@
         });
         setDialogContext(intent, "dsl_" + kind);
       } else if (intent === "hiperparametre_ayar") {
-        addBubble("bot", `**Hiperparametreler**\n- XOR: Adam \`lr=0.05\`, MSE, batch=4, ~120 epoch\n- Derin MLP: Adam \`lr=0.03\`, batch=4, sabır=25\n- **ALPER v3 beyin:** Adam \`lr=0.035\`, batch=**16**, epoch=**110**, CE+Softmax\n- Loss salınıyorsa lr’yi yarıya indirin`, { badges, chips });
+        addBubble("bot", `**Hiperparametreler**\n- XOR: Adam \`lr=0.05\`, MSE, batch=4, ~120 epoch\n- Derin MLP: Adam \`lr=0.03\`, batch=4, sabır=25\n- **ALPER beyni:** Adam \`lr=0.035\`, batch=**16**, epoch=**110**, CE+Softmax\n- Kayıp salınıyorsa lr’yi yarıya indirin`, { badges, chips });
         setDialogContext(intent, "hiperparametre");
       } else if (intent === "egitim_teshis") {
         const m = context.lastModelMetrics;
-        addBubble("bot", `**Eğitim teşhisi**\n- Loss↓ yoksa: lr 0.01–0.05, batch küçült\n- Val↑ train↓: overfitting → dropout / sabır\n- Acc~%50: etiket/özellik\n${m ? `- Son motor: loss=\`${m.loss}\` acc=\`${m.acc}\`` : "- Motor metrik yok — önce eğitin"}`, { badges, chips });
+        addBubble("bot", `**Eğitim teşhisi**\n- Kayıp düşmüyorsa: lr 0.01–0.05, batch küçült\n- Val↑ train↓: overfitting → dropout / sabır\n- Doğruluk ~%50: etiket/özellik\n${m ? `- Son motor: kayıp=\`${m.loss}\` doğruluk=\`${m.acc}\`` : "- Motor metrik yok — önce eğitin"}`, { badges, chips });
         setDialogContext(intent, "teshis");
       } else if (intent === "overfitting_cozum") {
         const art = lookupArticle("overfitting");
@@ -1961,7 +1996,7 @@
         busy = true; sendBtn.disabled = true; teachBtn.disabled = true;
         try {
           const s = await teachExample(teach.phrase, teach.intent, true);
-          addBubble("bot", `Canlı öğrenme tamam. Doğruluk **%${((s.final_accuracy || 0) * 100).toFixed(1)}**.`);
+          addBubble("bot", `Canlı öğrenme tamam. Eğitim doğruluğu **%${((s.final_accuracy || 0) * 100).toFixed(1)}**.`);
         } catch (e) { addBubble("bot", String(e?.message || e), { err: true }); }
         finally { busy = false; sendBtn.disabled = false; teachBtn.disabled = !ready; }
         return;
@@ -2070,6 +2105,16 @@
         "not_al", "sayac_baslat", "ansiklopedi_ara", "birim_cevir",
       ]);
       const mostlyOov = classified.tokenCount > 0 && classified.oovRatio >= 0.55;
+      // Araç komutları yukarıda ayrıştırıldı. Buraya kalan bir cümleyi beyin yine de bir araca
+      // yolluyorsa ve çoğu kelimeyi tanımıyorsa («bana bir şiir yaz») bilmiyordur.
+      if (mostlyOov && !aracaUygun(classified.intent, n)) {
+        lowConfidenceTeachGuide(cmd, {
+          ...classified, confidence: classified.confidence * (1 - classified.oovRatio),
+        });
+        pendingSoftmax = null;
+        pendingResolvedIntent = null;
+        return;
+      }
       if (
         !webFallback &&
         classified.confidence < CONFIDENCE_GATE &&
@@ -2129,7 +2174,7 @@
       try {
         addBubble("bot", `ALPER v${ALPER_VERSION} yeniden eğitiliyor (batch=${TRAIN_BATCH}, epoch=${TRAIN_EPOCHS})…`);
         const s = await trainAlperBrain({ force: true });
-        addBubble("bot", `Yeniden eğitim tamam. Doğruluk **%${((s.final_accuracy || 0) * 100).toFixed(1)}**.`);
+        addBubble("bot", `Yeniden eğitim tamam. Eğitim doğruluğu **%${((s.final_accuracy || 0) * 100).toFixed(1)}**.`);
       } catch (e) { addBubble("bot", String(e?.message || e), { err: true }); }
       finally { busy = false; retrainBtn.disabled = false; teachBtn.disabled = !ready; }
     });
@@ -2142,7 +2187,7 @@
       try {
         const s = await teachExample(phrase, intent, true);
         teachPhraseEl.value = "";
-        addBubble("bot", `Öğretme tamam · doğruluk **%${((s.final_accuracy || 0) * 100).toFixed(1)}**.\n- Kayıt: \`localStorage\` (\`${TAUGHT_KEY}\`)`);
+        addBubble("bot", `Öğretme tamam · eğitim doğruluğu **%${((s.final_accuracy || 0) * 100).toFixed(1)}**.\n- Kayıt: \`localStorage\` (\`${TAUGHT_KEY}\`)`);
       } catch (e) { addBubble("bot", String(e?.message || e), { err: true }); }
       finally { busy = false; teachBtn.disabled = false; retrainBtn.disabled = false; }
     });
@@ -2165,7 +2210,7 @@
         try { localStorage.removeItem(BRAIN_CACHE_KEY); } catch (_) {}
         addBubble("bot", `Öğretilenler sıfırlandı (${n} kayıt). Beyin yeniden eğitiliyor…`);
         const s = await trainAlperBrain({ force: true });
-        addBubble("bot", `Temel beyin hazır. Doğruluk **%${((s.final_accuracy || 0) * 100).toFixed(1)}**.`);
+        addBubble("bot", `Temel beyin hazır. Eğitim doğruluğu **%${((s.final_accuracy || 0) * 100).toFixed(1)}**.`);
       } catch (e) { addBubble("bot", String(e?.message || e), { err: true }); }
       finally {
         busy = false; resetTaughtBtn.disabled = false;
@@ -2210,6 +2255,7 @@
         TurkWasmRunner = mod.TurkWasmRunner;
         AlperBeyin = mod.AlperBeyin;
         ready = true;
+        document.getElementById("surum").textContent = `SphereX Labs · TÜRK v${mod.turk_surumu()} (geliştirme) · ALPER v0.4`;
         retrainBtn.disabled = false;
         teachBtn.disabled = false;
         const st = datasetStats();

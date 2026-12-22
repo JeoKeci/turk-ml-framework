@@ -8,7 +8,8 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Sora:wght@400;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet" />
-  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.8/dist/chart.umd.min.js"></script>
+  <!-- Chart.js siteyle birlikte sunulur: dış sunucu engellenince sayfa hiç açılmıyordu -->
+  <script src="./vendor/chart-4.4.8.umd.js"></script>
   <style>
     :root {
       --bg0: #0c0e12;
@@ -403,7 +404,7 @@
       <p class="runes" aria-hidden="true">𐱅𐰇𐰼𐰰</p>
       <h1 class="brand">TÜRK <span>Playground</span></h1>
       <p class="tagline">
-        Tarayıcıda WASM ile Türkçe DSL yazın, sentetik XOR verisi üzerinde sinir ağını eğitin —
+        Tarayıcıda WASM ile Türkçe DSL yazın, yerleşik örnek veriler (XOR, iki küme) üzerinde sinir ağını eğitin —
         kayıp ve doğruluk eğrilerini anında izleyin.
       </p>
     </header>
@@ -437,12 +438,12 @@
             <span>canlı</span>
           </div>
           <div class="chart-wrap">
-            <canvas id="chart" aria-label="Loss ve accuracy grafiği"></canvas>
+            <canvas id="chart" aria-label="Kayıp ve doğruluk grafiği"></canvas>
           </div>
           <pre class="summary" id="summary">(model özeti burada görünecek)</pre>
           <div class="inference" id="inference" aria-label="Canlı tahmin testi">
             <div class="inference-h">
-              <strong>Canlı Tahmin Testi (Inference)</strong>
+              <strong>Canlı Tahmin Testi</strong>
               · eğitilmiş model
             </div>
             <div class="infer-inputs" id="infer-inputs"></div>
@@ -458,7 +459,7 @@
               · x0,x1 ∈ [0,1]
             </div>
             <div class="boundary-canvas-box">
-              <canvas id="boundary" width="220" height="220" aria-label="Decision boundary ısı haritası"></canvas>
+              <canvas id="boundary" width="220" height="220" aria-label="Karar sınırı ısı haritası"></canvas>
               <div class="boundary-legend" id="boundary-legend">
                 Eğitim sonrası 2B girdi uzayında model çıktısı renklendirilir.
               </div>
@@ -478,7 +479,7 @@
     </div>
 
     <footer>
-      <span>SphereX Labs · TÜRK v0.3</span>
+      <span id="surum">SphereX Labs · TÜRK</span>
       <a href="../kokpit/">ALPER Kokpit</a>
       <a href="../turk/index.html">API Dokümantasyonu</a>
       <a href="https://github.com/SphereXLabs/turk-ml-framework">GitHub</a>
@@ -490,6 +491,7 @@
       xor: `# XOR Sinir Ağı — WASM Playground
 # Sentetik XOR verisi (disk yok)
 
+tohum(42)  # her çalıştırmada aynı sonuç
 veri_yukle("xor")
 model_olustur()
 katman_ekle(yogun(2, 8, "relu"))
@@ -501,6 +503,7 @@ egit(120, 4)
       mlp: `# Derin MLP Sınıflandırıcı (2-küme)
 # 240 örnek, bolme=0.25 → ~60 örnek anlamlı doğrulama
 
+tohum(42)  # her çalıştırmada aynı sonuç
 veri_yukle("kume", bolme=0.25)
 model_olustur()
 katman_ekle(yogun(2, 16, "relu"))
@@ -516,6 +519,7 @@ egit(200, 4, sabir=25, min_delta=0.0001)
       ozel: `# Özel Mimari — düzenleyip çalıştırın
 # İpucu: WASM'da veri_yukle("xor") veya veri_yukle("kume")
 
+tohum(42)  # her çalıştırmada aynı sonuç
 veri_yukle("xor")
 model_olustur()
 katman_ekle(yogun(2, 4, "tanh"))
@@ -553,7 +557,7 @@ egit(150, 4)
         labels: [],
         datasets: [
           {
-            label: "Loss",
+            label: "Kayıp",
             data: [],
             borderColor: "#e8c478",
             backgroundColor: "rgba(232, 196, 120, 0.12)",
@@ -563,7 +567,7 @@ egit(150, 4)
             yAxisID: "y",
           },
           {
-            label: "Accuracy",
+            label: "Doğruluk",
             data: [],
             borderColor: "#6ec6d4",
             backgroundColor: "rgba(110, 198, 212, 0.1)",
@@ -592,7 +596,7 @@ egit(150, 4)
           y: {
             type: "linear",
             position: "left",
-            title: { display: true, text: "Loss", color: "#e8c478" },
+            title: { display: true, text: "Kayıp", color: "#e8c478" },
             ticks: { color: "#e8c478" },
             grid: { color: "rgba(232, 196, 120, 0.06)" },
           },
@@ -601,7 +605,7 @@ egit(150, 4)
             position: "right",
             min: 0,
             max: 1,
-            title: { display: true, text: "Accuracy", color: "#6ec6d4" },
+            title: { display: true, text: "Doğruluk", color: "#6ec6d4" },
             ticks: { color: "#6ec6d4" },
             grid: { drawOnChartArea: false },
           },
@@ -804,6 +808,7 @@ egit(150, 4)
         await mod.default();
         TurkWasmRunner = mod.TurkWasmRunner;
         ready = true;
+        document.getElementById("surum").textContent = `SphereX Labs · TÜRK v${mod.turk_surumu()} (geliştirme)`;
         setStatus("Hazır — eğitmeye başlayabilirsiniz", "ok");
         consoleEl.textContent = "WASM yüklendi. Bir şablon seçip «Modeli Eğit / Çalıştır»a basın.";
       } catch (e) {
@@ -850,7 +855,7 @@ egit(150, 4)
         const last = metrics[metrics.length - 1];
         if (last) {
           setStatus(
-            `Tamam · epoch ${last.epoch} · loss ${last.loss.toFixed(4)} · acc ${(last.accuracy * 100).toFixed(1)}%`,
+            `Tamam · epoch ${last.epoch} · kayıp ${last.loss.toFixed(4)} · doğruluk %${(last.accuracy * 100).toFixed(1)}`,
             "ok"
           );
         } else {
@@ -887,7 +892,7 @@ egit(150, 4)
         inferResultEl.textContent =
           `${sonuc.label || "—"}\n` +
           `Çıktı: [${outs}]\n` +
-          `predicted_class=${sonuc.predicted_class} · confidence=${Number(sonuc.confidence).toFixed(4)}`;
+          `sınıf: ${sonuc.predicted_class} · güven: ${Number(sonuc.confidence).toFixed(4)}`;
       } catch (e) {
         const msg = typeof e === "string" ? e : e?.message || String(e);
         inferResultEl.className = "infer-result err";

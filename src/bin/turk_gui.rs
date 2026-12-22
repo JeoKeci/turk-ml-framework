@@ -198,7 +198,7 @@ impl TurkGui {
                         self.durum_mesaji = format!(
                             "Epoch {epoch}/{toplam} · loss={train_loss:.5}{}",
                             val_loss
-                                .map(|v| format!(" · val={v:.5}"))
+                                .map(|v| format!(" · doğrulama={v:.5}"))
                                 .unwrap_or_default()
                         );
                         yenile = true;
@@ -209,9 +209,14 @@ impl TurkGui {
                         en_iyi_val,
                     } => {
                         self.durum_mesaji = format!(
-                            "Eğitim tamam · {epoch_sayisi} epoch · best loss={en_iyi_train:.5}{}",
+                            "Eğitim tamam · {epoch_sayisi} epoch · {}={en_iyi_train:.5}{}",
+                            if en_iyi_val.is_some() {
+                                "en iyi kayıp"
+                            } else {
+                                "son kayıp"
+                            },
                             en_iyi_val
-                                .map(|v| format!(" · val={v:.5}"))
+                                .map(|v| format!(" · doğrulama={v:.5}"))
                                 .unwrap_or_default()
                         );
                         bitti = true;

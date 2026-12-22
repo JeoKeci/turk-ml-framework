@@ -4,6 +4,7 @@
 # "kume" yerleşik bir veri setidir: 2 özellikli 240 örnek, iki sınıf.
 # bolme=0.25 ile örneklerin dörtte biri doğrulama için ayrılır.
 
+tohum(42)  # her çalıştırmada aynı sonuç
 veri_yukle("kume", bolme=0.25)
 
 model_olustur()

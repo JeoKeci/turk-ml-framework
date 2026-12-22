@@ -1,6 +1,7 @@
 # TÜRK Model Zoo — XOR Sınıflandırıcı
-# model_indir("xor") sonrası: turk run models/xor/model.turk
+# Çalıştır: turk zoo calistir xor   (dosyalar ~/.turk/zoo/xor altına açılır)
 
+tohum(42)  # her çalıştırmada aynı sonuç
 veri_yukle("xor_data.csv", bolme=0.25)
 model_olustur()
 katman_ekle(yogun(2, 8, "relu"))

@@ -278,6 +278,9 @@ yazdir(kare(4))   # 16
 - `döndür` değer döndürür; `döndür` olmayan işlev `yok` döndürür. Özyineleme
   desteklenir (en fazla 200 iç içe çağrı).
 
+Parantezler ve bloklar en çok 200 kat iç içe geçebilir, tek ifade en çok 500 ardışık işlem
+içerebilir. Aşılırsa program kapanmaz, satır numaralı bir sözdizimi hatası verilir.
+
 ## Tipler
 
 Tip yazmak isteğe bağlıdır (kademeli tipleme). Tip yazılmamış kod eskisi gibi

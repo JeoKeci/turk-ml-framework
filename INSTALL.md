@@ -1,312 +1,106 @@
-# TÜRK Projesi Kurulum Rehberi
+# TÜRK kurulum rehberi
 
-Bu rehber, TÜRK (Türkçe Yapay Sinir Ağları) projesini farklı işletim sistemlerinde kurma ve çalıştırma adımlarını detaylı olarak açıklar.
+Kurmadan denemek için: [WASM Playground](https://spherexlabs.github.io/turk-ml-framework/playground/).
 
-## İçindekiler
+## Hangi yol?
 
-- [Gereksinimler](#gereksinimler)
-- [Hızlı Kurulum](#hızlı-kurulum)
-- [Detaylı Kurulum Adımları](#detaylı-kurulum-adımları)
-  - [Windows](#windows)
-  - [macOS](#macos)
-  - [Linux](#linux)
-- [Bağımlılıklar](#bağımlılıklar)
-- [Konfigürasyon](#konfigürasyon)
-- [Sorun Giderme](#sorun-giderme)
-- [Sık Sorulan Sorular](#sık-sorulan-sorular)
+| Yol | Durum |
+|-----|-------|
+| Kaynaktan derleme | Güncel dilin tamamı. Bu rehber bunu anlatır |
+| [v0.4.0 ikilileri](https://github.com/SphereXLabs/turk-ml-framework/releases/tag/v0.4.0) (Linux, Windows) | Son yayın; LSTM, işlevler, modüller ve sonrasında gelenler yok |
+| `pip install turk-ml`, `cargo install turk-ml` | Henüz yayımlanmadı, çalışmaz |
 
 ## Gereksinimler
 
-TÜRK projesini kurmak için aşağıdaki yazılımların yüklü olması gerekmektedir:
+- **Git**
+- **Rust** ([rustup.rs](https://rustup.rs/)). Eski bir kurulumu `rustup update stable` ile güncelleyin.
 
-- **Rust** (1.70.0 veya daha yeni): Rust dili ve Cargo paket yöneticisi
-- **Git**: Kaynak kodu indirmek için
-- **C/C++ derleyicisi**: Bazı bağımlılıkların derlenmesi için
-  - Windows: MSVC veya MinGW
-  - macOS: Xcode Command Line Tools
-  - Linux: GCC veya Clang
-- **OpenSSL**: Güvenli ağ iletişimi için (sistem kütüphanesi)
-- **Python 3.8+**: Opsiyonel, veri işleme ve örnekler için
+  | Ne derliyorsunuz | En düşük Rust |
+  |------------------|---------------|
+  | `turk` komutu ve kütüphane | 1.85 |
+  | `gpu` özelliğiyle | 1.90 |
+  | Masaüstü Kokpit (`turk-sistem`, `turk_gui`) | 1.96 |
 
-## Hızlı Kurulum
+- **Bağlayıcı (linker)**
+  - Windows: [Visual Studio Build Tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/), «C++ ile masaüstü geliştirme» iş yükü
+  - macOS: `xcode-select --install`
+  - Debian / Ubuntu: `sudo apt install build-essential`
 
-Hızlı kurulum için aşağıdaki adımları izleyebilirsiniz:
+OpenSSL ve Python gerekmez.
+
+## `turk` komutunu kurma
 
 ```bash
-# Depoyu klonlayın
 git clone https://github.com/SphereXLabs/turk-ml-framework.git
 cd turk-ml-framework
-
-# Projeyi derleyin
-cargo build --release
-
-# Binary'yi çalıştırın
-./target/release/turk
-
-# Veya doğrudan çalıştırın
-cargo run --release
+cargo install --locked --path crates/turk-cli
+turk --surum
+turk calistir examples/xor.turk
 ```
 
-## Detaylı Kurulum Adımları
+`cargo install`, komutu `~/.cargo/bin` altına koyar; rustup bu klasörü PATH'e ekler.
+Kurmadan yalnız derlemek için `cargo build --release` yeterlidir: çıktı
+`target/release/turk` (Windows'ta `target\release\turk.exe`) dosyasıdır.
 
-### Windows
+`xor.turk` sonunda dört satırlık bir tahmin tablosu görürsünüz: `[0, 1]` ve `[1, 0]` için 1'e,
+öteki ikisi için 0'a yakın değerler. Sonraki adım: [Ders 1](docs/egitim/01_ilk_model.md).
 
-1. **Rust'ı Yükleyin**:
-   - [rustup.rs](https://rustup.rs/) adresinden rustup-init.exe'yi indirin ve çalıştırın
-   - "1) Proceed with installation" seçeneğini seçin
-   - Kurulum tamamlandığında PowerShell veya Command Prompt'u yeniden başlatın
-
-2. **Git'i Yükleyin**:
-   - [Git for Windows](https://gitforwindows.org/) adresinden Git'i indirin ve yükleyin
-   - Standart seçeneklerle kurulumu tamamlayın
-
-3. **Visual Studio Build Tools'u Yükleyin**:
-   - [Visual Studio Build Tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/) indirin
-   - "C++ ile Masaüstü Geliştirme" iş yükünü seçin
-   - Kurulumu tamamlayın
-
-4. **TÜRK Projesini İndirin ve Derleyin**:
-   ```batch
-   git clone https://github.com/SphereXLabs/turk-ml-framework.git
-   cd turk-ml-framework
-   cargo build --release
-   ```
-
-5. **Path'e Ekleyin** (Opsiyonel):
-   - `target\release` dizinindeki `turk.exe` dosyasını sistem PATH'ine ekleyin veya
-   - PowerShell ile kısayol oluşturun:
-     ```powershell
-     New-Item -ItemType SymbolicLink -Path "$Home\AppData\Local\Microsoft\WindowsApps\turk.exe" -Target "$(Get-Location)\target\release\turk.exe"
-     ```
-
-### macOS
-
-1. **Rust'ı Yükleyin**:
-   ```bash
-   curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
-   source $HOME/.cargo/env
-   ```
-
-2. **Xcode Command Line Tools'u Yükleyin**:
-   ```bash
-   xcode-select --install
-   ```
-
-3. **Homebrew ile Bağımlılıkları Yükleyin** (Opsiyonel):
-   ```bash
-   brew install openssl
-   ```
-
-4. **TÜRK Projesini İndirin ve Derleyin**:
-   ```bash
-   git clone https://github.com/SphereXLabs/turk-ml-framework.git
-   cd turk-ml-framework
-   cargo build --release
-   ```
-
-5. **Path'e Ekleyin** (Opsiyonel):
-   ```bash
-   echo 'export PATH="$PATH:$(pwd)/target/release"' >> ~/.zshrc
-   # veya bash kullanıyorsanız
-   echo 'export PATH="$PATH:$(pwd)/target/release"' >> ~/.bashrc
-   source ~/.zshrc  # veya ~/.bashrc
-   ```
-
-### Linux
-
-1. **Rust'ı Yükleyin**:
-   ```bash
-   curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
-   source $HOME/.cargo/env
-   ```
-
-2. **Gerekli Paketleri Yükleyin**:
-   - Debian/Ubuntu:
-     ```bash
-     sudo apt update
-     sudo apt install build-essential pkg-config libssl-dev
-     ```
-   - Fedora:
-     ```bash
-     sudo dnf install gcc openssl-devel
-     ```
-   - Arch Linux:
-     ```bash
-     sudo pacman -S base-devel openssl
-     ```
-
-3. **TÜRK Projesini İndirin ve Derleyin**:
-   ```bash
-   git clone https://github.com/SphereXLabs/turk-ml-framework.git
-   cd turk-ml-framework
-   cargo build --release
-   ```
-
-4. **Path'e Ekleyin** (Opsiyonel):
-   ```bash
-   echo 'export PATH="$PATH:$(pwd)/target/release"' >> ~/.bashrc
-   source ~/.bashrc
-   ```
-
-## Bağımlılıklar
-
-TÜRK projesi aşağıdaki ana bağımlılıklara sahiptir:
-
-| Bağımlılık | Sürüm | Açıklama |
-|------------|-------|----------|
-| ndarray | ^0.15 | Çok boyutlu dizi işlemleri |
-| serde | ^1.0 | Serileştirme/deserileştirme |
-| rand | ^0.8 | Rastgele sayı üretimi |
-| log | ^0.4 | Loglama |
-| clap | ^4.0 | Komut satırı argüman işleme |
-
-Cargo.toml dosyasında tüm bağımlılıkların listesi bulunmaktadır. Cargo, bu bağımlılıkları otomatik olarak indirecek ve derleyecektir.
-
-## Konfigürasyon
-
-TÜRK projesini yapılandırmak için aşağıdaki seçenekleri kullanabilirsiniz:
-
-### Cargo Features
-
-Farklı özellikler için Cargo features kullanabilirsiniz:
+## Masaüstü Göktürk Kokpit
 
 ```bash
-# GUI desteği ile derleme
-cargo build --release --features="gui"
-
-# Yalnızca CLI sürümünü derleme
-cargo build --release --features="cli"
-
-# Paralel CPU (varsayilan — ek flag gerekmez)
-cargo build --release
-
-# Tek cekirdek (paralel kapali)
-cargo build --release --no-default-features --features csv
+cargo run --release -p turk-sistem
 ```
 
-### Ortam Değişkenleri
+Linux'ta önce şu paketler gerekir (Debian / Ubuntu adları):
 
-Çalışma zamanında davranışı değiştirmek için çeşitli ortam değişkenleri ayarlayabilirsiniz:
-
-- `TURK_LOG_LEVEL`: Log seviyesini ayarlar (debug, info, warn, error)
-- `TURK_DATA_DIR`: Veri dosyalarının konumunu belirtir
-- `TURK_MODEL_PATH`: Varsayılan model yolunu belirtir
-
-Örnek:
 ```bash
-# Linux / macOS
-TURK_LOG_LEVEL=debug TURK_DATA_DIR="$HOME/turk_data" ./target/release/turk
-
-# Windows (PowerShell)
-$env:TURK_LOG_LEVEL="debug"; $env:TURK_DATA_DIR="$HOME\turk_data"; .\target\release\turk.exe
+sudo apt install pkg-config libgtk-3-dev libxdo-dev libasound2-dev libxkbcommon-x11-0
 ```
 
-### Konfigürasyon Dosyası
+CI, Kokpit'i Windows ve Linux'ta sınar. macOS işi ayrı koşar ve sonucu garanti değildir.
+Sesli komut isteğe bağlıdır; Windows'ta `scripts\whisper-kur.ps1` Whisper'ı kurar.
 
-TÜRK, aşağıdaki sırayla konfigürasyon dosyası arar:
+## GPU ve derleme seçenekleri
 
-1. Komut satırında belirtilen dosya: `turk --config ./config.toml`
-2. Çalışma dizinindeki `turk.toml` dosyası
-3. Kullanıcı dizinindeki `.turk/config.toml` dosyası
-
-Örnek konfigürasyon dosyası:
-
-```toml
-[general]
-log_level = "info"
-data_dir = "./data"
-
-[model]
-default_optimizer = "adam"
-default_learning_rate = 0.001
-
-[network]
-threads = 4
-```
-
-## Sorun Giderme
-
-### Derleme Hataları
-
-1. **Bağımlılık Hatası**:
-   ```
-   error: failed to run custom build command for `openssl-sys`
-   ```
-   
-   **Çözüm**: OpenSSL geliştirme paketlerini yükleyin:
-   - Windows: `vcpkg install openssl:x64-windows-static`
-   - macOS: `brew install openssl`
-   - Linux: `sudo apt install libssl-dev` (Debian/Ubuntu)
-
-2. **Rust Sürüm Hatası**:
-   ```
-   error: the trait bound `Foo: Bar` is not satisfied
-   ```
-   
-   **Çözüm**: Rust'ı güncelleyin:
-   ```bash
-   rustup update stable
-   ```
-
-3. **Hedef Platformu Hatası**:
-   ```
-   error: failed to select a version for the requirement `foo = "^1.0"`
-   ```
-   
-   **Çözüm**: Cargo.lock dosyasını silin ve yeniden deneyin:
-   ```bash
-   rm Cargo.lock
-   cargo build
-   ```
-
-### Çalışma Zamanı Hataları
-
-1. **Model Yükleme Hatası**:
-   ```
-   Error: Failed to load model from path: ./model.json
-   ```
-   
-   **Çözüm**: Doğru model dosyasının mevcut olduğundan emin olun veya yeni bir model oluşturun:
-   ```bash
-   turk model_olustur --save model.json
-   ```
-
-2. **Bellek Hatası**:
-   ```
-   Error: Failed to allocate memory for tensor
-   ```
-   
-   **Çözüm**: Daha küçük batch boyutu kullanın:
-   ```bash
-   turk egit --batch-size 32  # 64 veya 128 yerine
-   ```
-
-## Sık Sorulan Sorular
-
-**S: TÜRK projesini Windows'ta WSL (Windows Subsystem for Linux) ile kullanabilir miyim?**  
-C: Evet, WSL2 ile Linux kurulum adımlarını izleyerek TÜRK'ü kullanabilirsiniz. WSL2, daha iyi performans sağlar.
-
-**S: TÜRK'ü Docker ile kullanabilir miyim?**  
-C: Evet, projenin kök dizininde bir Dockerfile bulunmaktadır. Aşağıdaki komutlarla Docker üzerinde çalıştırabilirsiniz:
 ```bash
-docker build -t turk .
-docker run -it turk
+# Taşınabilir GPU (Vulkan / DX12 / Metal: AMD, NVIDIA, Intel, Apple)
+cargo install --locked --path crates/turk-cli --features "gpu f32"
+turk cihaz        # hesaplama cihazlarını listeler
+turk cihaz olc    # hız ve doğruluk ölçer
 ```
 
-**S: TÜRK için önerilen donanım gereksinimleri nelerdir?**  
-C: Temel kullanım için minimum gereksinimler:
-- 4 GB RAM
-- Çift çekirdekli CPU
-- 1 GB disk alanı
+Varsayılan derleme bütün CPU çekirdeklerini kullanabilir (`cihaz=paralel`). Öteki özellikler
+README'deki [özellik tablosunda](README.md#cargo-özellikler-features), ölçümler
+[docs/performans.md](docs/performans.md) içindedir.
 
-Daha büyük modeller için:
-- 8+ GB RAM
-- 4+ çekirdekli CPU
-- GPU gerekmez: `cihaz=paralel` bütün CPU çekirdeklerini kullanır. GPU için `--features gpu` ile derleyin (Vulkan / DX12 / Metal: AMD, NVIDIA, Intel, Apple) ya da NVIDIA'ya özel `--features cuda`. Ayrıntılar ve doğrulama komutları: [docs/performans.md](docs/performans.md).
+## Ortam değişkenleri
 
-**S: TÜRK'ü Python ile nasıl kullanabilirim?**  
-C: TÜRK'ün Python bağlayıcısı şu anda geliştirme aşamasındadır. `/python` dizininde Python bağlayıcıları hakkında daha fazla bilgi bulabilirsiniz.
+| Değişken | Etkisi |
+|----------|--------|
+| `TURK_ZOO_DIR` | Model Zoo kaynak klasörü (varsayılan: programa gömülü dosyalar) |
+| `TURK_MNIST_KAYNAK` | `turk veri mnist` için başka bir ayna ya da yerel klasör |
+| `TURK_CALISMA_KOKU` | Kokpit'in dosya araçlarının yazabildiği çalışma klasörü |
+
+TÜRK'ün yapılandırma dosyası yoktur. Kullanıcı verileri `~/.turk/` altında durur.
+
+## Sorun giderme
+
+| Belirti | Çözüm |
+|---------|-------|
+| `package … requires rustc 1.xx or newer` | `rustup update stable` |
+| Windows: `linker 'link.exe' not found` | Visual Studio Build Tools'u «C++ ile masaüstü geliştirme» ile kurun, terminali yeniden açın |
+| Linux: `cc: command not found` ya da `linker 'cc' not found` | `sudo apt install build-essential` |
+| Kokpit derlenirken `gtk`, `xdo` ya da `alsa` bulunamıyor | Yukarıdaki Linux paketlerini kurun |
+| `turk` komutu bulunamıyor | Terminali yeniden açın; `~/.cargo/bin` PATH'te olmalı |
+| Betik eğitimden önce hata veriyor | `turk denetle dosya.turk` satır numarasıyla nedenini gösterir |
+
+`Cargo.lock` dosyasını silmeyin; sınanmış bağımlılık sürümleri oradadır.
+
+## Python'dan kullanma
+
+[`python/`](python/README.md) klasöründeki küçük paket, derlenmiş `turk` komutunu Python'dan
+çağırır. Yerel geliştirme içindir, PyPI'da yoktur.
 
 ---
 
-TÜRK projesinin kurulumu veya kullanımı hakkında başka sorularınız varsa, lütfen [GitHub Issues](https://github.com/kullaniciadi/turk/issues) üzerinden bir soru açın veya [Discord sunucumuza](https://discord.gg/turk-community) katılın. 
+Çözemediğiniz bir sorun için: [GitHub Issues](https://github.com/SphereXLabs/turk-ml-framework/issues).

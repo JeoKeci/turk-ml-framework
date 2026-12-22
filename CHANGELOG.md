@@ -350,6 +350,13 @@ Son yayımlanan sürüm [0.4.0]'dır.
 
 ### Changed
 
+- **Belgeler kanıtlanmış yeteneklerle eşitlendi** — README'ye her yeteneğin nasıl doğrulandığını
+  gösteren tablo ve bilinen sınırlar eklendi. Duygu modelinin %83–93 iddiası düzeltildi: görülmemiş
+  160 elle yazılmış yorumda doğruluk ortalama %50,3. INSTALL.md yalnız var olan özelliklerle yeniden
+  yazıldı (`turk.toml`, `--config`, `TURK_LOG_LEVEL`, Dockerfile hiç yoktu). Rust alt sınırı 1.85,
+  Kokpit için 1.96. SECURITY.md yayımlanmamış v0.5.x'i destekli göstermiyor.
+- **CI: Kokpit'in macOS işi ayrı bir iş akışında** — macOS makinesi sıra bulamayınca ana iş akışı
+  kırmızıya dönmüyor.
 - Arayüz kütüphanesi eframe/egui 0.27 → 0.38, egui_plot 0.27 → 0.39, rfd 0.11 → 0.18 (Görsel
   Stüdyo `turk_gui` ve Kokpit `turk-sistem`). Böylece CI'daki `cargo audit`'in yok saydığı üç güvenlik
   uyarısı kapandı (RUSTSEC-2026-0194/0195 quick-xml, RUSTSEC-2026-0257 webbrowser) ve yok sayma
@@ -434,6 +441,28 @@ Son yayımlanan sürüm [0.4.0]'dır.
 
 ### Fixed
 
+- **Derin iç içelik ve uzun ifadeler artık programı çökertmiyor** — Binlerce parantez, blok ya da
+  ardışık işlem yığını taşırıp `turk`'ü iletisiz kapatıyordu; Windows debug derlemesinde 100 terimli
+  bir toplama ve 25–29 derinlikte özyineleme yetiyordu. Betikler 256 MB yığınlı ayrı bir iş
+  parçacığında çalışır; iç içelik 200, ardışık işlem 500 ile sınırlıdır ve aşan betik satır numaralı
+  Türkçe hata alır. Dilin 200 çağrılık özyineleme sınırı artık gerçekten kullanılabilir.
+- **BOM'lu `.turk` dosyaları açılıyor** — «UTF-8 with BOM» ile kaydedilen betik ilk karakterde
+  sözdizimi hatası veriyordu.
+- **Kokpit release modunda derleniyor** — `tasarim.rs` yalnız debug derlemede bulunan bir alanı
+  kullanıyordu. CI artık Kokpit'i release modunda da derler.
+- **Kokpit: Vekil Linux'ta iş parçacıklarını süreç saymıyor** — Korumalı bir sürecin iş parçacığı
+  kendi adıyla sonlandırma listesine girebiliyordu.
+- **Kokpit asistanı temel istekleri anlıyor** — «not al: …» adı `:` olan bir dosya oluşturmuyor,
+  «notlarımı göster» notları listeliyor, model eğitme istekleri Eğitim Stüdyosu'na yönlendiriliyor.
+  Tanınmayan istekte asistan bunu açıkça söyler ve kural tabanlı olduğunu gizlemez.
+- **Web Kokpit yanlış yanıtı emin biçimde vermiyor** — «benim adım ne» ad olarak kaydedilmiyor,
+  «5 gb kaç tb» MB ile yanıtlanmıyor, «5 km kaç metre» çalışıyor, cümlede karşılığı olmayan araç
+  niyeti («bana bir şiir yaz» → saat) reddediliyor, başlığı birebir sorulan bilgi kartı öne geçiyor.
+- **Playground dış sunucuya bağlı değil** — Chart.js siteyle birlikte sunuluyor; dış ağ kapalıyken
+  sayfa «WASM yükleniyor…» yazısında kalmıyor. Sürüm yazısı derlenen paketten okunuyor (#76).
+- Doğrulama verisi olmayan eğitimde özet «en iyi» yerine «son kayıp» yazıyor (#76).
+- İlk örnekler (`examples/main.turk`, `basit_model.turk`, Ders 1, XOR zoo modeli, Playground, Kokpit
+  şablonları) `tohum(...)` kullanıyor; önceden Ders 1'in 25 koşusundan 4'ü XOR'u çözemiyordu.
 - **Kokpit: Vekil sonlandırma adaylarını CPU'ya göre de seçiyor; antivirüse dokunmuyor** —
   `surec_adaylari` süreç CPU'sunu tek ölçümle okuyordu; sysinfo ilk ölçümde her süreç için
   0 verdiğinden seçim fiilen yalnız belleğe göre yapılıyordu. Windows el denemesinde CPU'yu

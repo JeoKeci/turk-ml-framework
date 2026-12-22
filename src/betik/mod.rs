@@ -74,6 +74,8 @@ pub use cozumle::anlamsal_denetle;
 use nesne::Nesne;
 use tip::Tip;
 pub use uyari::uyarilar;
+#[cfg(not(target_arch = "wasm32"))]
+pub use yigin::genis_yiginda;
 
 mod ayristirici;
 mod bicim;
@@ -84,6 +86,7 @@ mod sozcuk;
 mod tip;
 mod tipdenetim;
 mod uyari;
+mod yigin;
 
 /// En fazla iç içe işlev çağrısı (sonsuz özyinelemeye karşı).
 const AZAMI_DERINLIK: usize = 200;
@@ -901,7 +904,20 @@ impl Yorumlayici<'_, '_> {
         tip.bilinmeyen(self.yapilar.values().map(|y| y.ad.as_str()))
     }
 
+    /// Yığın dolmak üzereyse çökmek yerine açıklamalı hata verir.
+    fn yigin_denetle(&self, satir: usize) -> Result<()> {
+        if yigin::doldu_mu() {
+            return Err(calisma_hatasi(
+                satir,
+                "Betik çok derin iç içe geçti ve ayrılan bellek doldu. \
+                 İfadeyi ya da özyinelemeyi daha küçük parçalara bölün",
+            ));
+        }
+        Ok(())
+    }
+
     fn blok(&mut self, deyimler: &[Deyim]) -> Result<Akis> {
+        self.yigin_denetle(ifade_satiri(deyimler).unwrap_or(0))?;
         for d in deyimler {
             match self.deyim(d)? {
                 Akis::Normal => {}
@@ -1291,6 +1307,7 @@ impl Yorumlayici<'_, '_> {
     }
 
     fn degerlendir(&mut self, ifade: &Ifade, satir: usize) -> Result<Deger> {
+        self.yigin_denetle(satir)?;
         Ok(match ifade {
             Ifade::Sabit(d) => d.clone(),
             Ifade::Liste(ogeler) => Deger::Liste(
@@ -2783,6 +2800,76 @@ mod tests {
     fn degisken_ve_ifade() {
         let c = calistir_yakala("x = 2 + 3 * 4\nyazdir(x, x / 2, \"a\" + 1)").unwrap();
         assert_eq!(c, vec!["14 7 a1"]);
+    }
+
+    /// Derin betikler süreci çökertmez, Türkçe hata verir (küçük yığında bile).
+    #[test]
+    fn derin_betikler_cokmez_hata_verir() {
+        let dene = |k: String| match calistir_yakala(&k) {
+            Ok(_) => String::new(),
+            Err(e) => e.to_string(),
+        };
+        let n = 50_000;
+        let vakalar = [
+            format!("x = {}1{}", "(".repeat(n), ")".repeat(n)),
+            format!("x = {}1{}", "[".repeat(n), "]".repeat(n)),
+            format!("x = {}1", "-".repeat(n)),
+            format!("x = {}doğru", "değil ".repeat(n)),
+            format!("x = 1{}", " + 1".repeat(n)),
+            format!("x = [0]\ny = x{}", "[0]".repeat(n)),
+            format!("x = doğru{}", " ve doğru".repeat(n)),
+            format!("1{}", " + 1".repeat(n)),
+            format!("tahmin({}1{})", "[".repeat(n), "]".repeat(n)),
+            format!("tahmin(1{})", " + 1".repeat(n)),
+            format!("{}{}", "eğer doğru {\n".repeat(n), "}\n".repeat(n)),
+            format!("x: {}Sayı{} = 1", "Liste[".repeat(n), "]".repeat(n)),
+        ];
+        for k in vakalar {
+            let bas: String = k.chars().take(30).collect();
+            let h = dene(k);
+            assert!(
+                h.contains("iç içe") || h.contains("İfade çok uzun"),
+                "{bas}: {h}"
+            );
+            assert_eq!(h.lines().count(), 1, "{bas}: tek hata beklenir: {h}");
+        }
+    }
+
+    #[test]
+    fn olagan_uzunluktaki_ifadeler_calisir() {
+        let k = format!("yazdir(1{})", " + 1".repeat(99));
+        assert_eq!(calistir_yakala(&k).unwrap(), ["100"]);
+        let k = format!("yazdir({}1{})", "(".repeat(50), ")".repeat(50));
+        assert_eq!(calistir_yakala(&k).unwrap(), ["1"]);
+        // Yüksekliği düz listeler değil, iç içelik belirler
+        let k = format!("x = [{}]\nyazdir(uzunluk(x))", "1 + 1, ".repeat(5000) + "1");
+        assert_eq!(calistir_yakala(&k).unwrap(), ["5001"]);
+    }
+
+    #[test]
+    fn iki_yuz_cagri_derinligi_genis_yiginda_calisir() {
+        let k = "işlev f(n) {\n eğer n > 0 {\n eğer doğru {\n eğer doğru {\n \
+                 döndür 1 + f(n - 1)\n }\n }\n }\n döndür 0\n}\nyazdir(f(199))";
+        assert_eq!(genis_yiginda(|| calistir_yakala(k)).unwrap(), ["199"]);
+        let h = genis_yiginda(|| calistir_yakala(&k.replace("199", "200")))
+            .unwrap_err()
+            .to_string();
+        assert!(h.contains("Çok derin işlev çağrısı"), "{h}");
+        // Dar yığında da çökmez
+        if let Err(e) = calistir_yakala(k) {
+            assert!(e.to_string().contains("çok derin iç içe"), "{e}");
+        }
+    }
+
+    #[test]
+    fn bom_ile_baslayan_betik_calisir() {
+        assert_eq!(
+            calistir_yakala("\u{feff}yazdir(\"merhaba\")").unwrap(),
+            ["merhaba"]
+        );
+        let h = calistir_yakala("\u{feff}x = )").unwrap_err().to_string();
+        assert!(h.contains("Satır 1, sütun 5"), "{h}");
+        assert_eq!(bicimle("\u{feff}x=1\n").unwrap(), "x = 1\n");
     }
 
     #[test]

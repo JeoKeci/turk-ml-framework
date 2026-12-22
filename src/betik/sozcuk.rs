@@ -125,6 +125,11 @@ impl Cozumleyici<'_> {
                     self.satir += 1;
                     self.satir_bas = self.i;
                 }
+                // Bazı Windows düzenleyicileri dosyanın başına BOM koyar
+                '\u{feff}' if bas == 0 => {
+                    self.i += c.len_utf8();
+                    self.satir_bas = self.i;
+                }
                 c if c.is_whitespace() => self.i += c.len_utf8(),
                 '#' => self.yorum(),
                 '/' if bayt.get(self.i + 1) == Some(&b'/') => self.yorum(),

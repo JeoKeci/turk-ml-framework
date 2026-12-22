@@ -6,11 +6,12 @@ Kurmadan denemek için: [WASM Playground](https://spherexlabs.github.io/turk-ml-
 
 | Yol | Durum |
 |-----|-------|
-| Kaynaktan derleme | Güncel dilin tamamı. Bu rehber bunu anlatır |
-| [v0.4.0 ikilileri](https://github.com/SphereXLabs/turk-ml-framework/releases/tag/v0.4.0) (Linux, Windows) | Son yayın; LSTM, işlevler, modüller ve sonrasında gelenler yok |
-| `pip install turk-ml`, `cargo install turk-ml` | Henüz yayımlanmadı, çalışmaz |
+| `pip install turk-ml` | En kolayı. Python 3.8+ yeter, Rust gerekmez (Windows, Linux, macOS) |
+| `cargo install --locked turk-ml` | Aynı `turk` komutu, makinenizde derlenir |
+| [Hazır ikililer](https://github.com/SphereXLabs/turk-ml-framework/releases/latest) | Windows ve Linux (x64) |
+| Kaynaktan derleme | GPU özellikleri, masaüstü Kokpit ve geliştirme için. Aşağıda anlatılıyor |
 
-## Gereksinimler
+## Kaynaktan derleme gereksinimleri
 
 - **Git**
 - **Rust** ([rustup.rs](https://rustup.rs/)). Eski bir kurulumu `rustup update stable` ile güncelleyin.
@@ -26,7 +27,7 @@ Kurmadan denemek için: [WASM Playground](https://spherexlabs.github.io/turk-ml-
   - macOS: `xcode-select --install`
   - Debian / Ubuntu: `sudo apt install build-essential`
 
-OpenSSL ve Python gerekmez.
+OpenSSL gerekmez.
 
 ## `turk` komutunu kurma
 

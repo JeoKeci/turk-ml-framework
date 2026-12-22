@@ -7,11 +7,9 @@
 
 TÜRK, Türkçe kullanarak yapay sinir ağları oluşturmanızı, eğitmenizi ve değerlendirmenizi sağlayan açık kaynaklı bir yapay zeka kütüphanesi ve DSL (Domain Specific Language) projesidir.
 
-> **Yayın durumu:** Son yayımlanan sürüm **[v0.4.0](https://github.com/SphereXLabs/turk-ml-framework/releases/tag/v0.4.0)**'dır (Linux ve Windows ikilileri). Paket manifestlerinde yazan `0.5.0` **yayımlanmadı**: `v0.5.0` Git etiketi, GitHub sürümü, crates.io ya da PyPI kaydı yok. LSTM / GRU / öz-dikkat katmanları, Türkçe alt-sözcük (BPE) tokenizer, `metin_veri_yukle`, 600 yorumluk duygu analizi örneği ve sonrasında gelen her şey şimdilik yalnızca kaynak koddan kurulabilir.
+> **Son sürüm: [v0.5.0](https://github.com/SphereXLabs/turk-ml-framework/releases/tag/v0.5.0)** — `pip install turk-ml` ile kurulur. Yenilikler: [CHANGELOG.md](CHANGELOG.md).
 >
 > Yol haritası etiketleri (0.7.x, 0.8.0, 1.0.0 …) bir iş planının aşamalarıdır, paket sürümü değildir ([ADR 0001](docs/adr/0001-yol-haritasi-ve-crate-surumleri.md), [TODO.md](TODO.md)).
->
-> **Geliştirmede (yayınlanmadı):** TÜRK dili gerçek lexer/parser, model ve veri değerleri, `kullan` modülleri, `turk denetle`, isteğe bağlı tipler ve `yapı`; GPU'da (wgpu, AMD dahil) eğitim ve çıkarım. Ayrıntılar `CHANGELOG.md` `[Unreleased]`.
 
 > [!IMPORTANT]
 > ### Canlı Tarayıcı Demosu
@@ -53,7 +51,7 @@ Bu vizyon doğrultusunda, TÜRK projesi yalnızca bir dil veya kütüphane deği
 |--------|---------------|---------------|
 | Kendi dilimizle geliştirme | İşlev, yapı, isteğe bağlı tip, modül, hata yakalama; denetleyici, biçimlendirici, VS Code eklentisi | Dil sunucusu (LSP), paket yöneticisi |
 | Kendi yapay zekamızı kendi dilimizle eğitmek | `.turk` ile baştan sona eğitilen sınıflandırıcılar (XOR, MNIST, küçük bir duygu modeli) | Gerçek Türkçe veriyle eğitilmiş model, metin üreten dil modeli |
-| Topluluk odaklı erişim | Türkçe dersler, kurulum istemeyen tarayıcı demosu, açık kaynak | crates.io / PyPI paketi |
+| Topluluk odaklı erişim | `pip` ve `cargo` paketleri, Türkçe dersler, kurulum istemeyen tarayıcı demosu | VS Code Marketplace yayını, macOS ikilisi |
 
 ## 🌟 Kanıtlanmış yetenekler
 
@@ -116,14 +114,14 @@ Ağır modeller ve kullanıcı önbelleği `~/.turk/` altında tutulur (repoya c
 ### Kurulum
 
 ```bash
-# Paket olarak: `turk-ml` henüz crates.io ve PyPI'da yayımlanmadı. Aşağıdaki iki
-# komut ancak ilk paket yayınından sonra çalışır:
-#   pip install turk-ml        # `turk` komut satırı aracı, Rust gerekmez
-#   cargo install turk-ml      # aynı araç, kaynaktan derlenir
-# Rust kütüphanesi şimdilik Git'ten: Cargo.toml →
-#   turk-ml = { git = "https://github.com/SphereXLabs/turk-ml-framework" }  (kodda: use turk::...)
+# `turk` komut satırı aracı
+pip install turk-ml        # Rust gerekmez
+cargo install turk-ml      # aynı araç, kaynaktan derlenir
 
-# Kaynak koddan (şu an tek kurulum yolu; hazır ikililer için v0.4.0 sürüm sayfası)
+# Rust kütüphanesi (kodda: use turk::...)
+cargo add turk-ml
+
+# Kaynak koddan (geliştirme ve masaüstü Kokpit için)
 git clone https://github.com/SphereXLabs/turk-ml-framework.git
 cd turk-ml-framework
 cargo build --release      # target/release/turk (Windows: turk.exe)

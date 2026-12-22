@@ -19,6 +19,8 @@ Son yayımlanan sürüm [0.5.0]'dır.
   doğruluk verir. Veri (CC BY-SA 4.0) depoda değildir; `scripts/duygu_film_indir.py` sabit sürümü
   indirip özetini doğrular. Kaynak, kıyaslar ve bilinen kusurlar: `data/duygu_film/README.md`.
 - `turk calistir --sessiz dosya.turk`: ayrıntı günlüğünü gizler; betiğin çıktısı ve uyarılar kalır.
+- Sürüm sayfasına kurulabilir VS Code eklentisi (`turk-dili.vsix`). Yayından sonra `pip` ve `cargo`
+  paketleri temiz makinede kurulup denenir (`kurulum.yml`).
 
 ### Changed
 

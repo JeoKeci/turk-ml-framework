@@ -1,0 +1,78 @@
+# Yayımlanan paketi temiz makinede kullanıcı gibi kurar ve çalıştırır. Depoyu kopyalamaz:
+# yalnız PyPI ve crates.io'daki dosyalar sınanır. Release iş akışı yayından sonra çağırır;
+# elle de çalıştırılabilir.
+name: Kurulum denemesi
+
+on:
+  workflow_call:
+    inputs:
+      surum:
+        required: true
+        type: string
+  workflow_dispatch:
+    inputs:
+      surum:
+        description: Sınanacak sürüm (ör. 0.5.0)
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+env:
+  SURUM: ${{ inputs.surum }}
+
+jobs:
+  kur:
+    name: ${{ matrix.arac }} (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, arac: pip }
+          - { os: windows-latest, arac: pip }
+          - { os: ubuntu-latest, arac: cargo }
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Kur
+        run: |
+          set -euo pipefail
+          if [ "${{ matrix.arac }}" = pip ]; then
+            python -m venv ortam
+            betikler=ortam/bin; [ ! -d ortam/Scripts ] || betikler=ortam/Scripts
+            echo "TURK=$betikler/turk" >> "$GITHUB_ENV"
+          else
+            echo "TURK=turk" >> "$GITHUB_ENV"
+          fi
+          # Yeni sürümün paket dizinlerinde görünmesi birkaç dakika sürebilir
+          for deneme in 1 2 3 4 5 6; do
+            if [ "${{ matrix.arac }}" = pip ]; then
+              "$betikler/python" -m pip install --no-cache-dir "turk-ml==$SURUM" && exit 0
+            else
+              cargo install --locked "turk-ml@$SURUM" && exit 0
+            fi
+            echo "::notice::$deneme. deneme başarısız, 60 saniye bekleniyor"
+            sleep 60
+          done
+          exit 1
+      - name: Sürüm ve XOR eğitimi
+        run: |
+          set -euo pipefail
+          test "$("$TURK" --surum)" = "turk $SURUM"
+          cat > xor.turk <<'BETIK'
+          tohum(42)
+          model_olustur()
+          katman_ekle(yogun(2, 8, "tanh"))
+          katman_ekle(yogun(8, 1, "sigmoid"))
+          derle(adam(0.05), ikili_capraz_entropi)
+          veri_yukle("xor")
+          egit(500, 4)
+          yazdir("dogruluk", dogruluk())
+          BETIK
+          "$TURK" denetle xor.turk
+          "$TURK" calistir xor.turk 2> gunluk.txt | tee cikti.txt
+          grep -Eq 'dogruluk (1|100)([^0-9]|$)' cikti.txt

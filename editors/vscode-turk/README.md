@@ -5,7 +5,18 @@ kısayolu, `{ }` bloklarında otomatik girinti ve **`turk denetle` hataları**: 
 açılınca ve kaydedilince hatalar (kırmızı) ve uyarılar (sarı) satırların altında ve
 Sorunlar panelinde (`Ctrl+Shift+M`) gösterilir.
 
-## Yerel kurulum
+## Kurulum
+
+v0.5.0'dan sonraki sürümlerin [sürüm sayfasında](https://github.com/SphereXLabs/turk-ml-framework/releases)
+`turk-dili.vsix` dosyası bulunur. İndirip kurun:
+
+```bash
+code --install-extension turk-dili.vsix
+```
+
+VS Code içinden de kurulur: Eklentiler paneli → `…` → «VSIX'ten Yükle».
+
+## Kaynaktan kurulum
 
 ```bash
 # Bu klasörü VS Code eklenti dizinine bağlayın
@@ -17,7 +28,7 @@ New-Item -ItemType SymbolicLink -Path "$env:USERPROFILE\.vscode\extensions\turk-
 
 VS Code'u yeniden başlatın; `.turk` dosyaları renklenir.
 
-Hata gösterimi için `turk` komutu kurulu olmalı (`cargo install --path crates/turk-cli`).
+Hata gösterimi için `turk` komutu kurulu olmalı (`pip install turk-ml` ya da `cargo install turk-ml`).
 `turk` PATH'te değilse kullanıcı ayarlarında `turk.yol` değerine tam yolunu yazın
 (ör. `C:\Users\ad\.cargo\bin\turk.exe`).
 

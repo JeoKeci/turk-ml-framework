@@ -459,6 +459,12 @@ Son yayımlanan sürüm [0.4.0]'dır.
   nokta) atılıyor; «.», «..», «./src», «../x» olduğu gibi kalıyor. Listeleme başarısızsa yanıt
   «Dizini listeleyemedim» diyor. Testler: `dosya_listele_nokta_yolunu_korur`,
   `dosya_listele_hatasi_hazir_diye_yorumlanmaz`.
+- **Kokpit: Vekil önde açık uygulamayı en sona alıyor** — Windows denemesinde iki turda da
+  aday listesinin başında kullanıcının açık oyunu vardı. Artık ön plandaki pencerenin sahibi
+  süreç eşiği aşsa bile öteki adayların arkasına konuyor; yalnız başka yeterli aday yoksa
+  listeye giriyor. Yalnız Windows'ta (ön plan penceresi `GetForegroundWindow` ile okunuyor;
+  mevcut `windows-sys` bağımlılığına `Win32_UI_WindowsAndMessaging` özelliği eklendi).
+  Test: `on_plandaki_uygulama_listenin_sonuna_alinir`.
 - **Kokpit: Vekil uyarısı yük sürerken kapanmıyor** — Windows denemesinde işlemci %100'deyken
   uyarı 10 sn sonra «Sistem yükü normale döndü» diye kapandı ve bekleyen aday listesi silindi;
   uyarı açılmak için 3 ardışık ölçüm beklerken kapanmak için tek düşük ölçüm yetiyordu. Artık

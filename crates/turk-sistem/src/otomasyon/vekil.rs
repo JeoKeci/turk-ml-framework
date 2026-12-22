@@ -487,9 +487,36 @@ fn darbogaz(cpu: f32, ram: f32) -> Darbogaz {
 /// beklenir, sonra yeniden yenilenir. Tek ölçümde sysinfo her sürecin CPU'sunu 0 verir ve
 /// seçim yalnız belleğe göre yapılırdı. Aynı pencerede sistemin işlemci ve bellek doluluğu da
 /// ölçülür; adaylar darboğaz olan kaynağa göre seçilir.
+///
+/// Kullanıcının o an önünde açık olan uygulama (ön plandaki pencerenin sahibi) listenin sonuna
+/// alınır: yalnız başka yeterli aday yoksa listeye girer.
 pub fn surec_adaylari() -> Vec<SurecKimligi> {
     let (olcumler, darbogaz) = surec_olcumleri();
-    adaylari_sec(olcumler, darbogaz)
+    adaylari_sec(olcumler, darbogaz, on_plandaki_surec())
+}
+
+/// Ön plandaki pencerenin sahibi sürecin PID'i. Windows dışında bilinmez (`None`).
+#[cfg(windows)]
+fn on_plandaki_surec() -> Option<u32> {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        GetForegroundWindow, GetWindowThreadProcessId,
+    };
+    // SAFETY: iki çağrı da yalnız pencere tanıtıcısı ve yerel bir u32 alır; tanıtıcı 0 ise
+    // (ön planda pencere yok) PID okunmaz.
+    unsafe {
+        let pencere = GetForegroundWindow();
+        if pencere == 0 {
+            return None;
+        }
+        let mut pid = 0u32;
+        GetWindowThreadProcessId(pencere, &mut pid);
+        (pid != 0).then_some(pid)
+    }
+}
+
+#[cfg(not(windows))]
+fn on_plandaki_surec() -> Option<u32> {
+    None
 }
 
 /// Bütün süreçlerin iki örnekli CPU ve bellek ölçümü ve o andaki darboğaz.
@@ -523,8 +550,13 @@ fn surec_olcumleri() -> (Vec<SurecOlcumu>, Darbogaz) {
 /// Ölçümlerden adayları seçer: korumalı olmayan ve darboğaz kaynağında eşiği aşan süreçler,
 /// o kaynağın kullanımına göre azalan sırada, en fazla `MAX_SONLANDIRMA` tane. İşlemci
 /// darboğazında bellek sıralamayı etkilemez: belleği çok ama işlemcisi boşta bir tarayıcı,
-/// işlemciyi dolduran süreçlerin önüne geçemez.
-fn adaylari_sec(mut olcumler: Vec<SurecOlcumu>, darbogaz: Darbogaz) -> Vec<SurecKimligi> {
+/// işlemciyi dolduran süreçlerin önüne geçemez. `on_plan` (kullanıcının önündeki uygulama)
+/// eşiği aşsa bile öteki adayların arkasına konur.
+fn adaylari_sec(
+    mut olcumler: Vec<SurecOlcumu>,
+    darbogaz: Darbogaz,
+    on_plan: Option<u32>,
+) -> Vec<SurecKimligi> {
     let deger = |o: &SurecOlcumu| match darbogaz {
         Darbogaz::Cpu => o.cpu,
         Darbogaz::Ram => o.ram,
@@ -534,10 +566,13 @@ fn adaylari_sec(mut olcumler: Vec<SurecOlcumu>, darbogaz: Darbogaz) -> Vec<Surec
         Darbogaz::Ram => SUREC_RAM_YUZDE_ESIK,
     };
     olcumler.retain(|o| !surec_korumali(&o.kimlik.ad) && deger(o) >= esik);
+    let onde = |o: &SurecOlcumu| on_plan == Some(o.kimlik.pid());
     olcumler.sort_by(|a, b| {
-        deger(b)
-            .partial_cmp(&deger(a))
-            .unwrap_or(std::cmp::Ordering::Equal)
+        onde(a).cmp(&onde(b)).then(
+            deger(b)
+                .partial_cmp(&deger(a))
+                .unwrap_or(std::cmp::Ordering::Equal),
+        )
     });
     olcumler
         .into_iter()
@@ -909,6 +944,7 @@ mod tests {
                 olcum(6, "hesap3.exe", 97.0, 0.4),
             ],
             Darbogaz::Cpu,
+            None,
         );
         assert_eq!(adlar(&secilen), ["hesap1.exe", "hesap2.exe", "hesap3.exe"]);
         // Bellek darboğazında yalnız bellek sayılır.
@@ -919,6 +955,7 @@ mod tests {
                 olcum(4, "hesap1.exe", 99.0, 0.4),
             ],
             Darbogaz::Ram,
+            None,
         );
         assert_eq!(adlar(&secilen), ["msedge.exe"]);
     }
@@ -941,12 +978,44 @@ mod tests {
                 0.3,
             ));
         }
-        let secilen = adaylari_sec(olcumler, Darbogaz::Cpu);
+        let secilen = adaylari_sec(olcumler, Darbogaz::Cpu, None);
         assert_eq!(
             adlar(&secilen),
             ["powershell.exe", "powershell.exe", "powershell.exe"]
         );
         assert!(secilen.iter().all(|k| k.pid() >= 100));
+    }
+
+    /// Windows denemesi: iki turda da listenin başında kullanıcının açık oyunu vardı. Önde
+    /// açık uygulama listenin sonuna alınır; başka yeterli aday yoksa yine görünür.
+    #[test]
+    fn on_plandaki_uygulama_listenin_sonuna_alinir() {
+        let olcumler = || {
+            vec![
+                olcum(9276, "StrandedSteam.exe", 300.0, 3.0),
+                olcum(3764, "powershell.exe", 100.0, 0.3),
+                olcum(8924, "powershell.exe", 99.0, 0.3),
+                olcum(5488, "powershell.exe", 98.0, 0.3),
+            ]
+        };
+        let pidler = |v: Vec<SurecKimligi>| v.iter().map(SurecKimligi::pid).collect::<Vec<_>>();
+        assert_eq!(
+            pidler(adaylari_sec(olcumler(), Darbogaz::Cpu, None)),
+            [9276, 3764, 8924]
+        );
+        assert_eq!(
+            pidler(adaylari_sec(olcumler(), Darbogaz::Cpu, Some(9276))),
+            [3764, 8924, 5488]
+        );
+        // Başka yeterli aday yoksa önde açık uygulama da listede kalır, en sonda.
+        let az = vec![
+            olcum(9276, "StrandedSteam.exe", 300.0, 3.0),
+            olcum(3764, "powershell.exe", 100.0, 0.3),
+        ];
+        assert_eq!(
+            pidler(adaylari_sec(az, Darbogaz::Cpu, Some(9276))),
+            [3764, 9276]
+        );
     }
 
     #[test]

@@ -5,10 +5,7 @@ mod hafiza;
 pub mod onay_penceresi;
 mod otonom_zincir_planlayici;
 
-pub use beyin::{
-    AsistanBeyni, AsistanYanit, BekleyenIslem, Beyin, BeyinTuru, KuralTabanliBeyin, TurkBeyin,
-    YerelGgufBeyin, SISTEM_PROMPT,
-};
+pub use beyin::{AsistanBeyni, AsistanYanit, BekleyenIslem};
 pub use hafiza::{
     hafiza_tara, hafiza_tara_ozet, Hafiza, HafizaEslesme, HafizaHavuzu, HafizaKaydi, HafizaMerkezi,
     SemantikKayit,
@@ -19,7 +16,6 @@ pub use otonom_zincir_planlayici::{
 };
 
 use crate::otomasyon::onay::{OnayKaynagi, OnayKimligi};
-use std::path::PathBuf;
 use turk::error::{Result, TurkError};
 
 /// TÜRK sistemi motoru: AsistanBeyni + hafıza
@@ -104,10 +100,6 @@ impl TurkSistem {
     /// Semantik havuz son hatırlanan bağlamlar (HUD)
     pub fn semantik_son_hatirlanan(&self) -> Vec<String> {
         self.hafiza.havuz().son_hatirlananlar().to_vec()
-    }
-
-    pub fn gguf_model_ayarla(&mut self, yol: impl Into<PathBuf>) {
-        self.asistan.gguf_model_ayarla(yol.into());
     }
 }
 

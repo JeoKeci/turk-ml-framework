@@ -88,6 +88,13 @@ impl DegisiklikKaydi {
         self.ozgun.is_empty()
     }
 
+    /// Kayıtlı dosyalardan biri kayıttan sonra değişti mi?
+    pub(crate) fn degisti_mi(&self) -> bool {
+        self.ozgun
+            .iter()
+            .any(|(yol, ozgun)| std::fs::read(yol).ok() != *ozgun)
+    }
+
     /// Kaydedilen dosyaları ters sırayla işlem öncesi hâline döndürür ve geri yüklenen
     /// yolları döndürür. Bir dosya geri yüklenemezse ötekilerle devam eder; sonunda
     /// geri yüklenemeyenleri hata olarak bildirir.
@@ -132,6 +139,75 @@ impl DegisiklikKaydi {
     }
 }
 
+/// Satır satır düzenlenen metin. Her satır kendi sonunu (`\n`, `\r\n`) korur; böylece
+/// düzenleme dokunulmayan satırları değiştirmez. Eklenen satır dosyanın ilk satır sonunu alır.
+pub(crate) struct SatirliMetin {
+    satirlar: Vec<(String, String)>,
+    satir_sonu: &'static str,
+}
+
+impl SatirliMetin {
+    pub(crate) fn yeni(icerik: &str) -> Self {
+        let satirlar: Vec<(String, String)> = icerik
+            .split_inclusive('\n')
+            .map(|s| {
+                let govde = s.strip_suffix('\n').unwrap_or(s);
+                let govde = if s.ends_with('\n') {
+                    govde.strip_suffix('\r').unwrap_or(govde)
+                } else {
+                    govde
+                };
+                (govde.to_string(), s[govde.len()..].to_string())
+            })
+            .collect();
+        let satir_sonu = match satirlar.first() {
+            Some((_, son)) if son == "\r\n" => "\r\n",
+            _ => "\n",
+        };
+        Self {
+            satirlar,
+            satir_sonu,
+        }
+    }
+
+    pub(crate) fn sayi(&self) -> usize {
+        self.satirlar.len()
+    }
+
+    pub(crate) fn satirlar(&self) -> impl Iterator<Item = &str> {
+        self.satirlar.iter().map(|(g, _)| g.as_str())
+    }
+
+    pub(crate) fn satir_mut(&mut self, no: usize) -> Option<&mut String> {
+        self.satirlar.get_mut(no).map(|(g, _)| g)
+    }
+
+    /// `no` konumuna satır ekler; sonunda satır sonu olmayan dosya öyle kalır.
+    pub(crate) fn ekle(&mut self, no: usize, satir: &str) {
+        let mut son = self.satir_sonu.to_string();
+        if no == self.satirlar.len() {
+            if let Some((_, onceki)) = self.satirlar.last_mut() {
+                if onceki.is_empty() {
+                    std::mem::swap(onceki, &mut son);
+                }
+            }
+        }
+        self.satirlar.insert(no, (satir.to_string(), son));
+    }
+
+    /// Koşulu sağlamayan satırları sonlarıyla birlikte siler.
+    pub(crate) fn sakla(&mut self, kosul: impl Fn(&str) -> bool) {
+        self.satirlar.retain(|(g, _)| kosul(g));
+    }
+
+    pub(crate) fn metin(&self) -> String {
+        self.satirlar
+            .iter()
+            .flat_map(|(g, s)| [g.as_str(), s.as_str()])
+            .collect()
+    }
+}
+
 /// Hedef satır/fonksiyon bulunduktan sonra altına yeni kod enjekte eder.
 pub(crate) fn kod_enjekte_et(
     yol: &str,
@@ -145,24 +221,18 @@ pub(crate) fn kod_enjekte_et(
 
     let icerik = dosya_oku(yol)?;
     let hedef_kucuk = hedef_satir.to_lowercase();
-    let mut satirlar: Vec<String> = icerik.lines().map(String::from).collect();
+    let mut metin = SatirliMetin::yeni(&icerik);
 
-    let idx = satirlar
-        .iter()
+    let idx = metin
+        .satirlar()
         .position(|l| l.to_lowercase().contains(&hedef_kucuk))
         .ok_or_else(|| format!("Hedef bulunamadı: '{hedef_satir}'"))?;
 
     for (i, kod_satir) in yeni_kod.lines().enumerate() {
-        satirlar.insert(idx + 1 + i, kod_satir.to_string());
+        metin.ekle(idx + 1 + i, kod_satir);
     }
 
-    let yeni_icerik = if icerik.ends_with('\n') {
-        format!("{}\n", satirlar.join("\n"))
-    } else {
-        satirlar.join("\n")
-    };
-
-    dosya_yaz(yol, &yeni_icerik)?;
+    dosya_yaz(yol, &metin.metin())?;
 
     Ok(format!(
         "▸ [KOD] enjekte edildi: {yol} (satır {} sonrası, {} satır eklendi)",
@@ -251,6 +321,25 @@ mod tests {
         let icerik = fs::read_to_string(&tmp).unwrap();
         assert!(icerik.contains("println!(\"test\")"));
         let _ = fs::remove_file(tmp);
+    }
+
+    #[test]
+    fn enjeksiyon_satir_sonlarini_korur() {
+        let tmp = guvenlik::test_ortami().join("turk_crlf_test.rs");
+        let yol = tmp.to_string_lossy();
+        for (once, sonra) in [
+            ("fn a() {\r\n}\r\n", "fn a() {\r\n    x;\r\n    y;\r\n}\r\n"),
+            // Karışık dosyada dokunulmayan satırlar olduğu gibi kalır
+            (
+                "fn a() {\r\n}\nson\r\n",
+                "fn a() {\r\n    x;\r\n    y;\r\n}\nson\r\n",
+            ),
+            ("fn a() {", "fn a() {\n    x;\n    y;"),
+        ] {
+            fs::write(&tmp, once).unwrap();
+            kod_enjekte_et(&yol, "fn a", "    x;\n    y;").unwrap();
+            assert_eq!(fs::read_to_string(&tmp).unwrap(), sonra);
+        }
     }
 
     #[test]

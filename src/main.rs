@@ -42,6 +42,7 @@ const BANNER: &str = r#"
 const KULLANIM: &str = r#"
   Kullanım:
     turk run    <dosya.turk>              — .turk dosyasını çalıştır
+    turk run    --sessiz <dosya.turk>     — ayrıntı günlüğünü gizle (uyarılar kalır)
     turk check  <dosya.turk>              — katman/veri uyumunu eğitimsiz doğrula
     turk check  --kati <dosya.turk>       — uyarılar da hata sayılsın (CI için)
     turk check  --json <dosya.turk>       — hata ve uyarıları JSON olarak ver (editörler için)
@@ -114,7 +115,12 @@ fn run() -> Result<()> {
     match args.get(1).map(String::as_str) {
         // ── turk run <dosya> ───────────────────────────────────────────────
         Some("run") | Some("calistir") => {
-            let dosya = args.get(2).ok_or_else(|| {
+            let sessiz = |a: &String| a == "--sessiz";
+            if args[2..].iter().any(sessiz) {
+                // Yalnız betiğin çıktısı ve uyarılar kalır
+                log::set_max_level(LevelFilter::Warn);
+            }
+            let dosya = args[2..].iter().find(|a| !sessiz(a)).ok_or_else(|| {
                 TurkError::SyntaxError(
                     "Dosya yolu belirtilmedi. Örnek: turk run examples/proje.turk".into(),
                 )

@@ -333,11 +333,23 @@ pub fn zincir_yurut(plan: &[ZincirAdimi], onay: Option<&Onay>) -> Result<ZincirS
             adim_loglari.push(format!(
                 "✗ [ZİNCİR] Adım {no}/{toplam} başarısız — zincir durduruldu."
             ));
+            // Tamamlanan adımlar geri alınmaz; kullanıcı bunu bilmeli.
+            let yazan_adim_var = plan[..i]
+                .iter()
+                .any(|a| a.arac.as_ref().is_some_and(AracKomut::onay_gerekir));
+            let kalan = if yazan_adim_var {
+                format!(
+                    " Önceki adımların değişiklikleri duruyor; dosya yedekleri: {}",
+                    guvenlik::ayar().yedek_dizini.display()
+                )
+            } else {
+                String::new()
+            };
             return Ok(ZincirSonuc {
                 basarili: false,
                 adim_loglari,
                 ham_ciktilar,
-                ozet: format!("Zincir adım {no}/{toplam} başarısız oldu. Logları incele."),
+                ozet: format!("Zincir adım {no}/{toplam} başarısız oldu. Logları incele.{kalan}"),
             });
         }
 

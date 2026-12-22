@@ -1,6 +1,6 @@
 //! TÜRK terminal derleyici otomasyonu — cargo check ve kendi kendini onarma döngüsü.
 
-use super::kod_ustasi::{cozumle_yol, dosya_oku, dosya_yaz, DegisiklikKaydi};
+use super::kod_ustasi::{cozumle_yol, dosya_oku, dosya_yaz, DegisiklikKaydi, SatirliMetin};
 use super::sistem::proje_kok_dizini;
 use serde_json::Value;
 use std::collections::HashSet;
@@ -176,26 +176,26 @@ pub(crate) fn hata_onar(hata: &DerlemeHatasi) -> Result<String, String> {
     }
 
     let icerik = dosya_oku(&yol.to_string_lossy())?;
-    let mut satirlar: Vec<String> = icerik.lines().map(String::from).collect();
+    let mut metin = SatirliMetin::yeni(&icerik);
     let idx = hata.satir.saturating_sub(1) as usize;
-    if idx >= satirlar.len() {
-        return Err("Satır aralık dışı.".into());
-    }
+    let satir_sayisi = metin.sayi();
 
     let mesaj_k = hata.mesaj.to_lowercase();
-    let satir = &mut satirlar[idx];
+    let Some(satir) = metin.satir_mut(idx) else {
+        return Err("Satır aralık dışı.".into());
+    };
 
     if (mesaj_k.contains("expected `;`") || mesaj_k.contains("expected semicolon"))
         && !satir.trim_end().ends_with(';')
         && !satir.trim().is_empty()
     {
         satir.push(';');
-        return kaydet_ve_bildir(&yol, &satirlar, &icerik, "noktalı virgül eklendi");
+        return kaydet_ve_bildir(&yol, &metin, "noktalı virgül eklendi");
     }
 
     if mesaj_k.contains("expected `}`") || mesaj_k.contains("unclosed delimiter") {
-        satirlar.push("}".into());
-        return kaydet_ve_bildir(&yol, &satirlar, &icerik, "kapanış süslü parantez eklendi");
+        metin.ekle(satir_sayisi, "}");
+        return kaydet_ve_bildir(&yol, &metin, "kapanış süslü parantez eklendi");
     }
 
     if (mesaj_k.contains("unused import") || mesaj_k.contains("is never used"))
@@ -203,48 +203,58 @@ pub(crate) fn hata_onar(hata: &DerlemeHatasi) -> Result<String, String> {
     {
         let yorum = format!("// TÜRK otomatik: {satir}");
         *satir = yorum;
-        return kaydet_ve_bildir(&yol, &satirlar, &icerik, "kullanılmayan import yorumlandı");
+        return kaydet_ve_bildir(&yol, &metin, "kullanılmayan import yorumlandı");
     }
 
     if mesaj_k.contains("cannot find") && mesaj_k.contains("main") {
-        satirlar.push("fn main() {}".into());
-        return kaydet_ve_bildir(&yol, &satirlar, &icerik, "fn main iskeleti eklendi");
+        metin.ekle(satir_sayisi, "fn main() {}");
+        return kaydet_ve_bildir(&yol, &metin, "fn main iskeleti eklendi");
     }
 
     Err(format!("Otomatik onarım uygulanamadı: {}", hata.mesaj))
 }
 
-fn kaydet_ve_bildir(
-    yol: &Path,
-    satirlar: &[String],
-    orijinal: &str,
-    islem: &str,
-) -> Result<String, String> {
-    let yeni = if orijinal.ends_with('\n') {
-        format!("{}\n", satirlar.join("\n"))
-    } else {
-        satirlar.join("\n")
-    };
-    dosya_yaz(&yol.to_string_lossy(), &yeni)?;
+fn kaydet_ve_bildir(yol: &Path, metin: &SatirliMetin, islem: &str) -> Result<String, String> {
+    dosya_yaz(&yol.to_string_lossy(), &metin.metin())?;
     Ok(format!("▸ [KOD] {islem}: {}", yol.display()))
 }
 
-/// Otonom derleme + self-healing döngüsü.
+/// Otonom derleme + self-healing döngüsü. Onarımlar projeyi derlenir hâle getirmezse
+/// değiştirilen dosyalar özgün hâline döner.
 pub(crate) fn otonom_derle_dongusu(
     proje_yolu: &str,
     uyarilari_temizle: bool,
 ) -> Result<String, String> {
-    otonom_derle_dongusu_bagimlilar(proje_yolu, uyarilari_temizle, None)
+    onar_ya_da_geri_al(
+        |kayit| otonom_derle_dongusu_ic(proje_yolu, uyarilari_temizle, None, Some(kayit)),
+        || cargo_check_json(proje_yolu).is_ok_and(|s| s.basarili),
+    )
 }
 
-/// Bağımlı dosyalar öncelikli otonom derleme döngüsü (refaktör hattı).
-pub(crate) fn otonom_derle_dongusu_bagimlilar(
-    proje_yolu: &str,
-    uyarilari_temizle: bool,
-    oncelikli_dosyalar: Option<&[String]>,
+/// `onar` temiz bitmezse ve `derleniyor` hayır derse kayıtlı dosyaları geri alır.
+/// (Yalnız uyarı kalmışsa proje derlenir; onarımlar korunur.)
+fn onar_ya_da_geri_al(
+    onar: impl FnOnce(&mut DegisiklikKaydi) -> Result<(String, bool), String>,
+    derleniyor: impl FnOnce() -> bool,
 ) -> Result<String, String> {
-    otonom_derle_dongusu_ic(proje_yolu, uyarilari_temizle, oncelikli_dosyalar, None)
-        .map(|(log, _)| log)
+    let mut kayit = DegisiklikKaydi::default();
+    let sonuc = onar(&mut kayit);
+    let geri_al = !matches!(sonuc, Ok((_, true))) && kayit.degisti_mi() && !derleniyor();
+    let ek = if !geri_al {
+        String::new()
+    } else {
+        match kayit.geri_al() {
+            Ok(dosyalar) => format!(
+                "\n✗ [DERLE] onarımlar projeyi derlenir hâle getirmedi; geri alındı: {}",
+                dosyalar.join(", ")
+            ),
+            Err(e) => format!("\n✗ [DERLE] GERİ ALMA TAMAMLANAMADI: {e}"),
+        }
+    };
+    match sonuc {
+        Ok((log, _)) => Ok(log + &ek),
+        Err(e) => Err(e + &ek),
+    }
 }
 
 /// Döngünün kendisi: (log, proje temiz derlendi mi). `kayit` verilirse otomatik onarımın
@@ -387,5 +397,61 @@ mod tests {
         let (h, u) = json_mesajlari_ayikla("");
         assert!(h.is_empty());
         assert!(u.is_empty());
+    }
+
+    use crate::otomasyon::guvenlik;
+    use std::fs;
+
+    fn hata(dosya: &Path, satir: u32, mesaj: &str) -> DerlemeHatasi {
+        DerlemeHatasi {
+            dosya: dosya.to_string_lossy().into_owned(),
+            satir,
+            mesaj: mesaj.into(),
+            seviye: "error".into(),
+        }
+    }
+
+    #[test]
+    fn onarim_satir_sonlarini_korur() {
+        let yol = guvenlik::test_ortami().join("onarim_crlf.rs");
+        fs::write(&yol, "fn a() {\r\n    let x = 1\r\n}\r\n").unwrap();
+        hata_onar(&hata(&yol, 2, "expected `;`, found `}`")).unwrap();
+        assert_eq!(
+            fs::read_to_string(&yol).unwrap(),
+            "fn a() {\r\n    let x = 1;\r\n}\r\n"
+        );
+        fs::write(&yol, "fn a() {\r\n").unwrap();
+        hata_onar(&hata(&yol, 1, "this file contains an unclosed delimiter")).unwrap();
+        assert_eq!(fs::read_to_string(&yol).unwrap(), "fn a() {\r\n}\r\n");
+        assert!(hata_onar(&hata(&yol, 9, "expected `;`")).is_err());
+    }
+
+    #[test]
+    fn basarisiz_onarim_geri_alinir_derlenen_kalir() {
+        let yol = guvenlik::test_ortami().join("onarim_geri_al.rs");
+        let onar = |sonuc: Result<(String, bool), String>| {
+            let yol = yol.clone();
+            move |k: &mut DegisiklikKaydi| {
+                k.kaydet(&yol.to_string_lossy())?;
+                hata_onar(&hata(&yol, 1, "expected `;`"))?;
+                sonuc
+            }
+        };
+        let ozgun = "let x = 1\n";
+        let icerik = || fs::read_to_string(&yol).unwrap();
+
+        fs::write(&yol, ozgun).unwrap();
+        let log = onar_ya_da_geri_al(onar(Ok(("kaldı".into(), false))), || false).unwrap();
+        assert!(log.contains("geri alındı"), "{log}");
+        assert_eq!(icerik(), ozgun);
+
+        let e = onar_ya_da_geri_al(onar(Err("cargo yok".into())), || false).unwrap_err();
+        assert!(e.contains("cargo yok") && e.contains("geri alındı"), "{e}");
+        assert_eq!(icerik(), ozgun);
+
+        // Yalnız uyarı kaldı: proje derleniyor, onarım korunur
+        let log = onar_ya_da_geri_al(onar(Ok(("uyarı".into(), false))), || true).unwrap();
+        assert!(!log.contains("geri alındı"), "{log}");
+        assert_eq!(icerik(), "let x = 1;\n");
     }
 }

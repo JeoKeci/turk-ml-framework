@@ -80,7 +80,12 @@ impl HafizaHavuzu {
             kayitlar: self.kayitlar.clone(),
         };
         if let Ok(json) = serde_json::to_string_pretty(&dosya) {
-            let _ = fs::write(&self.dosya_yolu, json);
+            // Yarım yazma bütün hafızayı okunmaz kılar: geçici dosya + rename
+            if let Err(e) =
+                crate::otomasyon::guvenlik::atomik_yaz(&self.dosya_yolu, json.as_bytes())
+            {
+                log::warn!("hafıza kaydedilemedi ({}): {e}", self.dosya_yolu.display());
+            }
         }
     }
 

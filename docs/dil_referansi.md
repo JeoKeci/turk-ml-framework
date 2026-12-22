@@ -53,6 +53,7 @@ planlanan yapılar en sonda ayrı bir bölümde listelenir.
 
 ```bash
 turk calistir dosya.turk   # ya da: turk run dosya.turk
+turk calistir --sessiz dosya.turk   # ayrıntı günlüğü olmadan; betiğin çıktısı ve uyarılar kalır
 turk denetle dosya.turk    # ya da: turk check dosya.turk — eğitmeden doğrular
 ```
 

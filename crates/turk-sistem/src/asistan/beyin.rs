@@ -7,16 +7,7 @@ use crate::otomasyon::guvenlik::{self, KayitKaynagi};
 use crate::otomasyon::onay::{OnayIstegi, OnayKaynagi, OnayKimligi, Yurutme};
 use crate::otomasyon::vekil;
 use serde::{Deserialize, Serialize};
-use std::path::PathBuf;
 use turk::error::{Result, TurkError};
-
-pub const SISTEM_PROMPT: &str = "\
-Sen kullanıcının yerel yapay zeka asistanı TÜRK'sün (v3). \
-Tamamen Türkçe, zeki ve sistem komutlarını tetikleyebilen bir asistansın. \
-Araçlar: dosya_listele, terminal_komutu_calistir, sistem_durumu, proje_derle, proje_kontrol, \
-dosya_yaz, dosya_olustur, hafiza_tara, web_arama, kod_yaz, otonom_derle, proje_refaktor. \
-Çok adımlı komutlarda otonom_zincir devreye girer. \
-JSON örnek: {\"arac\":\"proje_refaktor\",\"parametre\":\"src/lib.rs\",\"parametre2\":\"optimize et\"}";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "tur", rename_all = "snake_case")]
@@ -29,17 +20,6 @@ pub enum AsistanYanit {
     DogalDil {
         metin: String,
     },
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum BeyinTuru {
-    KuralTabanli,
-    YerelGguf,
-}
-
-pub trait Beyin: Send {
-    fn tur(&self) -> BeyinTuru;
-    fn yanit_uret(&mut self, kullanici: &str, hafiza_baglam: &str) -> Result<String>;
 }
 
 /// Kullanıcı onayı bekleyen işlem: tek araç ya da çok adımlı zincir.
@@ -153,18 +133,12 @@ fn zincir_onay_gerekir(plan: &[ZincirAdimi]) -> bool {
 
 /// Merkezi akıl — prompt → karar → araç → son cevap döngüsü
 pub struct AsistanBeyni {
-    ic_beyin: KuralTabanliBeyin,
-    gguf_yolu: Option<PathBuf>,
     bekleyen: Option<OnayIstegi>,
 }
 
 impl AsistanBeyni {
     pub fn yeni() -> Self {
-        Self {
-            ic_beyin: KuralTabanliBeyin::yeni(),
-            gguf_yolu: None,
-            bekleyen: None,
-        }
+        Self { bekleyen: None }
     }
 
     /// Onay bekleyen işlem (varsa).
@@ -283,12 +257,8 @@ impl AsistanBeyni {
         )
     }
 
-    pub fn gguf_model_ayarla(&mut self, yol: PathBuf) {
-        self.gguf_yolu = Some(yol);
-    }
-
     /// Aşama 1: Karar — doğal cevap mı, araç mı?
-    pub fn analiz_et(&mut self, girdi: &str, hafiza_baglam: &str) -> Result<AsistanYanit> {
+    pub fn analiz_et(&mut self, girdi: &str) -> Result<AsistanYanit> {
         let girdi = girdi.trim();
         if girdi.is_empty() {
             return Err(TurkError::ValueError("Boş girdi.".into()));
@@ -301,32 +271,14 @@ impl AsistanBeyni {
             }
         }
 
-        let gguf_aktif = self.gguf_yolu.as_ref().is_some_and(|p| p.is_file());
-
-        if !gguf_aktif {
-            return Ok(AsistanYanit::DogalDil {
-                metin: sohbet_fallback(girdi, hafiza_baglam),
-            });
-        }
-
-        let llm_girdi = if hafiza_baglam.is_empty() {
-            girdi.to_string()
-        } else {
-            format!("Bağlam:\n{hafiza_baglam}\n\nKullanıcı: {girdi}")
-        };
-        let metin = self.llm_metin_uret(&llm_girdi, hafiza_baglam)?;
-
-        if araclar::metin_arac_niyeti(girdi) {
-            if let Some(arac) = araclar::json_icerik_ayikla(&metin) {
-                return Ok(arac_to_yanit(&arac));
-            }
-        }
-
-        Ok(AsistanYanit::DogalDil { metin })
+        Ok(AsistanYanit::DogalDil {
+            metin: sohbet_yaniti(girdi),
+        })
     }
 
-    /// Tam düşünce döngüsü: Prompt → [Zincir | Karar] → [Araç + Otomasyon] → Son cevap
-    pub fn dusunce_dongusu(&mut self, girdi: &str, hafiza_baglam: &str) -> Result<String> {
+    /// Tam düşünce döngüsü: Prompt → [Zincir | Karar] → [Araç + Otomasyon] → Son cevap.
+    /// Asistan kural tabanlıdır; hafıza bağlamı yanıtı değiştirmez.
+    pub fn dusunce_dongusu(&mut self, girdi: &str, _hafiza_baglam: &str) -> Result<String> {
         // ALPER v0.3: çok adımlı zincir önceliği
         if otonom_zincir_planlayici::cok_adimli_mi(girdi) {
             if let Some(mut plan) = otonom_zincir_planlayici::plan_olustur(girdi) {
@@ -344,13 +296,7 @@ impl AsistanBeyni {
             }
         }
 
-        let birlesik_baglam = if hafiza_baglam.is_empty() {
-            String::new()
-        } else {
-            format!("{hafiza_baglam}\n---")
-        };
-
-        let karar = self.analiz_et(girdi, &birlesik_baglam)?;
+        let karar = self.analiz_et(girdi)?;
 
         match karar {
             AsistanYanit::DogalDil { metin } => Ok(metin),
@@ -387,18 +333,6 @@ impl AsistanBeyni {
     /// Geriye uyumluluk
     pub fn islem(&mut self, girdi: &str, hafiza_baglam: &str) -> Result<String> {
         self.dusunce_dongusu(girdi, hafiza_baglam)
-    }
-
-    fn llm_metin_uret(&mut self, girdi: &str, hafiza_baglam: &str) -> Result<String> {
-        if let Some(ref yol) = self.gguf_yolu {
-            if !yol.is_file() {
-                return Err(TurkError::RuntimeError(format!(
-                    "GGUF model bulunamadı: {}",
-                    yol.display()
-                )));
-            }
-        }
-        self.ic_beyin.yanit_uret(girdi, hafiza_baglam)
     }
 
     fn arac_sonucunu_yorumla(&self, kullanici: &str, arac: &AracKomut, ham: &str) -> String {
@@ -563,44 +497,8 @@ fn arac_to_yanit(arac: &AracKomut) -> AsistanYanit {
     }
 }
 
-pub struct KuralTabanliBeyin;
-
-impl KuralTabanliBeyin {
-    pub fn yeni() -> Self {
-        Self
-    }
-}
-
-impl Beyin for KuralTabanliBeyin {
-    fn tur(&self) -> BeyinTuru {
-        BeyinTuru::KuralTabanli
-    }
-
-    fn yanit_uret(&mut self, kullanici: &str, _hafiza_baglam: &str) -> Result<String> {
-        let k = crate::otomasyon::guvenlik::kucuk_harf(kullanici);
-
-        if k.contains("merhaba") || k.contains("selam") || k == "hey" {
-            return Ok("Merhaba! Ben TÜRK — yerel kişisel yapay zeka sistemin. \
-                 Sistem durumu, dosya listeleme, not alma, proje kontrol veya terminal için yaz."
-                .into());
-        }
-
-        if k.contains("kim") && (k.contains("sen") || k.contains("türk") || k.contains("turk")) {
-            return Ok(SISTEM_PROMPT.into());
-        }
-
-        if k.contains("yardım") || k.contains("yardim") || k.contains("komut") {
-            return Ok(araclar::yardim_metni());
-        }
-
-        Ok(format!(
-            "Anladım: \"{kullanici}\". 'yardım' yazarak komut listesine bakabilirsin."
-        ))
-    }
-}
-
-/// Yerel LLM bağlanana kadar samimi sohbet yanıtları (araç tetiklemez).
-fn sohbet_fallback(kullanici: &str, _hafiza_baglam: &str) -> String {
+/// Araç gerektirmeyen girdilere hazır yanıtlar.
+fn sohbet_yaniti(kullanici: &str) -> String {
     let k = crate::otomasyon::guvenlik::kucuk_harf(kullanici);
 
     // Yaş / doğum / yapım tarihi
@@ -675,44 +573,6 @@ fn sohbet_fallback(kullanici: &str, _hafiza_baglam: &str) -> String {
      Deneyebileceklerin: «sistem durumu», «not al …», «notlarımı göster», «dosya listele .», \
      «projeyi kontrol et». Tam liste için «yardım» yaz."
         .into()
-}
-
-pub struct YerelGgufBeyin {
-    model_yolu: PathBuf,
-    yedek: KuralTabanliBeyin,
-}
-
-impl YerelGgufBeyin {
-    pub fn yeni(model_yolu: PathBuf) -> Self {
-        Self {
-            model_yolu,
-            yedek: KuralTabanliBeyin::yeni(),
-        }
-    }
-}
-
-impl Beyin for YerelGgufBeyin {
-    fn tur(&self) -> BeyinTuru {
-        BeyinTuru::YerelGguf
-    }
-
-    fn yanit_uret(&mut self, kullanici: &str, hafiza_baglam: &str) -> Result<String> {
-        if !self.model_yolu.is_file() {
-            return Err(TurkError::RuntimeError(format!(
-                "GGUF model bulunamadı: {}",
-                self.model_yolu.display()
-            )));
-        }
-        self.yedek.yanit_uret(kullanici, hafiza_baglam)
-    }
-}
-
-pub struct TurkBeyin;
-
-impl TurkBeyin {
-    pub fn varsayilan() -> Box<dyn Beyin + Send> {
-        Box::new(KuralTabanliBeyin::yeni())
-    }
 }
 
 #[cfg(test)]

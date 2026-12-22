@@ -267,6 +267,12 @@ fn classify_outputs(outputs: &[f64]) -> (usize, f64) {
     }
 }
 
+/// Paket sürümü; sayfalar elle yazılmış bir sürüm yerine bunu gösterir.
+#[wasm_bindgen]
+pub fn turk_surumu() -> String {
+    env!("CARGO_PKG_VERSION").to_string()
+}
+
 fn value_log(val: &crate::dil::Value) -> Option<String> {
     match val {
         crate::dil::Value::Text(t) => Some(t.clone()),
@@ -286,8 +292,8 @@ fn ilerleme_log(olay: &EgitimIlerleme) -> String {
             train_loss,
             val_loss,
         } => match val_loss {
-            Some(v) => format!("epoch {epoch}/{toplam}: loss={train_loss:.6}, val={v:.6}"),
-            None => format!("epoch {epoch}/{toplam}: loss={train_loss:.6}"),
+            Some(v) => format!("epoch {epoch}/{toplam}: kayıp={train_loss:.6}, doğrulama={v:.6}"),
+            None => format!("epoch {epoch}/{toplam}: kayıp={train_loss:.6}"),
         },
         EgitimIlerleme::Tamamlandi {
             epoch_sayisi,
@@ -295,9 +301,10 @@ fn ilerleme_log(olay: &EgitimIlerleme) -> String {
             en_iyi_val,
         } => match en_iyi_val {
             Some(v) => format!(
-                "tamamlandı: {epoch_sayisi} epoch, en iyi loss={en_iyi_train:.6}, val={v:.6}"
+                "tamamlandı: {epoch_sayisi} epoch, en iyi kayıp={en_iyi_train:.6}, doğrulama={v:.6}"
             ),
-            None => format!("tamamlandı: {epoch_sayisi} epoch, en iyi loss={en_iyi_train:.6}"),
+            // Doğrulama verisi yoksa en iyi epoch seçilmez: gelen değer son epoch'un kaybıdır
+            None => format!("tamamlandı: {epoch_sayisi} epoch, son kayıp={en_iyi_train:.6}"),
         },
         EgitimIlerleme::Hata(e) => format!("eğitim hatası: {e}"),
     }

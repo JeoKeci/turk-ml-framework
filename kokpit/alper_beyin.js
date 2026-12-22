@@ -645,7 +645,7 @@ export const ARTICLES = {
   },
   "alper": {
     title: "ALPER",
-    body: "**ALPER v3**\n- SphereX Labs’ın yerli WASM asistanı\n- 24 niyet · 1000+ Türkçe örnek · 40+ kavram makalesi\n- Beyin: `alper_beyin.js` + `AlperBeyin` MLP (`→64→32→24`)\n- Mini-batch 16 · Adam lr≈0.035 · ~110 epoch\n- Kullanıcı profili + lastIntent/lastConcept bağlamı\n- Takip: «sistem durumu»",
+    body: "**ALPER v0.4**\n- SphereX Labs’ın yerli WASM asistanı\n- 30 niyet · 1000+ Türkçe örnek · 165 bilgi kartı\n- Beyin: `alper_beyin.js` + `AlperBeyin` MLP (`→64→32→30`)\n- Mini-batch 16 · Adam lr≈0.035 · ~110 epoch\n- Kullanıcı profili + lastIntent/lastConcept bağlamı\n- Takip: «sistem durumu»",
     followUps: ["sistem durumu", "gök türk kokpit nedir", "neler yapabilirsin"],
   },
   "softplus": {
@@ -731,10 +731,10 @@ export const HINTS = [
 ];
 
 export const ENGINE_PRESETS = {
-  xor: "veri_yukle(\"xor\")\nmodel_olustur()\nkatman_ekle(yogun(2, 8, \"relu\"))\nkatman_ekle(yogun(8, 1, \"sigmoid\"))\nderle(adam, loss=mse, ogrenme_orani=0.05)\nmodel_bilgisi()\negit(120, 4)\n",
-  mlp: "veri_yukle(\"kume\", bolme=0.25)\nmodel_olustur()\nkatman_ekle(yogun(2, 16, \"relu\"))\nkatman_ekle(batch_norm(16))\nkatman_ekle(yogun(16, 8, \"relu\"))\nkatman_ekle(dropout(0.1))\nkatman_ekle(yogun(8, 4, \"relu\"))\nkatman_ekle(yogun(4, 1, \"sigmoid\"))\nderle(adam, loss=mse, ogrenme_orani=0.03)\nmodel_bilgisi()\negit(200, 4, sabir=25, min_delta=0.0001)\n",
-  binary: "veri_yukle(\"kume\", bolme=0.2)\nmodel_olustur()\nkatman_ekle(yogun(2, 12, \"relu\"))\nkatman_ekle(dropout(0.05))\nkatman_ekle(yogun(12, 1, \"sigmoid\"))\nderle(adam, loss=mse, ogrenme_orani=0.04)\nmodel_bilgisi()\negit(150, 8)\n",
-  custom: "veri_yukle(\"xor\")\nmodel_olustur()\nkatman_ekle(yogun(2, 16, \"relu\"))\nkatman_ekle(dropout(0.1))\nkatman_ekle(yogun(16, 8, \"tanh\"))\nkatman_ekle(yogun(8, 1, \"sigmoid\"))\nderle(adam, loss=mse, ogrenme_orani=0.045)\nmodel_bilgisi()\negit(140, 4)\n",
+  xor: "tohum(42)\nveri_yukle(\"xor\")\nmodel_olustur()\nkatman_ekle(yogun(2, 8, \"relu\"))\nkatman_ekle(yogun(8, 1, \"sigmoid\"))\nderle(adam, loss=mse, ogrenme_orani=0.05)\nmodel_bilgisi()\negit(120, 4)\n",
+  mlp: "tohum(42)\nveri_yukle(\"kume\", bolme=0.25)\nmodel_olustur()\nkatman_ekle(yogun(2, 16, \"relu\"))\nkatman_ekle(batch_norm(16))\nkatman_ekle(yogun(16, 8, \"relu\"))\nkatman_ekle(dropout(0.1))\nkatman_ekle(yogun(8, 4, \"relu\"))\nkatman_ekle(yogun(4, 1, \"sigmoid\"))\nderle(adam, loss=mse, ogrenme_orani=0.03)\nmodel_bilgisi()\negit(200, 4, sabir=25, min_delta=0.0001)\n",
+  binary: "tohum(42)\nveri_yukle(\"kume\", bolme=0.2)\nmodel_olustur()\nkatman_ekle(yogun(2, 12, \"relu\"))\nkatman_ekle(dropout(0.05))\nkatman_ekle(yogun(12, 1, \"sigmoid\"))\nderle(adam, loss=mse, ogrenme_orani=0.04)\nmodel_bilgisi()\negit(150, 8)\n",
+  custom: "tohum(42)\nveri_yukle(\"xor\")\nmodel_olustur()\nkatman_ekle(yogun(2, 16, \"relu\"))\nkatman_ekle(dropout(0.1))\nkatman_ekle(yogun(16, 8, \"tanh\"))\nkatman_ekle(yogun(8, 1, \"sigmoid\"))\nderle(adam, loss=mse, ogrenme_orani=0.045)\nmodel_bilgisi()\negit(140, 4)\n",
 };
 
 export function lookupArticle(query) {

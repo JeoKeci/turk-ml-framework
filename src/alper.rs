@@ -353,7 +353,8 @@ fn kavram_makale(konu: &str) -> Option<&'static str> {
 }
 
 fn xor_dsl() -> &'static str {
-    r#"veri_yukle("xor")
+    r#"tohum(42)
+veri_yukle("xor")
 model_olustur()
 katman_ekle(yogun(2, 8, "relu"))
 katman_ekle(yogun(8, 1, "sigmoid"))
@@ -364,7 +365,8 @@ egit(120, 4)
 }
 
 fn derin_dsl() -> &'static str {
-    r#"veri_yukle("kume", bolme=0.25)
+    r#"tohum(42)
+veri_yukle("kume", bolme=0.25)
 model_olustur()
 katman_ekle(yogun(2, 16, "relu"))
 katman_ekle(batch_norm(16))

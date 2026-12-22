@@ -143,6 +143,9 @@ fn notlari_listele_dizinden(dizin: &Path, limit: usize) -> Vec<HafizaEslesme> {
 
 /// Araç çıktısı için biçimlendirilmiş özet metin.
 pub fn hafiza_tara_ozet(anahtar_kelime: &str) -> String {
+    if anahtar_kelime.trim().is_empty() {
+        return notlar_ozeti(&notlari_listele(8), &HafizaMerkezi::notlar_dizini());
+    }
     let eslesmeler = hafiza_tara(anahtar_kelime);
     if eslesmeler.is_empty() {
         return format!(
@@ -169,6 +172,27 @@ pub fn hafiza_tara_ozet(anahtar_kelime: &str) -> String {
     }
 
     satirlar.join("")
+}
+
+/// Anahtar kelime verilmeden istenen not listesi («notlarımı göster»).
+fn notlar_ozeti(notlar: &[HafizaEslesme], dizin: &Path) -> String {
+    if notlar.is_empty() {
+        return format!(
+            "Henüz not yok. «not al <metin>» ile ilk notunu kaydedebilirsin.\nDizin: {}",
+            dizin.display()
+        );
+    }
+    let mut cikti = format!("Son {} not:", notlar.len());
+    for (i, n) in notlar.iter().enumerate() {
+        cikti.push_str(&format!(
+            "\n{}. {} — {}\n   Dosya: {}",
+            i + 1,
+            n.onizleme,
+            n.olusturulma,
+            n.dosya_adi
+        ));
+    }
+    cikti
 }
 
 fn metin_eslesir(dosya_adi: &str, icerik: &str, anahtar_kucuk: &str, kelimeler: &[String]) -> bool {

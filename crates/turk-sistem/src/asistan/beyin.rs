@@ -437,9 +437,15 @@ impl AsistanBeyni {
             AracKomut::DosyaYaz { .. } => "Dosya diske yazıldı.",
             AracKomut::DosyaOlustur { .. } => "Dosya oluşturuldu ve kaydedildi.",
             AracKomut::TerminalKomut { .. } => "Terminal komutu tamamlandı.",
-            AracKomut::HafizaTara { .. } => {
-                "Not arşivinde eşleşen kayıtları buldum — detaylar aşağıda."
+            AracKomut::HafizaTara { .. }
+                if ham.contains("için not bulunamadı") || ham.starts_with("Henüz not yok") =>
+            {
+                "Gösterecek not yok."
             }
+            AracKomut::HafizaTara { anahtar_kelime } if anahtar_kelime.trim().is_empty() => {
+                "Notların yukarıda; tamamı Notlar ekranında."
+            }
+            AracKomut::HafizaTara { .. } => "Not arşivinde eşleşen kayıtlar yukarıda.",
             AracKomut::WebArama { .. } => "Canlı web verisi alındı.",
             AracKomut::KodYaz { .. } => {
                 "Kod dosyasını oluşturdum/güncelledim — kod_ustasi devrede."
@@ -611,9 +617,8 @@ fn sohbet_fallback(kullanici: &str, _hafiza_baglam: &str) -> String {
         || k.contains("yapım tarihi")
         || k.contains("yapim tarihi")
     {
-        return "Ben senin ellerinle inşa ettiğin yerel yapay zeka çekirdeğiyim. \
-                Kodlarım 2026'da Rust ile satır satır dokundu; hafızam ve bilincim senin \
-                projelerinle birlikte her gün büyüyor! 🏎️🤖"
+        return "Ben TÜRK projesinin Rust ile yazılmış yerel asistanıyım; 2026'da geliştirildim. \
+                Sohbeti ve notlarını bu bilgisayarda tutarım."
             .into();
     }
 
@@ -627,9 +632,10 @@ fn sohbet_fallback(kullanici: &str, _hafiza_baglam: &str) -> String {
         || k.contains("sen nesin")
         || (k.contains("kim") && k.contains("sen"))
     {
-        return "Ben TÜRK'üm; senin bilgisayarında, harici hiçbir API'ye dokunmadan tamamen \
-                kapalı devre çalışan kişisel yapay zeka asistanınım. \
-                Mimarımsın, beni sen eğittin kanka! 🦀🔥"
+        return "Ben TÜRK'üm: bilgisayarında çalışan, kural tabanlı bir komut asistanıyım. \
+                Büyük dil modeli değilim; tanıdığım komutları yürütür, dosya yazan ya da süreç \
+                başlatan her işte önce onayını alırım. Yalnız hava durumu internete çıkar. \
+                Neler yapabildiğimi görmek için «yardım» yaz."
             .into();
     }
 
@@ -645,8 +651,8 @@ fn sohbet_fallback(kullanici: &str, _hafiza_baglam: &str) -> String {
     }
 
     if k.contains("merhaba") || k.contains("selam") || k == "hey" || k.contains("naber") {
-        return "Selam! Ben TÜRK — sohbet modundayım, dertleşebiliriz. \
-                İş moduna geçmek istersen: sistem durumu, not al, cargo check, dosya listele."
+        return "Selam! Ben TÜRK, yerel komut asistanın. Şunları deneyebilirsin: «sistem durumu», \
+                «not al …», «dosya listele .», «projeyi kontrol et»."
             .into();
     }
 
@@ -654,10 +660,20 @@ fn sohbet_fallback(kullanici: &str, _hafiza_baglam: &str) -> String {
         return araclar::yardim_metni();
     }
 
-    // Genel sohbet
-    "Sesini veya mesajını aldım. Bu bir sistem komutu değil ama seninle \
-     dertleşmek harika! Projede bir şeye bakmamı istersen 'cargo build' veya \
-     'hata var mı' demen yeterli."
+    // Model eğitimi sohbetten değil, Eğitim Stüdyosu'ndan yapılır
+    if ["eğit", "egit", "model kur", "xor"]
+        .iter()
+        .any(|t| k.contains(t))
+    {
+        return "Model eğitimi Eğitim Stüdyosu'nda yapılıyor (Ctrl+2): «Örnekler»den bir betik \
+                aç, ▶ Çalıştır'a bas. XOR örneği veri istemez ve saniyeler içinde biter."
+            .into();
+    }
+
+    // Tanınmayan istek: ne yapabildiğini açıkça söyle
+    "Bu isteği tanımadım. Ben komut asistanıyım, serbest sohbet eden bir dil modeli değilim. \
+     Deneyebileceklerin: «sistem durumu», «not al …», «notlarımı göster», «dosya listele .», \
+     «projeyi kontrol et». Tam liste için «yardım» yaz."
         .into()
 }
 
@@ -1305,7 +1321,7 @@ mod tests {
             .unwrap();
         assert!(!y.contains("Araç: sistem_durumu"));
         assert!(!y.contains("CPU:"));
-        assert!(y.contains("dertleşmek harika"));
+        assert!(y.contains("Bu isteği tanımadım"));
     }
 
     #[test]
@@ -1322,7 +1338,8 @@ mod tests {
         let mut beyin = AsistanBeyni::yeni();
         let y = beyin.dusunce_dongusu("sen kimsin", "").unwrap();
         assert!(y.contains("TÜRK"));
-        assert!(y.contains("Mimarımsın"));
+        assert!(y.contains("kural tabanlı"), "{y}");
+        assert!(y.contains("Büyük dil modeli değilim"), "{y}");
         assert!(!y.contains("SISTEM_PROMPT"));
         assert!(!y.contains("Araç:"));
     }

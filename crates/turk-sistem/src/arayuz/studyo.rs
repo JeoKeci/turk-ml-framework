@@ -16,6 +16,7 @@ pub const YENI_BETIK: &str = "\
 # Yeni TÜRK betiği
 # Satır başındaki # ve // yorumdur. ▶ Çalıştır ile eğitim başlar.
 
+tohum(42)  # her çalıştırmada aynı sonuç
 veri_yukle(\"xor\")
 
 model_olustur()
@@ -120,7 +121,7 @@ pub fn tanilari_ayikla(hata: &str) -> Vec<Tani> {
 /// Çalıştırmadan yapılan denetim: sözdizimi, sonra ad ve argüman denetimi
 /// (`turk check`'in ilk adımı). Hızlıdır; yazarken her değişiklikte çağrılabilir.
 pub fn statik_denetle(kaynak: &str, yol: Option<&Path>) -> Vec<Tani> {
-    match turk::betik::anlamsal_denetle(kaynak, yol) {
+    match turk::betik::genis_yiginda(|| turk::betik::anlamsal_denetle(kaynak, yol)) {
         Ok(()) => Vec::new(),
         Err(e) => tanilari_ayikla(&e.to_string()),
     }

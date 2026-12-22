@@ -319,6 +319,8 @@ fn kendi_alt_surecleri_cpu(sys: &System) -> f32 {
     let surecler: Vec<(u32, Option<u32>, f32)> = sys
         .processes()
         .iter()
+        // İş parçacığının CPU'su sürecinkinin içinde; ayrıca toplanırsa iki kez sayılır
+        .filter(|(_, p)| !is_parcacigi_mi(p))
         .map(|(pid, p)| (pid.as_u32(), p.parent().map(Pid::as_u32), p.cpu_usage()))
         .collect();
     alt_agac_cpu(&surecler, std::process::id()) / cekirdek
@@ -532,6 +534,12 @@ fn on_plandaki_surec() -> Option<u32> {
 }
 
 /// Bütün süreçlerin iki örnekli CPU ve bellek ölçümü ve o andaki darboğaz.
+/// Kayıt bir süreç değil de iş parçacığı mı? Linux'ta sysinfo iş parçacıklarını da listeler;
+/// adları süreçten farklı olabilir (rustc'nin `opt cgu.0`'ı) ve koruma listesini atlatır.
+fn is_parcacigi_mi(surec: &Process) -> bool {
+    surec.thread_kind().is_some()
+}
+
 fn surec_olcumleri() -> (Vec<SurecOlcumu>, Darbogaz) {
     let yenile = ProcessRefreshKind::new().with_cpu().with_memory();
     let mut sys = System::new_all();
@@ -546,6 +554,7 @@ fn surec_olcumleri() -> (Vec<SurecOlcumu>, Darbogaz) {
     let olcumler = sys
         .processes()
         .iter()
+        .filter(|(_, proc)| !is_parcacigi_mi(proc))
         .map(|(pid, proc)| SurecOlcumu {
             kimlik: SurecKimligi::sistemden(*pid, proc),
             cpu: proc.cpu_usage(),
@@ -1069,10 +1078,10 @@ mod tests {
             .expect("meşgul alt süreç başlatılamadı");
         let pid = cocuk.id();
         let cekirdek = System::new_all().cpus().len().max(1) as f32;
-        // Bir çekirdeğin yarısından fazlası; paylaşımlı CI makinesinde pay bırakılır.
-        // Üç ölçüme kadar denenir: tek örnekli eski yol her denemede 0 verdiği için
-        // bu tekrar o hatayı gizlemez, yalnız sürecin ısınma süresini karşılar.
-        let esik = SUREC_CPU_CEKIRDEK_ESIK;
+        // Sınanan şey ölçümün 0 kalmaması: tek örnekli eski yol her denemede 0 veriyordu.
+        // Makine doluyken meşgul sürece yarım çekirdekten az düşebildiği için adaylık
+        // eşiği değil, boştaki bir sürecin ulaşamayacağı küçük bir pay aranır.
+        let esik = 5.0;
         let mut en_yuksek = None::<f32>;
         for _ in 0..3 {
             let cpu = surec_olcumleri()
@@ -1096,6 +1105,35 @@ mod tests {
     }
 
     // --- Süreç kimliği (S-02, K1): testler yalnız kendi başlattıkları alt süreci hedefler.
+
+    /// Bir sürecin iş parçacığı ayrı süreç gibi önerilemez: korumalı `rustc`nin `opt cgu.0`
+    /// adlı iş parçacığı sonlandırma listesine giriyordu.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn is_parcaciklari_surec_sayilmaz() {
+        let (hazir_tx, hazir) = std::sync::mpsc::channel();
+        let (birak, bekle) = std::sync::mpsc::channel::<()>();
+        let ip = std::thread::Builder::new()
+            .name("opt cgu.0".into())
+            .spawn(move || {
+                let kimlik = std::fs::read_link("/proc/thread-self").unwrap();
+                let tid: u32 = kimlik
+                    .file_name()
+                    .and_then(|t| t.to_str()?.parse().ok())
+                    .unwrap();
+                hazir_tx.send(tid).unwrap();
+                let _ = bekle.recv();
+            })
+            .unwrap();
+        let tid = hazir.recv().unwrap();
+        let olcumler = surec_olcumleri().0;
+        drop(birak);
+        ip.join().unwrap();
+        assert!(olcumler
+            .iter()
+            .any(|o| o.kimlik.pid() == std::process::id()));
+        assert!(olcumler.iter().all(|o| o.kimlik.pid() != tid));
+    }
 
     /// 30 sn yaşayan, adı korumalı listeye takılmayan bir alt süreç.
     fn uzun_alt_surec() -> std::process::Child {

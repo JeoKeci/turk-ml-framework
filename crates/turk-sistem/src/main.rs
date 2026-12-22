@@ -64,7 +64,9 @@ fn main() -> Result<(), eframe::Error> {
     // Eğitim Stüdyosu betikleri bu programın işçi kipinde, ayrı süreçte çalışır
     let argumanlar: Vec<String> = std::env::args().skip(1).collect();
     if argumanlar.first().map(String::as_str) == Some(studyo::ISCI_BAYRAGI) {
-        std::process::exit(studyo::isci_ana(&argumanlar[1..]));
+        // Windows'ta ana iş parçacığının yığını 1 MB: betik geniş yığında çalışır
+        let kod = turk::betik::genis_yiginda(|| studyo::isci_ana(&argumanlar[1..]));
+        std::process::exit(kod);
     }
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info")).init();
 

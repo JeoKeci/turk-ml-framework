@@ -226,7 +226,11 @@ pub fn uygula(ctx: &egui::Context, tema: TemaTuru) {
     .into();
     // Hata ayıklama derlemesinde egui piksel hizasız kenarları turuncu
     // "Unaligned" yazısıyla işaretler; kullanıcı arayüzünde istenmiyor.
-    s.debug.show_unaligned = false;
+    // `debug` alanı release derlemesinde yoktur.
+    #[cfg(debug_assertions)]
+    {
+        s.debug.show_unaligned = false;
+    }
     ctx.set_global_style(s);
 }
 

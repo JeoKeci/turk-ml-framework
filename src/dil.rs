@@ -900,7 +900,9 @@ impl TurkDil {
         let isleyici =
             match &self.metin_isleyici {
                 Some(i) => i,
-                None if kontrol_modu && self.harici_veri_bekleniyor => return Ok(Value::None),
+                None if kontrol_modu && self.harici_veri_bekleniyor => {
+                    return Ok(Value::Text(String::new()))
+                }
                 None => return Err(TurkError::RuntimeError(
                     "tahmin_metin: önce metin_veri_yukle(...) ya da sozluk_yukle(...) çalıştırın"
                         .into(),
@@ -918,7 +920,8 @@ impl TurkDil {
             )));
         }
         if kontrol_modu {
-            return Ok(Value::None);
+            // Çalışırken de metin döner: sonuç üzerinde metin yöntemi çağıran betik hatalı sayılmasın
+            return Ok(Value::Text(String::new()));
         }
         let mut x = ndarray::Array2::<Float>::zeros((metinler.len(), isleyici.uzunluk));
         for (i, m) in metinler.iter().enumerate() {
@@ -2685,6 +2688,11 @@ mod tests {
             yol(&dizin.path().join("m.json"))
         ))
         .unwrap();
+        // turk check: çalışırken olduğu gibi metin döner
+        assert!(matches!(
+            dil.komut_isle("tahmin_metin(\"iyi\")", 1, true).unwrap(),
+            Value::Text(_)
+        ));
         dil.calistir("egit(40, 8)").unwrap();
         let Value::Text(t) = dil
             .calistir("tahmin_metin(\"Ürün 99 çok güzeldi\", \"Ürün 98 çok kötüydü\")")

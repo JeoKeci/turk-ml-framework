@@ -120,32 +120,7 @@ impl AltSozcukTokenizer {
         karakterler.dedup();
         birimler.extend(karakterler);
 
-        let mut birlesmeler = Vec::new();
-        while birimler.len() < sozluk_boyutu {
-            let mut ciftler: HashMap<(&str, &str), usize> = HashMap::new();
-            for (parcalar, n) in &sozcukler {
-                for w in parcalar.windows(2) {
-                    *ciftler.entry((&w[0], &w[1])).or_insert(0) += n;
-                }
-            }
-            // En sık çift; eşitlikte sözlük sırası (deterministik)
-            let Some(((a, b), n)) = ciftler
-                .into_iter()
-                .max_by(|(c1, n1), (c2, n2)| n1.cmp(n2).then_with(|| c2.cmp(c1)))
-            else {
-                break;
-            };
-            if n < 2 {
-                break; // tek seferlik birleştirmeler genellemez
-            }
-            let (a, b) = (a.to_string(), b.to_string());
-            let yeni = format!("{a}{b}");
-            for (parcalar, _) in sozcukler.iter_mut() {
-                Self::birlestir(parcalar, &a, &b, &yeni);
-            }
-            birimler.push(yeni);
-            birlesmeler.push((a, b));
-        }
+        let birlesmeler = Self::birlesmeleri_ogren(&sozcukler, &mut birimler, sozluk_boyutu);
 
         let mut tok = Self {
             birlesmeler,
@@ -155,6 +130,108 @@ impl AltSozcukTokenizer {
         };
         tok.dizinleri_kur();
         Ok(tok)
+    }
+
+    /// En sık çiftleri sırayla birleştirir; yeni birimleri `birimler`'e ekler.
+    ///
+    /// Çift sayıları her adımda baştan sayılmaz: yalnız birleşen çifti içeren
+    /// sözcüklerin katkısı güncellenir. Sonuç baştan saymakla aynıdır.
+    fn birlesmeleri_ogren(
+        sozcukler: &[(Vec<String>, usize)],
+        birimler: &mut Vec<String>,
+        sozluk_boyutu: usize,
+    ) -> Vec<(String, String)> {
+        // Aynı metin farklı çiftlerden oluşabilir ("ab"+"c", "a"+"bc"): tek numara alır.
+        fn numara(
+            ad: &str,
+            adlar: &mut Vec<String>,
+            numaralar: &mut HashMap<String, usize>,
+        ) -> usize {
+            if let Some(&no) = numaralar.get(ad) {
+                return no;
+            }
+            adlar.push(ad.to_string());
+            numaralar.insert(ad.to_string(), adlar.len() - 1);
+            adlar.len() - 1
+        }
+        let mut adlar: Vec<String> = Vec::new();
+        let mut numaralar: HashMap<String, usize> = HashMap::new();
+        let mut diziler: Vec<Vec<usize>> = sozcukler
+            .iter()
+            .map(|(parcalar, _)| {
+                parcalar
+                    .iter()
+                    .map(|p| numara(p, &mut adlar, &mut numaralar))
+                    .collect()
+            })
+            .collect();
+
+        // Çift → toplam sıklık ve çifti içeren (ya da bir ara içermiş) sözcükler
+        let mut ciftler: HashMap<(usize, usize), usize> = HashMap::new();
+        let mut yerler: HashMap<(usize, usize), Vec<usize>> = HashMap::new();
+        for (si, dizi) in diziler.iter().enumerate() {
+            for w in dizi.windows(2) {
+                *ciftler.entry((w[0], w[1])).or_insert(0) += sozcukler[si].1;
+                yerler.entry((w[0], w[1])).or_default().push(si);
+            }
+        }
+
+        let mut birlesmeler = Vec::new();
+        while birimler.len() < sozluk_boyutu {
+            // En sık çift; eşitlikte sözlük sırası (deterministik)
+            let Some((&(a, b), &n)) = ciftler.iter().max_by(|(c1, n1), (c2, n2)| {
+                n1.cmp(n2)
+                    .then_with(|| (&adlar[c2.0], &adlar[c2.1]).cmp(&(&adlar[c1.0], &adlar[c1.1])))
+            }) else {
+                break;
+            };
+            if n < 2 {
+                break; // tek seferlik birleştirmeler genellemez
+            }
+            let yeni_ad = format!("{}{}", adlar[a], adlar[b]);
+            birlesmeler.push((adlar[a].clone(), adlar[b].clone()));
+            let yeni = numara(&yeni_ad, &mut adlar, &mut numaralar);
+            birimler.push(yeni_ad);
+
+            let mut etkilenen = yerler.remove(&(a, b)).unwrap_or_default();
+            etkilenen.sort_unstable();
+            etkilenen.dedup();
+            for si in etkilenen {
+                let eski = &diziler[si];
+                let mut dizi = Vec::with_capacity(eski.len());
+                let mut i = 0;
+                while i < eski.len() {
+                    if i + 1 < eski.len() && eski[i] == a && eski[i + 1] == b {
+                        dizi.push(yeni);
+                        i += 2;
+                    } else {
+                        dizi.push(eski[i]);
+                        i += 1;
+                    }
+                }
+                if dizi.len() == eski.len() {
+                    continue; // çift bu sözcükte daha önceki bir birleşmeyle kaybolmuş
+                }
+                let siklik = sozcukler[si].1;
+                for w in eski.windows(2) {
+                    let cift = (w[0], w[1]);
+                    if let Some(sayi) = ciftler.get_mut(&cift) {
+                        *sayi -= siklik;
+                        if *sayi == 0 {
+                            ciftler.remove(&cift);
+                        }
+                    }
+                }
+                for w in dizi.windows(2) {
+                    *ciftler.entry((w[0], w[1])).or_insert(0) += siklik;
+                    if w[0] == yeni || w[1] == yeni {
+                        yerler.entry((w[0], w[1])).or_default().push(si);
+                    }
+                }
+                diziler[si] = dizi;
+            }
+        }
+        birlesmeler
     }
 
     /// JSON'dan yüklendikten sonra arama tablolarını yeniden kurar.
@@ -410,6 +487,54 @@ mod tests {
         let tok = AltSozcukTokenizer::egit(["merhaba dünya merhaba"].iter().copied(), 30).unwrap();
         let geri = AltSozcukTokenizer::json_den(&tok.json().unwrap()).unwrap();
         assert_eq!(geri.kodla("merhaba"), tok.kodla("merhaba"));
+    }
+
+    /// Her adımda bütün çiftleri baştan sayan yalın BPE; hızlı sürümün ölçütü.
+    fn yalin_bpe(metinler: &[&str], sozluk_boyutu: usize) -> Vec<(String, String)> {
+        let mut siklik: HashMap<String, usize> = HashMap::new();
+        for s in metinler.iter().flat_map(|m| sozcuklere_ayir(m)) {
+            *siklik.entry(s).or_insert(0) += 1;
+        }
+        let mut sozcukler: Vec<(Vec<String>, usize)> = siklik
+            .iter()
+            .map(|(s, n)| (AltSozcukTokenizer::karakterler(s), *n))
+            .collect();
+        let harfler: std::collections::HashSet<String> =
+            sozcukler.iter().flat_map(|(p, _)| p.clone()).collect();
+        let mut birlesmeler: Vec<(String, String)> = Vec::new();
+        while 2 + harfler.len() + birlesmeler.len() < sozluk_boyutu {
+            let mut ciftler: HashMap<(String, String), usize> = HashMap::new();
+            for (p, n) in &sozcukler {
+                for w in p.windows(2) {
+                    *ciftler.entry((w[0].clone(), w[1].clone())).or_insert(0) += n;
+                }
+            }
+            let en_iyi = ciftler
+                .into_iter()
+                .max_by(|(c1, n1), (c2, n2)| n1.cmp(n2).then_with(|| c2.cmp(c1)));
+            let Some(((a, b), 2..)) = en_iyi else { break };
+            for (p, _) in &mut sozcukler {
+                AltSozcukTokenizer::birlestir(p, &a, &b, &format!("{a}{b}"));
+            }
+            birlesmeler.push((a, b));
+        }
+        birlesmeler
+    }
+
+    #[test]
+    fn hizli_egitim_yalin_bpe_ile_ayni() {
+        let csv = include_str!("../model_zoo/duygu_lstm/duygu.csv");
+        let yorumlar: Vec<&str> = csv.lines().skip(1).collect();
+        // Tekrarlı harfler ve aynı metni veren farklı çiftler
+        let tekrarli = [
+            "aaaa aaa aa aaaaa",
+            "abab ababab babab",
+            "abcabc bcabca cabcab",
+        ];
+        for (metinler, boyut) in [(&yorumlar[..], 600), (&tekrarli[..], 60)] {
+            let tok = AltSozcukTokenizer::egit(metinler.iter().copied(), boyut).unwrap();
+            assert_eq!(tok.birlesmeler, yalin_bpe(metinler, boyut));
+        }
     }
 
     #[test]

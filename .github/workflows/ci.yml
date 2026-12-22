@@ -78,6 +78,10 @@ jobs:
       # Kök paket dışındaki komut satırı crate'inin testleri (default-members yalnızca kök)
       - name: Test (turk-cli)
         run: cargo test --locked -p turk-cli
+      # Veri indirme betiği: ağsız denetimler (yalnız Python stdlib)
+      - name: Test (veri betiği)
+        if: runner.os == 'Linux'
+        run: python3 -m unittest discover -s scripts
       # VS Code eklentisi: derleme adımı yok; sahte vscode modülü ve gerçek turk ile
       - name: Test (VS Code eklentisi)
         shell: bash

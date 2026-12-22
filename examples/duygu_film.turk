@@ -1,0 +1,58 @@
+# Gerçek film yorumlarıyla Türkçe duygu analizi
+#
+# Önce veriyi indirin (CC BY-SA 4.0, ayrıntı: data/duygu_film/README.md):
+#   python3 scripts/duygu_film_indir.py
+# Çalıştır (depo kökünden): turk run examples/duygu_film.turk
+
+kullan dosya
+
+uzunluk = 128
+sozluk = 8000
+
+# Kaydedilmiş bir CSV'deki yorumları tek tek tahmin eder. Yorumların %71'i olumlu
+# olduğu için doğruluğun yanında iki sınıfın ortalama doğruluğu da ölçülür.
+işlev sina(yol) {
+    olumlu_sayi = 0
+    olumlu_dogru = 0
+    olumsuz_sayi = 0
+    olumsuz_dogru = 0
+    her satir için dosya.satirlar(yol) {
+        eğer satir.biter(",olumlu") {
+            olumlu_sayi = olumlu_sayi + 1
+            eğer tahmin_metin(satir.degistir(",olumlu", "").degistir("\"", "")).icerir("→ olumlu (%") {
+                olumlu_dogru = olumlu_dogru + 1
+            }
+        } değilse eğer satir.biter(",olumsuz") {
+            olumsuz_sayi = olumsuz_sayi + 1
+            eğer tahmin_metin(satir.degistir(",olumsuz", "").degistir("\"", "")).icerir("→ olumsuz (%") {
+                olumsuz_dogru = olumsuz_dogru + 1
+            }
+        }
+    }
+    eğer olumlu_sayi == 0 veya olumsuz_sayi == 0 {
+        yazdir(yol, "içinde iki sınıftan da yorum yok; önce indirme betiğini çalıştırın")
+        döndür yok
+    }
+    olumlu = 100 * olumlu_dogru / olumlu_sayi
+    olumsuz = 100 * olumsuz_dogru / olumsuz_sayi
+    toplam = 100 * (olumlu_dogru + olumsuz_dogru) / (olumlu_sayi + olumsuz_sayi)
+    yazdir(yol)
+    yazdir("  doğruluk        : %", yuvarla(toplam, 1))
+    yazdir("  olumlu / olumsuz: %", yuvarla(olumlu, 1), "/ %", yuvarla(olumsuz, 1))
+    yazdir("  dengeli doğruluk: %", yuvarla((olumlu + olumsuz) / 2, 1))
+}
+
+tohum(42)
+metin_veri_yukle("data/duygu_film/egitim.csv", sozluk=sozluk, uzunluk=uzunluk)
+
+model_olustur()
+katman_ekle(gommeli(kelime=sozluk, boyut=32, sekans=uzunluk))
+katman_ekle(lstm(giris=32, gizli=64, sekans=uzunluk))
+katman_ekle(yogun(64, 1, "sigmoid"))
+derle(adam(0.001), ikili_capraz_entropi, cihaz=paralel)
+
+egit(3, 64)
+
+# Ayarlar doğrulama kümesiyle seçildi; test kümesi yalnız sonucu bildirmek içindir
+sina("data/duygu_film/dogrulama.csv")
+sina("data/duygu_film/test.csv")

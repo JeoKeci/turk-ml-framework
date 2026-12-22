@@ -50,7 +50,7 @@ Bu vizyon doğrultusunda, TÜRK projesi yalnızca bir dil veya kütüphane deği
 | Vizyon | Bugün çalışan | Henüz olmayan |
 |--------|---------------|---------------|
 | Kendi dilimizle geliştirme | İşlev, yapı, isteğe bağlı tip, modül, hata yakalama; denetleyici, biçimlendirici, VS Code eklentisi | Dil sunucusu (LSP), paket yöneticisi |
-| Kendi yapay zekamızı kendi dilimizle eğitmek | `.turk` ile baştan sona eğitilen sınıflandırıcılar (XOR, MNIST, küçük bir duygu modeli) | Gerçek Türkçe veriyle eğitilmiş model, metin üreten dil modeli |
+| Kendi yapay zekamızı kendi dilimizle eğitmek | `.turk` ile baştan sona eğitilen sınıflandırıcılar (XOR, MNIST, gerçek film yorumlarıyla duygu modeli) | Metin üreten dil modeli |
 | Topluluk odaklı erişim | `pip` ve `cargo` paketleri, Türkçe dersler, kurulum istemeyen tarayıcı demosu | VS Code Marketplace yayını, macOS ikilisi |
 
 ## 🌟 Kanıtlanmış yetenekler
@@ -63,6 +63,7 @@ Bu tabloda yalnız bugün çalışan ve nasıl sınandığı belli olan yetenekl
 | **`turk denetle` ve `turk bicimle`**: eğitmeden katman, veri, ad ve tip denetimi; tek biçim | CI çalışan bütün örnekleri denetler |
 | **Katmanlar**: yoğun, evrişim (1D / 2D), gömme, RNN / LSTM / GRU, öz-dikkat, dropout, batch norm | Sonlu fark gradyan testleri; XOR ve MNIST eğitimi |
 | **MNIST**: 5.000 örnekle yoğun ağ %93,7, CNN %87 doğrulama doğruluğu | 22 Aralık 2026'da 4 çekirdekli Linux makinede ölçüldü, eğitim 2 ve 6 saniye |
+| **Gerçek Türkçe metin**: 60.409 film yorumuyla eğitilen LSTM, görmediği 8.934 yorumda %83,5 doğruluk (hep «olumlu» demek %71,0; klasik TF-IDF yöntemi %85,0) | [`examples/duygu_film.turk`](examples/duygu_film.turk), üç koşunun ortalaması; [veri, lisans ve ayrıntılar](data/duygu_film/README.md) |
 | **ONNX dışa aktarma** | 12 model ONNX Runtime ile karşılaştırılır (`scripts/onnx_dogrula.py`); en büyük fark 3,5 × 10⁻⁷ |
 | **GPU** (`gpu` özelliği, wgpu) | Testler yazılımsal Vulkan ile koşar; RX 6600 ölçümleri [docs/performans.md](docs/performans.md) içinde |
 | **Tarayıcıda eğitim** (Playground, web Kokpit) | WASM derlemesi CI'da; sayfaların yardımcı kodu JS testleriyle |
@@ -70,9 +71,10 @@ Bu tabloda yalnız bugün çalışan ve nasıl sınandığı belli olan yetenekl
 
 **Bilinen sınırlar**
 
-- Duygu modeli bir gösterimdir. Kalıplarla üretilmiş yorumlarda eğitilip eğitimde görmediği 160 elle
-  yazılmış yorumda sınandığında doğruluğu ortalama **%50,3**, yani yazı tura düzeyindedir. Sorun
-  veridir; gerçek Türkçe veri işi [#57](https://github.com/SphereXLabs/turk-ml-framework/issues/57)'dedir.
+- Film yorumu modeli olumsuz yorumların yalnız %65,9'unu doğru bilir ve basit bir klasik yöntemi henüz geçmez.
+- Depodaki 600 yorumluk küçük duygu örneği bir gösterimdir. Kalıplarla üretilmiş yorumlarda eğitilip
+  eğitimde görmediği 160 elle yazılmış yorumda sınandığında doğruluğu ortalama **%50,3**, yani yazı
+  tura düzeyindedir.
 - ALPER ve masaüstü asistanı dil modeli değildir. Biri küçük bir niyet sınıflandırıcısı ve bilgi
   kartları, öteki kural tabanlı bir komut asistanıdır; tanımadıkları isteği uydurarak yanıtlamazlar.
 - CUDA yolu gerçek bir NVIDIA kartında henüz doğrulanmadı.
@@ -343,6 +345,7 @@ Rastgele ayrılan doğrulama kümesinde doğruluk ortalama %87 dolayındadır. B
 600 yorumun 440'ı kalıplardan üretildiği için aynı kalıplar hem eğitimde hem doğrulamada bulunur.
 Modelin görmediği elle yazılmış yorumlarda doğruluk %50,3'tür (10 koşunun ortalaması). Bu örnek
 Türkçe metin hattının nasıl çalıştığını gösterir; gerçek yorumları sınıflandırmak için kullanmayın.
+Gerçek yorumlarla eğitilen sürüm: [`examples/duygu_film.turk`](examples/duygu_film.turk).
 Öz-dikkat sürümü: `examples/duygu_dikkat.turk`.
 
 ### MNIST Sınıflandırıcı

@@ -56,7 +56,10 @@ Thumbs.db
 *.db
 
 # Büyük / yerel veri ve model ağırlıkları
-/data/
+/data/*
+!/data/duygu_film/
+/data/duygu_film/*
+!/data/duygu_film/README.md
 *.h5
 *.pth
 *.pt

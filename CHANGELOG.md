@@ -459,6 +459,11 @@ Son yayımlanan sürüm [0.4.0]'dır.
   nokta) atılıyor; «.», «..», «./src», «../x» olduğu gibi kalıyor. Listeleme başarısızsa yanıt
   «Dizini listeleyemedim» diyor. Testler: `dosya_listele_nokta_yolunu_korur`,
   `dosya_listele_hatasi_hazir_diye_yorumlanmaz`.
+- **Kokpit: sistem ölçümleri arayüzü bekletmiyor** — Bellek, CPU, disk G/Ç (bütün süreç
+  listesinin taranmasıyla) ve disk doluluğu ölçümleri her karede arayüz iş parçacığında
+  yapılıyordu; Windows denemesinde işlemci %100'deyken Kokpit tıklamalara geç yanıt verdi.
+  Artık ölçümler `turk-telemetri` iş parçacığında yapılıyor, arayüz yalnız son değeri
+  kopyalıyor. Test: `telemetri_arka_planda_dolar`.
 - **Kokpit: yerine yenisi gelen onay isteği sohbette söyleniyor** — Asistan aynı anda yalnız bir
   onay isteği tutar; yeni istek eskisini iptal ediyor, bunu yalnız denetim kaydına yazıyordu.
   Windows denemesinde önceki istek (cargo check) sohbette hiçbir not olmadan düştü. Artık yeni

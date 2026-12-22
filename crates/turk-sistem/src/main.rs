@@ -118,6 +118,86 @@ fn disk_io_guncelle(sistem: &mut System, olcum: &mut DiskIoOlcum) -> (f32, f32) 
     (olcum.okuma_mbps, olcum.yazma_mbps)
 }
 
+/// Arka plandaki ölçüm iş parçacığının son ölçümü; arayüz yalnız bunu kopyalar.
+#[derive(Debug, Clone, Default)]
+struct TelemetriOrnek {
+    cpu_oran: f32,
+    ram_oran: f32,
+    ram_gb: f32,
+    ram_toplam_gb: f32,
+    disk_oran: Option<f32>,
+    okuma_mbps: f32,
+    yazma_mbps: f32,
+    uptime: Option<String>,
+}
+
+/// Ölçüm döngüsünün adımı. Ölçümlerin kendi aralıkları var (CPU, disk G/Ç ve açık kalma süresi
+/// 1 sn, disk doluluğu 2 sn); döngü bunlardan sık döner.
+const TELEMETRI_ADIMI: Duration = Duration::from_millis(250);
+
+/// Sistem ölçümlerini (bellek, CPU, süreç listesi üzerinden disk G/Ç, disk listesi) arayüz iş
+/// parçacığının dışında yapar. Bu ölçümler her karede arayüzde yapılıyordu; Windows'ta süreç
+/// listesini taramak işlemci doluyken onlarca milisaniye sürebiliyor ve o sürede Kokpit
+/// tıklamalara yanıt vermiyordu. İş parçacığı süreç bitince kendiliğinden biter.
+fn telemetri_baslat() -> Arc<Mutex<TelemetriOrnek>> {
+    let paylasim = Arc::new(Mutex::new(TelemetriOrnek::default()));
+    let yazilan = Arc::clone(&paylasim);
+    let baslat = thread::Builder::new()
+        .name("turk-telemetri".into())
+        .spawn(move || {
+            let mut sistem = System::new_with_specifics(
+                RefreshKind::new()
+                    .with_memory(MemoryRefreshKind::everything())
+                    .with_processes(ProcessRefreshKind::new().with_disk_usage()),
+            );
+            let mut disk_io = DiskIoOlcum::default();
+            let mut son_uptime: Option<Instant> = None;
+            let mut son_disk: Option<Instant> = None;
+            loop {
+                // Arayüz kapandıysa (yalnız bu iş parçacığı tutuyorsa) dur.
+                if Arc::strong_count(&yazilan) == 1 {
+                    break;
+                }
+                sistem.refresh_memory();
+                let toplam = sistem.total_memory() as f64;
+                let kullanilan = sistem.used_memory() as f64;
+                let cpu = cpu_kullanim_guncelle();
+                let (okuma, yazma) = disk_io_guncelle(&mut sistem, &mut disk_io);
+                let uptime =
+                    (son_uptime.is_none_or(|t| t.elapsed() >= CPU_OLCUM_ARALIGI)).then(|| {
+                        son_uptime = Some(Instant::now());
+                        uptime_metni()
+                    });
+                let disk =
+                    (son_disk.is_none_or(|t| t.elapsed() >= Duration::from_secs(2))).then(|| {
+                        son_disk = Some(Instant::now());
+                        ana_disk_yuzdesi()
+                    });
+                if let Ok(mut o) = yazilan.lock() {
+                    if toplam > 0.0 {
+                        o.ram_toplam_gb = (toplam / (1024.0 * 1024.0 * 1024.0)) as f32;
+                        o.ram_gb = (kullanilan / (1024.0 * 1024.0 * 1024.0)) as f32;
+                        o.ram_oran = ((kullanilan / toplam) as f32).clamp(0.0, 1.0);
+                    }
+                    o.cpu_oran = (cpu / 100.0).clamp(0.0, 1.0);
+                    o.okuma_mbps = okuma;
+                    o.yazma_mbps = yazma;
+                    if let Some(u) = uptime {
+                        o.uptime = Some(u);
+                    }
+                    if let Some(d) = disk {
+                        o.disk_oran = d;
+                    }
+                }
+                thread::sleep(TELEMETRI_ADIMI);
+            }
+        });
+    if let Err(e) = baslat {
+        log::warn!("Telemetri iş parçacığı başlatılamadı: {e}");
+    }
+    paylasim
+}
+
 // ── Rezonans dalga motoru ─────────────────────────────────────────────────────
 
 fn catmull_rom(
@@ -282,7 +362,8 @@ struct TurkSistemGui {
     turk_rx: Option<Receiver<TurkSinyal>>,
     dalga_fazi: f32,
 
-    sistem_bilgisi: System,
+    /// Arka plandaki ölçüm iş parçacığının son ölçümü (`telemetri_baslat`)
+    telemetri: Arc<Mutex<TelemetriOrnek>>,
     os_ad: String,
     cpu_kullanim: f32,
     ram_kullanim_oran: f32,
@@ -291,8 +372,6 @@ struct TurkSistemGui {
     disk_kullanim_oran: Option<f32>,
     disk_io: DiskIoOlcum,
     uptime_metin: String,
-    son_cpu_olcumu: Instant,
-    son_disk_olcumu: Instant,
 
     // Sesli komut (STT)
     kulak: Option<Kulak>,
@@ -379,13 +458,6 @@ fn bolge_indeksi(h: TurHedefi) -> usize {
 
 impl TurkSistemGui {
     fn yeni(ayarlar: Ayarlar) -> Self {
-        let mut sistem_bilgisi = System::new_with_specifics(
-            RefreshKind::new()
-                .with_memory(MemoryRefreshKind::everything())
-                .with_processes(ProcessRefreshKind::new().with_disk_usage()),
-        );
-        sistem_bilgisi.refresh_memory();
-
         let sohbet = Arc::new(Mutex::new(vec![(
             "TÜRK".into(),
             "Merhaba. Sistem durumu, dosya listeleme, not alma, proje kontrol veya sesli komut (🎙️) için yazabilirsin.".into(),
@@ -425,7 +497,7 @@ impl TurkSistemGui {
             bekleyen_komutlar: VecDeque::new(),
             turk_rx: None,
             dalga_fazi: 0.0,
-            sistem_bilgisi,
+            telemetri: telemetri_baslat(),
             os_ad: System::name().unwrap_or_else(|| "Bilinmiyor".into()),
             cpu_kullanim: 0.0,
             ram_kullanim_oran: 0.0,
@@ -434,8 +506,6 @@ impl TurkSistemGui {
             disk_kullanim_oran: None,
             disk_io: DiskIoOlcum::default(),
             uptime_metin: uptime_metni(),
-            son_cpu_olcumu: Instant::now(),
-            son_disk_olcumu: Instant::now(),
             kulak: None,
             ses_dinliyor: false,
             ses_ceviriyor: false,
@@ -1333,28 +1403,21 @@ impl TurkSistemGui {
         }
     }
 
+    /// Her karede yalnız arka plan ölçümünün son değerini kopyalar; ölçüm burada yapılmaz.
     fn telemetri_guncelle(&mut self) {
-        self.sistem_bilgisi.refresh_memory();
-        let toplam_bytes = self.sistem_bilgisi.total_memory() as f64;
-        let kullanilan_bytes = self.sistem_bilgisi.used_memory() as f64;
-        if toplam_bytes > 0.0 {
-            self.ram_toplam_gb = (toplam_bytes / (1024.0 * 1024.0 * 1024.0)) as f32;
-            self.ram_kullanim_gb = (kullanilan_bytes / (1024.0 * 1024.0 * 1024.0)) as f32;
-            self.ram_kullanim_oran = ((kullanilan_bytes / toplam_bytes) as f32).clamp(0.0, 1.0);
-        }
-
-        let cpu_yuku = cpu_kullanim_guncelle();
-        self.cpu_kullanim = (cpu_yuku / 100.0).clamp(0.0, 1.0);
-        if self.son_cpu_olcumu.elapsed() >= CPU_OLCUM_ARALIGI {
-            self.son_cpu_olcumu = Instant::now();
-            self.uptime_metin = uptime_metni();
-        }
-
-        disk_io_guncelle(&mut self.sistem_bilgisi, &mut self.disk_io);
-
-        if self.son_disk_olcumu.elapsed() >= Duration::from_secs(2) {
-            self.disk_kullanim_oran = ana_disk_yuzdesi();
-            self.son_disk_olcumu = Instant::now();
+        let ornek = match self.telemetri.lock() {
+            Ok(o) => o.clone(),
+            Err(_) => return,
+        };
+        self.ram_toplam_gb = ornek.ram_toplam_gb;
+        self.ram_kullanim_gb = ornek.ram_gb;
+        self.ram_kullanim_oran = ornek.ram_oran;
+        self.cpu_kullanim = ornek.cpu_oran;
+        self.disk_io.okuma_mbps = ornek.okuma_mbps;
+        self.disk_io.yazma_mbps = ornek.yazma_mbps;
+        self.disk_kullanim_oran = ornek.disk_oran;
+        if let Some(u) = ornek.uptime {
+            self.uptime_metin = u;
         }
 
         if self.vekil_otonom_mod && self.vekil_sonraki_tarama_kalan() <= 0.0 {
@@ -1442,6 +1505,23 @@ fn sohbet_uyarisini_kapat(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Ölçümler arka planda yapılır: arayüz hiçbir ölçüm yapmadan dolu bir örnek okur.
+    #[test]
+    fn telemetri_arka_planda_dolar() {
+        let paylasim = telemetri_baslat();
+        let bitis = Instant::now() + Duration::from_secs(5);
+        let ornek = loop {
+            let o = paylasim.lock().unwrap().clone();
+            if (o.ram_toplam_gb > 0.0 && o.uptime.is_some()) || Instant::now() > bitis {
+                break o;
+            }
+            thread::sleep(Duration::from_millis(50));
+        };
+        assert!(ornek.ram_toplam_gb > 0.0, "{ornek:?}");
+        assert!((0.0..=1.0).contains(&ornek.ram_oran), "{ornek:?}");
+        assert!(ornek.uptime.is_some(), "{ornek:?}");
+    }
 
     #[test]
     fn eski_yuk_uyarisi_yerinde_kapanir() {

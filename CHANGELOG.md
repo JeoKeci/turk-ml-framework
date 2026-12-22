@@ -35,6 +35,8 @@ Son yayımlanan sürüm [0.5.0]'dır.
   değişikliklerinin durduğunu ve yedeklerin yerini söyler.
 - **Kokpit: Windows satır sonları bozulmuyor** — kod ekleme, yorum temizliği ve otomatik onarım
   dokunmadığı satırların `CRLF` / `LF` sonunu korur.
+- `turk` çıktısı dosyaya ya da boruya yönlendirilince renk kodları yazılmıyor. `yazdir` çıktısı
+  olduğu gibi kalır.
 - Kokpit'in hafıza dosyası atomik yazılıyor; yazma yarıda kesilirse eski dosya sağlam kalır.
 
 ### Removed

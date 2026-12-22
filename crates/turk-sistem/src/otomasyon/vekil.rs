@@ -245,7 +245,7 @@ async fn vekil_dongusu(tx: mpsc::Sender<VekilOlay>, mut rx_komut: mpsc::Receiver
 
                 // TÜRK'ün kendi işi (onaylanan cargo check, açılış) kullanıcının uygulamalarını
                 // kapatma önerisi doğurmasın: kendi süreç ağacımızın payı düşülür.
-                let cpu = (cpu_ortalama(&sys) - kendi_agaci_cpu(&sys)).max(0.0);
+                let cpu = (cpu_ortalama(&sys) - kendi_alt_surecleri_cpu(&sys)).max(0.0);
                 let ram = ram_yuzde(&sys);
                 let disk = ana_disk_yuzde();
                 let (asildi, surec_onerilir) = yuk_karari(cpu, ram, disk);
@@ -310,16 +310,28 @@ impl YukSayaci {
     }
 }
 
-/// TÜRK'ün kendi süreci ve onun başlattığı alt süreçlerin (cargo, rustc…) toplam CPU'su,
-/// toplam kapasitenin yüzdesi olarak.
-fn kendi_agaci_cpu(sys: &System) -> f32 {
+/// TÜRK'ün başlattığı alt süreçlerin (cargo, rustc…) toplam CPU'su, toplam kapasitenin yüzdesi
+/// olarak. Kokpit sürecinin kendisi sayılmaz: Windows denemesinde işlemci 36 sn %100'deyken
+/// Kokpit'in kendi payı (~%12) düşülünce yük %90 eşiğinin altında kaldı ve uyarı hiç gelmedi.
+/// Makine doluysa Kokpit'in çizim yükü de o doluluğun parçasıdır.
+fn kendi_alt_surecleri_cpu(sys: &System) -> f32 {
     let cekirdek = sys.cpus().len().max(1) as f32;
     let surecler: Vec<(u32, Option<u32>, f32)> = sys
         .processes()
         .iter()
         .map(|(pid, p)| (pid.as_u32(), p.parent().map(Pid::as_u32), p.cpu_usage()))
         .collect();
-    agac_cpu(&surecler, std::process::id()) / cekirdek
+    alt_agac_cpu(&surecler, std::process::id()) / cekirdek
+}
+
+/// `kok`un torunlarının CPU toplamı; `kok`un kendisi hariç.
+fn alt_agac_cpu(surecler: &[(u32, Option<u32>, f32)], kok: u32) -> f32 {
+    let kendi: f32 = surecler
+        .iter()
+        .filter(|(pid, _, _)| *pid == kok)
+        .map(|(_, _, cpu)| cpu)
+        .sum();
+    (agac_cpu(surecler, kok) - kendi).max(0.0)
 }
 
 /// `kok` ve torunlarının CPU toplamı. Girdi (pid, ebeveyn, cpu); döngüye karşı korumalı.
@@ -540,10 +552,10 @@ fn surec_olcumleri() -> (Vec<SurecOlcumu>, Darbogaz) {
             ram: (proc.memory() as f64 / toplam_ram * 100.0) as f32,
         })
         .collect();
-    // Vekil döngüsündeki gibi TÜRK'ün kendi ağacının (cargo, rustc…) payı düşülür: yoksa
+    // Vekil döngüsündeki gibi TÜRK'ün alt süreçlerinin (cargo, rustc…) payı düşülür: yoksa
     // bellek alarmı sırasında süren bir derleme darboğazı işlemci gösterip bellek
     // adaylarını eler.
-    let cpu = (cpu_ortalama(&sys) - kendi_agaci_cpu(&sys)).max(0.0);
+    let cpu = (cpu_ortalama(&sys) - kendi_alt_surecleri_cpu(&sys)).max(0.0);
     (olcumler, darbogaz(cpu, ram_yuzde(&sys)))
 }
 
@@ -838,6 +850,13 @@ mod tests {
             "kullanıcının uygulaması ayrı"
         );
         assert_eq!(agac_cpu(&surecler, 500), 14.0, "döngü sonsuza gitmez");
+        // Vekil yalnız alt süreçleri düşer: Kokpit'in kendi payı (5) yükten çıkarılmaz.
+        assert_eq!(
+            alt_agac_cpu(&surecler, 100),
+            260.0,
+            "cargo + iki rustc, turk hariç"
+        );
+        assert_eq!(alt_agac_cpu(&surecler, 999), 0.0, "bilinmeyen kök");
         assert_eq!(agac_cpu(&surecler, 999), 0.0);
     }
 
@@ -869,7 +888,7 @@ mod tests {
             std::thread::sleep(Duration::from_millis(500));
             sys.refresh_cpu();
             sys.refresh_processes_specifics(ProcessRefreshKind::new().with_cpu());
-            pay = pay.max(kendi_agaci_cpu(&sys));
+            pay = pay.max(kendi_alt_surecleri_cpu(&sys));
             if pay >= 50.0 / cekirdek {
                 break;
             }

@@ -741,7 +741,8 @@ sozluk_kaydet("duygu_sozluk.json")
 
 Tam örnekler: [`examples/duygu_analizi.turk`](../examples/duygu_analizi.turk) (LSTM) ve
 [`examples/duygu_dikkat.turk`](../examples/duygu_dikkat.turk) (öz-dikkat). Veri seti:
-[`examples/veri/`](../examples/veri/README.md).
+[`examples/veri/`](../examples/veri/README.md). Gerçek film yorumlarıyla:
+[`examples/duygu_film.turk`](../examples/duygu_film.turk).
 
 ## Aktivasyonlar
 

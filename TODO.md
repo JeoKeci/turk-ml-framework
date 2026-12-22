@@ -12,7 +12,8 @@ sürümü değildir ([ADR 0001](docs/adr/0001-yol-haritasi-ve-crate-surumleri.md
 - **Katman genişletme:** Conv2D, MaxPool2D, Flatten, BatchNorm; MNIST CNN örneği;
   ONNX JSON dışa aktarma; Python paketi; Model Zoo; GUI; WASM demosu.
 - **Faz 3 — Türkçe NLP:** RNN / LSTM / GRU, tek başlıklı öz-dikkat, Türkçe BPE
-  tokenizer, 600 yorumluk duygu veri seti (0.5.0 ile yayımlandı).
+  tokenizer, 600 yorumluk duygu veri seti (0.5.0 ile yayımlandı); 60 bin gerçek film
+  yorumuyla eğitilip sabit test kümesinde ölçülen örnek (#57).
 - **Donanım:** paralel CPU, CUDA (cuBLAS), taşınabilir GPU (wgpu: Vulkan / DX12 /
   Metal) ile çarpım, çıkarım ve eğitim; RX 6600'de ölçüldü.
 - **0.7.0–0.7.3 — Gerçek bir dil:** lexer ve parser, model/katman/veri değerleri,

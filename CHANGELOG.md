@@ -12,6 +12,24 @@ Son yayımlanan sürüm [0.5.0]'dır.
 
 ## [Unreleased]
 
+### Added
+
+- **Gerçek Türkçe veriyle duygu analizi örneği (#57)** — `examples/duygu_film.turk`, SentiTurca film
+  yorumlarıyla (60.409 eğitim) eğitilir ve sabit test kümesinde %83,5 doğruluk, %78,3 dengeli
+  doğruluk verir. Veri (CC BY-SA 4.0) depoda değildir; `scripts/duygu_film_indir.py` sabit sürümü
+  indirip özetini doğrular. Kaynak, kıyaslar ve bilinen kusurlar: `data/duygu_film/README.md`.
+
+### Changed
+
+- **Alt-sözcük (BPE) sözlüğü çok daha hızlı öğreniliyor** — çift sayıları her birleştirmede baştan
+  sayılmıyor, yalnız değişen sözcüklerde güncelleniyor. 8.905 yorum ve 2.000 birimle
+  `metin_veri_yukle` 94 saniyeden 2,4 saniyeye indi; öğrenilen sözlük aynı.
+
+### Fixed
+
+- `turk check`, `tahmin_metin(...)` sonucunda metin yöntemi çağıran betikleri artık «yok değerinin
+  yöntemi yok» diye reddetmiyor.
+
 ## [0.5.0] — 2026-12-23
 
 crates.io ve PyPI'daki ilk sürüm (`turk-ml`).

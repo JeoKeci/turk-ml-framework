@@ -27,4 +27,5 @@ kalıplar iki kümeye de düştüğü için bu sayı iyimserdir: yalnız üretil
 160 elle yazılmış yorumda sınanan modelin doğruluğu ortalama **%50,3**'tür (10 koşu).
 
 Veri seti küçüktür ve gösterim amaçlıdır; gerçek bir duygu analizi modeli için
-binlerce gerçek yorum gerekir.
+binlerce gerçek yorum gerekir. 60 bin gerçek film yorumuyla eğitilen örnek:
+[`examples/duygu_film.turk`](../duygu_film.turk), verisi [`data/duygu_film/`](../../data/duygu_film/README.md).

@@ -36,6 +36,9 @@ jobs:
 
       - name: Playground & Kokpit HTML Kopyala
         run: |
+          # target/ önbellekten boş klasörlerle gelebilir; vendor/ zaten varsa
+          # cp -a dosyaları vendor/vendor/ altına koyar ve sayfalar açılmaz
+          rm -rf target/doc/playground target/doc/kokpit
           mkdir -p target/doc/playground target/doc/kokpit
           cp playground/index.html target/doc/playground/index.html
           cp -a playground/vendor target/doc/playground/vendor
@@ -49,6 +52,19 @@ jobs:
           rm -f target/doc/playground/pkg/.gitignore
           # Kokpit ../playground/pkg üzerinden aynı WASM paketini kullanır
           touch target/doc/.nojekyll
+
+      - name: Sayfaların kullandığı dosyalar yerinde mi?
+        run: |
+          eksik=0
+          for sayfa in playground kokpit; do
+            cd "$GITHUB_WORKSPACE/target/doc/$sayfa"
+            yollar=$(grep -oE '<script src="[^"]+"|(from|import\() ?"\.[^"]+"' index.html | cut -d'"' -f2 | grep -v '^http')
+            [ -n "$yollar" ] || { echo "::error::$sayfa/index.html içinde yerel dosya yolu bulunamadı"; eksik=1; }
+            for yol in $yollar; do
+              [ -s "$yol" ] || { echo "::error::$sayfa/index.html → $yol yok"; eksik=1; }
+            done
+          done
+          exit $eksik
 
       - name: GitHub Pages'e Yükle
         if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master'

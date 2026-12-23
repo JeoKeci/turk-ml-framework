@@ -17,6 +17,9 @@ Son yayımlanan sürüm [0.5.1]'dir.
 - `examples/xor.turk` ve Ders 1, `f32` ile kurulan `turk` komutunda XOR'u öğrenemiyordu: küçük
   `relu` ağı bazı başlangıç ağırlıklarında takılıyordu. Örnekler artık `tanh` kullanır; sonuçları
   `f32` ve `f64` derlemelerinde sınanır.
+- Playground ve web Kokpit (ALPER) yayında açılmıyordu: iş akışı Chart.js'i önbellekten gelen
+  klasör yüzünden yanlış yere kopyalıyordu. Sayfaların kullandığı bir dosya eksikse yayın artık
+  durur.
 
 ## [0.5.1] — 2026-12-23
 

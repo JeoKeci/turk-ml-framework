@@ -782,10 +782,11 @@ ya da `derle(adam, ogrenme_orani=0.01)`.
 
 ```turk
 # XOR — examples/xor.turk
+tohum(42)  # her çalıştırmada aynı sonuç
 model_olustur()
-katman_ekle(yogun(2, 8, "relu"))
+katman_ekle(yogun(2, 8, "tanh"))
 katman_ekle(yogun(8, 1, "sigmoid"))
-derle(adam(0.01), ikili_capraz_entropi())
+derle(adam(0.05), ikili_capraz_entropi())
 veri_yukle("xor")
 egit(200, 4)
 model_bilgisi()

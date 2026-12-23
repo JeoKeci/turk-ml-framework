@@ -12,6 +12,12 @@ Son yayımlanan sürüm [0.5.1]'dir.
 
 ## [Unreleased]
 
+### Fixed
+
+- `examples/xor.turk` ve Ders 1, `f32` ile kurulan `turk` komutunda XOR'u öğrenemiyordu: küçük
+  `relu` ağı bazı başlangıç ağırlıklarında takılıyordu. Örnekler artık `tanh` kullanır; sonuçları
+  `f32` ve `f64` derlemelerinde sınanır.
+
 ## [0.5.1] — 2026-12-23
 
 Gerçek Türkçe veriyle eğitilen örnek, çok daha hızlı sözlük eğitimi ve 0.5.0'ın gerçek

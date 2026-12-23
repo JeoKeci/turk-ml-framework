@@ -4,7 +4,7 @@
 tohum(42)  # her çalıştırmada aynı sonuç
 
 model_olustur()
-katman_ekle(yogun(2, 8, "relu"))
+katman_ekle(yogun(2, 8, "tanh"))
 katman_ekle(yogun(8, 1, "sigmoid"))
 derle(adam(0.05), ikili_capraz_entropi())
 

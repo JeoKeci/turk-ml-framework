@@ -356,7 +356,7 @@ fn xor_dsl() -> &'static str {
     r#"tohum(42)
 veri_yukle("xor")
 model_olustur()
-katman_ekle(yogun(2, 8, "relu"))
+katman_ekle(yogun(2, 8, "tanh"))
 katman_ekle(yogun(8, 1, "sigmoid"))
 derle(adam, loss=mse, ogrenme_orani=0.05)
 model_bilgisi()

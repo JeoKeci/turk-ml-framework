@@ -731,7 +731,7 @@ export const HINTS = [
 ];
 
 export const ENGINE_PRESETS = {
-  xor: "tohum(42)\nveri_yukle(\"xor\")\nmodel_olustur()\nkatman_ekle(yogun(2, 8, \"relu\"))\nkatman_ekle(yogun(8, 1, \"sigmoid\"))\nderle(adam, loss=mse, ogrenme_orani=0.05)\nmodel_bilgisi()\negit(120, 4)\n",
+  xor: "tohum(42)\nveri_yukle(\"xor\")\nmodel_olustur()\nkatman_ekle(yogun(2, 8, \"tanh\"))\nkatman_ekle(yogun(8, 1, \"sigmoid\"))\nderle(adam, loss=mse, ogrenme_orani=0.05)\nmodel_bilgisi()\negit(120, 4)\n",
   mlp: "tohum(42)\nveri_yukle(\"kume\", bolme=0.25)\nmodel_olustur()\nkatman_ekle(yogun(2, 16, \"relu\"))\nkatman_ekle(batch_norm(16))\nkatman_ekle(yogun(16, 8, \"relu\"))\nkatman_ekle(dropout(0.1))\nkatman_ekle(yogun(8, 4, \"relu\"))\nkatman_ekle(yogun(4, 1, \"sigmoid\"))\nderle(adam, loss=mse, ogrenme_orani=0.03)\nmodel_bilgisi()\negit(200, 4, sabir=25, min_delta=0.0001)\n",
   binary: "tohum(42)\nveri_yukle(\"kume\", bolme=0.2)\nmodel_olustur()\nkatman_ekle(yogun(2, 12, \"relu\"))\nkatman_ekle(dropout(0.05))\nkatman_ekle(yogun(12, 1, \"sigmoid\"))\nderle(adam, loss=mse, ogrenme_orani=0.04)\nmodel_bilgisi()\negit(150, 8)\n",
   custom: "tohum(42)\nveri_yukle(\"xor\")\nmodel_olustur()\nkatman_ekle(yogun(2, 16, \"relu\"))\nkatman_ekle(dropout(0.1))\nkatman_ekle(yogun(16, 8, \"tanh\"))\nkatman_ekle(yogun(8, 1, \"sigmoid\"))\nderle(adam, loss=mse, ogrenme_orani=0.045)\nmodel_bilgisi()\negit(140, 4)\n",

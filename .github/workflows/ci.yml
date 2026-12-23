@@ -104,7 +104,7 @@ jobs:
       # Tek duyarlıklı (f32) derleme de test edilir; yalnızca Linux'ta yeterli
       - name: Test (f32)
         if: runner.os == 'Linux'
-        run: cargo test --locked --features f32 --lib
+        run: cargo test --locked --features f32 --lib --test ornek_xor
       # Repodaki her .turk dosyası denetlenir (uyarılar da hata sayılır);
       # examples/taslak/ planlanan sözdizimidir
       - name: Check .turk examples

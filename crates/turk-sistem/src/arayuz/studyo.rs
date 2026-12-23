@@ -20,9 +20,9 @@ tohum(42)  # her çalıştırmada aynı sonuç
 veri_yukle(\"xor\")
 
 model_olustur()
-katman_ekle(yogun(2, 8, \"relu\"))
+katman_ekle(yogun(2, 8, \"tanh\"))
 katman_ekle(yogun(8, 1, \"sigmoid\"))
-derle(adam(0.01), ikili_capraz_entropi())
+derle(adam(0.05), ikili_capraz_entropi())
 
 egit(200, 4)
 tahmin([[0.0, 0.0], [0.0, 1.0], [1.0, 0.0], [1.0, 1.0]])

@@ -637,6 +637,7 @@
         {
           badges: [{ text: `düşük güven · %${confPct}` }],
           chips: [
+            { label: "Wikipedia ve GitHub'da ara", command: `araştır: ${text}` },
             { label: "Sen kimsin?", command: "sen kimsin" },
             { label: "Sistem durumu", command: "sistem durumu" },
             { label: "ReLU nedir?", command: "relu nedir" },
@@ -862,6 +863,17 @@
       })();
       return kbLoadPromise;
     }
+    /** `terim` metinde ayrı bir sözcük mü? «neresi» içindeki «ner» sayılmaz, «ner'i» sayılır. */
+    function kelimeGecer(metin, terim) {
+      return Boolean(terim) && ` ${metin.replace(/['.]/g, " ")} `.includes(` ${terim.replace(/['.]/g, " ")} `);
+    }
+    /** Sorudaki anlamlı sözcüklerin en az yarısı kartta geçiyor mu? */
+    function kartSoruyuKarsilar(query, art) {
+      const DOLGU = new Set(["ver", "nasil", "nasıl", "nere", "neresi", "nerede", "kim", "hangi", "zaman", "bana", "iyi"]);
+      const soru = tokenizeUnigrams(sanitizeWebQuery(query).replace(/['’]\p{L}+/gu, "")).filter((t) => !DOLGU.has(t));
+      const kart = new Set(tokenizeUnigrams(kbDocText(art)));
+      return soru.length > 0 && soru.filter((t) => kart.has(t)).length * 2 >= soru.length;
+    }
     function searchKnowledgeBank(query, minScore = 0.12) {
       if (!kbReady || !kbArticles.length) return null;
       const qv = vectorize(query, kbVocab).vector;
@@ -873,16 +885,17 @@
       let best = null;
       for (let i = 0; i < kbArticles.length; i++) {
         const score = cosineSim(qv, kbVectors[i]);
+        if (score < minScore || !kartSoruyuKarsilar(query, kbArticles[i])) continue;
         if (!best || score > best.score) best = { score, article: kbArticles[i] };
       }
-      if (!best || best.score < minScore) {
+      if (!best) {
         // başlık/etiket alt dize yedek
         const n = normalizeTr(query);
         for (const art of kbArticles) {
           const title = normalizeTr(art.title);
           const tags = (art.tags || []).map(normalizeTr);
-          if (title && n.includes(title)) return { score: 0.95, article: art };
-          if (tags.some((t) => t.length > 2 && n.includes(t))) return { score: 0.85, article: art };
+          if (kelimeGecer(n, title)) return { score: 0.95, article: art };
+          if (tags.some((t) => t.length > 2 && kelimeGecer(n, t)) && kartSoruyuKarsilar(query, art)) return { score: 0.85, article: art };
         }
         return null;
       }
@@ -978,22 +991,27 @@
       return null;
     }
 
+    /** Süreyi saniyeye çevirir: «1 saat 30 dakika», «bir saatlik», «yirmi beş dk», «sayaç 45». */
     function parseCountdownSeconds(text) {
-      const n = normalizeTr(text);
-      let m = n.match(/(\d+(?:[.,]\d+)?)\s*(saat)/);
-      if (m) return Math.round(Number(String(m[1]).replace(",", ".")) * 3600);
-      m = n.match(/(\d+(?:[.,]\d+)?)\s*(dakika|dk|min)/);
-      if (m) return Math.round(Number(String(m[1]).replace(",", ".")) * 60);
-      m = n.match(/(\d+(?:[.,]\d+)?)\s*(saniye|sn|sec|s)\b/);
-      if (m) return Math.round(Number(String(m[1]).replace(",", ".")));
-      m = n.match(/\b(\d+)\s*m\b/);
-      if (m) return Number(m[1]) * 60;
-      m = n.match(/countdown\s+(\d+)/);
-      if (m) return Number(m[1]);
-      if (/bir\s*dakika/.test(n)) return 60;
-      if (/iki\s*dakika/.test(n)) return 120;
-      if (/pomodoro/.test(n)) return 25 * 60;
-      return null;
+      const SAYILAR = {
+        yarim: 0.5, bir: 1, iki: 2, uc: 3, dort: 4, bes: 5, alti: 6, yedi: 7, sekiz: 8, dokuz: 9,
+        on: 10, yirmi: 20, otuz: 30, kirk: 40, elli: 50, altmis: 60, yetmis: 70, seksen: 80, doksan: 90,
+      };
+      const kelimeler = normalizeTr(String(text || "").replace(/(\d),(\d)/g, "$1.$2")).replace(/ı/g, "i")
+        .replace(/(\d)([a-z])/g, "$1 $2").split(/[\s-]+/);
+      let toplam = 0, sayi = null, birimVar = false;
+      for (const k of kelimeler) {
+        if (/^\d+(\.\d+)?$/.test(k)) { sayi = Number(k); continue; }
+        if (k in SAYILAR) { sayi = (sayi || 0) + SAYILAR[k]; continue; }
+        if (k === "bucuk" && sayi != null) { sayi += 0.5; continue; }
+        const kat = /^saat/.test(k) ? 3600
+          : /^(dakika|dk|min|m$)/.test(k) ? 60
+          : /^(saniye|sn|sec|s$)/.test(k) ? 1 : 0;
+        if (kat && sayi != null) { toplam += sayi * kat; sayi = null; birimVar = true; }
+      }
+      if (birimVar) return Math.round(toplam);
+      if (sayi != null && sayi >= 1) return Math.round(sayi); // birimsiz sayı saniyedir
+      return kelimeler.includes("pomodoro") ? 25 * 60 : null;
     }
     function formatCd(sec) {
       const s = Math.max(0, Math.ceil(sec));
@@ -1081,34 +1099,40 @@
       { re: /(\d+(?:[.,]\d+)?)\s*(kg)\s*(kaç|kac|=|to)?\s*(pound|lb)/i, from: "kg", to: "lb", f: (x) => x * 2.20462 },
       { re: /(\d+(?:[.,]\d+)?)\s*(pound|lb)\s*(kaç|kac|=|to)?\s*(kg)/i, from: "lb", to: "kg", f: (x) => x / 2.20462 },
       { re: /(\d+(?:[.,]\d+)?)\s*(l|litre|liter)\s*(kaç|kac|=|to)?\s*(ml)/i, from: "L", to: "mL", f: (x) => x * 1000 },
-      { re: /(\d+(?:[.,]\d+)?)\s*(°\s*)?(c|celcius|celsius|santigrat|derece)\s*(kaç|kac|=|to)?\s*(f|fahrenheit)?/i, from: "°C", to: "°F", f: (x) => x * 9 / 5 + 32 },
-      { re: /(\d+(?:[.,]\d+)?)\s*(°\s*)?(f|fahrenheit)\s*(kaç|kac|=|to)?\s*(c|celsius|santigrat)?/i, from: "°F", to: "°C", f: (x) => (x - 32) * 5 / 9 },
     ];
+    /** Eşleşen sayının önündeki «-» ya da «eksi»; «10 - 5 km» gibi çıkarmalar sayılmaz. */
+    function sayiIsareti(metin, konum) {
+      const once = metin.slice(0, konum);
+      return /(?:[-−]|(?:^|\s)eksi\s+)$/i.test(once) && !/\d\s*(?:[-−]|eksi\s+)$/i.test(once) ? -1 : 1;
+    }
+    /** Kaynak birim, sayının yanında yazandır: «72 fahrenheit kaç derece» °F → °C. */
+    function convertTemperature(text, hedef) {
+      const t = String(text || "").toLocaleLowerCase("tr-TR");
+      const m = t.match(/(\d+(?:[.,]\d+)?)\s*°?\s*(?:derece\s+)?(fahrenheit|f|celsius|celcius|santigrat|derece|c)(?![a-zçğıöşü])/)
+        || t.match(/(\d+(?:[.,]\d+)?)\s*°?\s*(fahrenheit|celsius|celcius|santigrat|derece)/);
+      if (!m) return null;
+      const f = m[2][0] === "f";
+      const uygun = !hedef || hedef === (f ? "°C" : "°F") ||
+        (hedef === "derece" && (f || t.includes("fahrenheit")));
+      if (!uygun) return null;
+      const x = sayiIsareti(t, m.index) * Number(m[1].replace(",", "."));
+      return f
+        ? { from: "°F", to: "°C", input: x, output: (x - 32) * 5 / 9 }
+        : { from: "°C", to: "°F", input: x, output: x * 9 / 5 + 32 };
+    }
     function convertUnit(text) {
       const t = String(text || "");
       const n = normalizeTr(t);
-      // özel: "36.5 derece kaç fahrenheit"
-      if (/derece/.test(n) && /fahrenheit/.test(n)) {
-        const m = t.match(/(\d+(?:[.,]\d+)?)/);
-        if (m) {
-          const x = Number(m[1].replace(",", "."));
-          return { from: "°C", to: "°F", input: x, output: x * 9 / 5 + 32 };
-        }
-      }
-      if (/fahrenheit/.test(n) && /(celsius|santigrat|\bc\b)/.test(n)) {
-        const m = t.match(/(\d+(?:[.,]\d+)?)/);
-        if (m) {
-          const x = Number(m[1].replace(",", "."));
-          return { from: "°F", to: "°C", input: x, output: (x - 32) * 5 / 9 };
-        }
-      }
       // İstenen hedef satırınkiyle aynı değilse o satır yanlış yanıttır («5 gb kaç tb» → MB)
       const hedef = requestedUnit(t);
+      const sicaklik = convertTemperature(t, hedef);
+      if (sicaklik) return sicaklik;
       for (const row of UNIT_TABLE) {
         if (hedef && row.to !== hedef) continue;
-        const m = t.match(row.re) || n.match(row.re);
+        const kaynak = row.re.test(t) ? t : n;
+        const m = kaynak.match(row.re);
         if (!m) continue;
-        const x = Number(String(m[1]).replace(",", "."));
+        const x = sayiIsareti(kaynak, m.index) * Number(String(m[1]).replace(",", "."));
         if (!Number.isFinite(x)) continue;
         return { from: row.from, to: row.to, input: x, output: row.f(x) };
       }
@@ -1132,16 +1156,14 @@
       if (intent === "sistem_durumu") return /sistem|durum|rapor|surum|bellek/.test(n);
       return true;
     }
-    function shouldWebFallback(classified, text) {
-      if (!classified || classified.intent === "web_arastirma") return false;
-      if (classified.intent === "haber_gundem" || classified.intent === "doviz_kuru") return false;
-      if (isPureGreeting(text)) return false;
-      if (lookupArticle(text)) return false;
+    /** Beynin tanımadığı cümle. Sorulmadan hiçbir siteye gönderilmez. */
+    function bilinmeyenCumle(classified, text) {
+      if (!classified || ["web_arastirma", "haber_gundem", "doviz_kuru"].includes(classified.intent)) return false;
+      if (isPureGreeting(text) || lookupArticle(text)) return false;
       const lowConf = classified.confidence < CONFIDENCE_GATE;
       const mostlyOov = classified.tokenCount > 0 && classified.oovRatio >= 0.55;
       if ((lowConf || mostlyOov) && looksLikeQuestionOrTopic(text)) return true;
-      if (lowConf && mostlyOov && classified.tokenCount >= 2) return true;
-      return false;
+      return lowConf && mostlyOov && classified.tokenCount >= 2;
     }
 
     /**
@@ -1169,7 +1191,7 @@
       let q = String(text || "");
       q = stripWholeTokens(q, [
         "web araştırma", "web arastirma", "web'de ara", "webde ara", "web ara",
-        "bilgi ver", "ne demek", "hakkında bilgi", "hakkinda bilgi",
+        "hakkında bilgi ver", "hakkinda bilgi ver", "bilgi ver", "ne demek", "hakkında bilgi", "hakkinda bilgi",
         "araştırma", "arastirma", "araştır", "arastir",
         "nedir", "kimdir", "anlat", "açıkla", "acikla",
         "hakkında", "hakkinda", "ansiklopedi",
@@ -1434,58 +1456,85 @@
         tz: Intl.DateTimeFormat().resolvedOptions().timeZone || "yerel",
       };
     }
+    /**
+     * Türkçe yazılmış aritmetiği çözer; kod çalıştırmaz. Tanımadığı bir kelime görürse
+     * null döner, böylece «100 dolar kaç eder» hesap sanılmaz.
+     */
     function safeEvalArithmetic(text) {
       const original = String(text || "").trim();
-      let expr = original.toLocaleLowerCase("tr-TR")
-        .replace(/hesapla|kaç eder|kac eder|sonuç|sonuc|eşittir|esittir|matematik/gi, " ")
-        .replace(/karekökü?|karekok(u|ü)?/gi, "sqrt")
-        .replace(/×/g, "*").replace(/÷/g, "/")
-        .replace(/\barti\b|\bartı\b/g, "+").replace(/\beksi\b/g, "-")
-        .replace(/\bcarpi\b|\bçarpı\b|\bcarp\b|\bçarp\b/g, "*")
-        .replace(/\bbolu\b|\bbölü\b|\bbol\b|\bböl\b/g, "/")
-        .replace(/,/g, ".");
+      let t = original.toLocaleLowerCase("tr-TR").replace(/[?!=]/g, " ")
+        .replace(/×/g, "*").replace(/÷/g, "/").replace(/−/g, "-").replace(/(\d),(\d)/g, "$1.$2")
+        .replace(/(\d)\s*x\s*(?=\d)/g, "$1*")
+        .replace(/(\d)['’][a-zçğıöşü]+/g, "$1");
+      // «200'ün yüzde 15'i» / «yüzde 15'i 200'ün»
+      const S = "(\\d+(?:\\.\\d+)?)", EK = "(?:\\s*(?:nin|nın|nun|nün|in|ın|un|ün|si|sı|su|sü|i|ı|u|ü))?";
+      t = t.replace(new RegExp(`${S}${EK}\\s+(?:yüzde\\s*|%\\s*)${S}${EK}(?=\\s|$)`), "($1*$2/100)")
+        .replace(new RegExp(`(?:yüzde\\s*|%\\s*)${S}${EK}\\s+${S}${EK}(?=\\s|$)`), "($2*$1/100)");
+      // «çarp 12 12», «topla 40 60»
+      const once = t.match(/^\s*(?:hesapla\s+)?(topla|çıkar|çarp|böl)\s+(-?\d+(?:\.\d+)?)\s+(?:ile\s+|ve\s+)?(-?\d+(?:\.\d+)?)\s*$/);
+      if (once) t = `${once[2]} ${{ topla: "+", çıkar: "-", çarp: "*", böl: "/" }[once[1]]} (${once[3]})`;
 
-      // Aktivasyon kısayolları: relu(-3), sigmoid(0), tanh(1)
-      const act = expr.match(/^\s*(relu|sigmoid|tanh|softplus)\s*\(\s*([-+]?\d+(?:\.\d+)?)\s*\)\s*$/i);
-      if (act) {
-        const fn = act[1].toLowerCase();
-        const x = Number(act[2]);
-        let value;
-        if (fn === "relu") value = Math.max(0, x);
-        else if (fn === "sigmoid") value = 1 / (1 + Math.exp(-x));
-        else if (fn === "tanh") value = Math.tanh(x);
-        else value = Math.log1p(Math.exp(x));
-        return { expr: `${fn}(${x})`, value, kind: "activation" };
+      const ISLEC = {
+        "artı": "+", arti: "+", eksi: "-", "çarpı": "*", carpi: "*", "çarp": "*", carp: "*",
+        "bölü": "/", bolu: "/", "böl": "/", bol: "/", "üzeri": "^", uzeri: "^", "üssü": "^",
+      };
+      const ISLEV = {
+        relu: (x) => Math.max(0, x), sigmoid: (x) => 1 / (1 + Math.exp(-x)), tanh: Math.tanh,
+        softplus: (x) => Math.log1p(Math.exp(x)), sqrt: Math.sqrt,
+      };
+      const DOLGU = new Set(["hesapla", "hesap", "hesabı", "kaç", "kac", "eder", "yapar", "sonuç", "sonuc",
+        "sonucu", "eşittir", "esittir", "matematik", "aritmetik", "sorusu", "işlemi", "makinesi", "nedir", "ne",
+        "kadar", "lütfen", "bana", "alper"]);
+      const parcalar = [];
+      for (const [p] of t.matchAll(/\d+(?:\.\d+)?|\*\*|[-+*/^()]|[a-zçğıöşüâîû]+|\S/g)) {
+        if (/^\d/.test(p)) parcalar.push(Number(p));
+        else if (/^[-+*/^()]$/.test(p)) parcalar.push(p);
+        else if (p === "**") parcalar.push("^");
+        else if (Object.hasOwn(ISLEC, p)) parcalar.push(ISLEC[p]);
+        else if (/^kare[kg]ök|^karekok/.test(p)) parcalar.push("sqrt");
+        else if (Object.hasOwn(ISLEV, p)) parcalar.push(p);
+        else if (!DOLGU.has(p)) return null;
       }
+      if (!parcalar.some((p) => typeof p === "string" && !"()".includes(p))) return null;
 
-      expr = expr
-        .replace(/\brelu\s*\(\s*([-+]?\d+(?:\.\d+)?)\s*\)/gi, (_, x) => `Math.max(0,${x})`)
-        .replace(/\bsigmoid\s*\(\s*([-+]?\d+(?:\.\d+)?)\s*\)/gi, (_, x) => `(1/(1+Math.exp(-(${x}))))`)
-        .replace(/\btanh\s*\(\s*([-+]?\d+(?:\.\d+)?)\s*\)/gi, (_, x) => `Math.tanh(${x})`)
-        .replace(/\bsoftplus\s*\(\s*([-+]?\d+(?:\.\d+)?)\s*\)/gi, (_, x) => `Math.log1p(Math.exp(${x}))`);
-
-      expr = expr.replace(/[^0-9+\-*/().Mathmaxexptanhlog1p,\s]/gi, " ");
-      // yalnızca güvenli Math.* çağrılarına izin ver
-      expr = expr.replace(/sqrt\s*\(\s*([-+]?\d+(?:\.\d+)?)\s*\)/g, "Math.sqrt($1)");
-      expr = expr.replace(/\s+/g, "");
-      if (!expr || !/\d/.test(expr)) return null;
-      const cleaned = expr
-        .replace(/Math\.(?:sqrt|max|exp|tanh|log1p)\(/g, "")
-        .replace(/[+\-*/().,]/g, "");
-      if (!/^[0-9]*$/.test(cleaned)) return null;
+      let i = 0, derinlik = 0;
+      const hata = () => { throw new Error("ifade"); };
+      const toplam = () => {
+        let v = carpim();
+        while (parcalar[i] === "+" || parcalar[i] === "-") v = parcalar[i++] === "+" ? v + carpim() : v - carpim();
+        return v;
+      };
+      const carpim = () => {
+        let v = isaretli();
+        while (parcalar[i] === "*" || parcalar[i] === "/") v = parcalar[i++] === "*" ? v * isaretli() : v / isaretli();
+        return v;
+      };
+      const isaretli = () => {
+        if (++derinlik > 200) hata();
+        try {
+          if (parcalar[i] === "-") { i++; return -isaretli(); }
+          if (parcalar[i] === "+") { i++; return isaretli(); }
+          const taban = birincil();
+          if (parcalar[i] === "^") { i++; return taban ** isaretli(); }
+          return taban;
+        } finally { derinlik--; }
+      };
+      const birincil = () => {
+        const p = parcalar[i++];
+        if (typeof p === "number") return p;
+        if (p === "(") { const v = toplam(); if (parcalar[i++] !== ")") hata(); return v; }
+        if (typeof p === "string" && Object.hasOwn(ISLEV, p)) {
+          return ISLEV[p](parcalar[i] === "-" ? isaretli() : birincil());
+        }
+        return hata();
+      };
       try {
-        const val = Function(`"use strict"; return (${expr});`)();
-        if (typeof val !== "number" || !Number.isFinite(val)) return null;
-        return { expr: original.replace(/\s+/g, " "), value: val, kind: "arith" };
+        const v = toplam();
+        if (i !== parcalar.length || !Number.isFinite(v)) return null;
+        const islev = typeof parcalar[0] === "string" && parcalar[0] in ISLEV && parcalar[0] !== "sqrt";
+        // 0.1+0.2 gibi kayan nokta artıklarını gösterme
+        return { expr: original.replace(/\s+/g, " "), value: Number(v.toPrecision(15)), kind: islev ? "activation" : "arith" };
       } catch { return null; }
-    }
-    function looksLikeDirectMath(text) {
-      const t = String(text || "").trim();
-      if (!t || t.length > 80) return false;
-      if (/^(relu|sigmoid|tanh|softplus)\s*\(\s*[-+]?\d/i.test(t)) return true;
-      if (/hesapla|kaç eder|karekök|karekok/i.test(t)) return true;
-      // saf ifade: 256 * 128, (3+5)/2, 2^8 değil — * / + -
-      return /^[\d\s+\-*/().]+$/.test(t) && /[+\-*/]/.test(t) && /\d/.test(t);
     }
 
     function extractUserName(text) {
@@ -1722,7 +1771,6 @@
 
     async function handleIntent(intent, confidence, text, meta = {}) {
       const oovNote = meta.oovRatio != null ? ` · OOV %${(meta.oovRatio * 100).toFixed(0)}` : "";
-      const fallbackNote = meta.webFallback ? " · web-düşüş" : "";
       // Rozet güveni = Softmax vektöründeki aynı niyet indeksi (override sonrası senkron)
       const intentIdx = INTENTS.indexOf(intent);
       const probs = meta.probs || pendingSoftmax || [];
@@ -1731,14 +1779,14 @@
         : confidence;
       pendingResolvedIntent = intent;
       const badges = [
-        { text: `[Niyet: ${intent} · Güven: %${(syncedConf * 100).toFixed(1)}${oovNote}${fallbackNote}]` },
+        { text: `[Niyet: ${intent} · Güven: %${(syncedConf * 100).toFixed(1)}${oovNote}]` },
       ];
       memory.push({ role: "user", text, intent, confidence: syncedConf, t: Date.now() });
       let chips = followUpChips(intent);
       const greetName = greetSuffix();
 
       if (intent === "selamlama") {
-        addBubble("bot", `Selam${greetName}!\n\nBen **ALPER v${ALPER_VERSION}** — \`alper_beyin.js\` + turk WASM.\n- **${INTENTS.length} niyet** · 1000+ örnek · ${Object.keys(ARTICLES).length}+ makale\n- Unigram+bigram TF-IDF → MLP \`64→32→${INTENTS.length}\`\n- Harici LLM yok — tamamen tarayıcı içi yerli ağ\n\nNasıl yardımcı olayım?`, { badges, chips });
+        addBubble("bot", `Selam${greetName}!\n\nBen **ALPER v${ALPER_VERSION}** — \`alper_beyin.js\` + turk WASM.\n- **${INTENTS.length} niyet** · 1000+ örnek · ${Object.keys(ARTICLES).length}+ makale\n- Unigram+bigram TF-IDF → MLP \`64→32→${INTENTS.length}\`\n- Harici LLM yok — niyet ağı tarayıcınızda çalışır\n\nNasıl yardımcı olayım?`, { badges, chips });
         setDialogContext(intent, "selamlama");
       } else if (intent === "hal_hatir") {
         addBubble("bot", `Teşekkürler${greetName} — yerel WASM, yorulmam.\n- Beyin: ${brain ? "eğitilmiş" : "yok"}\n- Motor: ${engineRunner ? "yüklü" : "bekliyor"}\n- Profil: **${displayName()}**\n\nSizin gününüz nasıl?`, { badges, chips });
@@ -1783,7 +1831,7 @@
             `3. WASM MLP niyeti seçer (güven skoru)\n` +
             `4. Niyete göre yerel yanıt / döviz / DSL / makale\n` +
             `5. Düşük güvende sizi **Öğret & Yeniden Eğit** alanına yönlendiririm\n\n` +
-            `_Hiçbir mesaj dış LLM’e gitmez._`;
+            `_Hiçbir mesaj dış LLM’e gitmez. «… nedir» ve «araştır …» soruları yerel kartlarda yoksa Wikipedia’da, araştırmalar GitHub’da da aranır._`;
         } else if (/rust|wasm|webassembly/.test(nKim)) {
           body =
             `**Rust / WASM nedir (benim için)?**\n` +
@@ -1950,7 +1998,8 @@
       } else if (intent === "sayac_baslat") {
         const sec = parseCountdownSeconds(text) || 30;
         const clamped = Math.min(Math.max(sec, 1), 60 * 60 * 3);
-        addBubble("bot", `**Geri sayım:** **${clamped} sn**\n- Süre dolunca bip + görsel uyarı`, {
+        const sinirNotu = clamped < sec ? "\n- En uzun süre 3 saat; sayaç 3 saate kuruldu" : "";
+        addBubble("bot", `**Geri sayım:** **${clamped} sn**\n- Süre dolunca bip + görsel uyarı${sinirNotu}`, {
           badges, chips, countdownSec: clamped,
         });
         setDialogContext("sayac_baslat", "sayac");
@@ -2004,7 +2053,7 @@
       }
 
       // Sohbet içi hızlı hesap: 256*128, relu(-3), sigmoid(0)…
-      if (looksLikeDirectMath(cmd)) {
+      if (cmd.length <= 80) {
         const calc = safeEvalArithmetic(cmd);
         if (calc) {
           const kindNote = calc.kind === "activation" ? "aktivasyon" : "aritmetik";
@@ -2063,6 +2112,9 @@
         }
       }
 
+      if (/\b(gunlerden ne|hangi gun)/.test(n)) {
+        classified = { ...classified, intent: "saat_tarih", confidence: Math.max(classified.confidence, 0.9) };
+      }
       // Güçlü anahtar kelime yönlendirmeleri (gündem ≠ sistem_durumu, kur ≠ hesap)
       if (/\b(haber|gundem|gündem|manset|manşet|son dakika|gelismeler|gelişmeler)\b/.test(n) ||
           /gunun haber|bugunun haber|bu gunun|ekonomi haber|teknoloji haber/.test(n)) {
@@ -2075,7 +2127,7 @@
       // Local articles first for "<konu> nedir|anlat|açıkla"
       const localArt = lookupArticle(cmd);
       const conceptAsk = /\b(nedir|ne demek|kimdir|anlat|acikla|açıkla|tarif|hakkinda bilgi|hakkında bilgi|bilgi ver)\b/.test(n);
-      let webFallback = false;
+      let yerelKart = false;
       if (localArt && conceptAsk) {
         classified = { ...classified, intent: /ownership|borrow|lifetime|simd|cargo|rust|bindgen/.test(n) ? "rust_mimari_soru" : "kavram_aciklama", confidence: Math.max(classified.confidence, 0.88) };
       } else if (conceptAsk || /\b(ansiklopedi|wikipedia)\b/.test(n)) {
@@ -2091,9 +2143,19 @@
         if (classified.intent !== "kavram_aciklama" && classified.intent !== "rust_mimari_soru" && classified.intent !== "ansiklopedi_ara") {
           classified = { ...classified, intent: "web_arastirma", confidence: Math.max(classified.confidence, 0.75) };
         }
-      } else if (shouldWebFallback(classified, cmd)) {
-        webFallback = true;
-        classified = { ...classified, intent: "web_arastirma" };
+      } else if (bilinmeyenCumle(classified, cmd)) {
+        // Önce yerel kartlar; yoksa web araması kullanıcının tıklamasına kalır
+        if (!kbReady) await loadKnowledgeBank();
+        if (!searchKnowledgeBank(cmd)) {
+          lowConfidenceTeachGuide(cmd, {
+            ...classified, confidence: classified.confidence * (1 - classified.oovRatio),
+          });
+          pendingSoftmax = null;
+          pendingResolvedIntent = null;
+          return;
+        }
+        classified = { ...classified, intent: "ansiklopedi_ara" };
+        yerelKart = true;
       }
 
       // Softmax 1. bar = nihai niyet (override’lardan sonra)
@@ -2117,7 +2179,7 @@
         return;
       }
       if (
-        !webFallback &&
+        !yerelKart &&
         classified.confidence < CONFIDENCE_GATE &&
         !safeIntents.has(classified.intent) &&
         !isPureGreeting(cmd) &&
@@ -2130,7 +2192,7 @@
         return;
       }
       if (
-        !webFallback &&
+        !yerelKart &&
         classified.confidence < 0.45 &&
         !isPureGreeting(cmd) &&
         !localArt &&
@@ -2148,7 +2210,7 @@
       busy = true; sendBtn.disabled = true;
       try {
         await handleIntent(classified.intent, classified.confidence, cmd, {
-          oovRatio: classified.oovRatio, webFallback,
+          oovRatio: classified.oovRatio,
           probs: classified.probabilities,
         });
       } catch (e) {

@@ -20,6 +20,10 @@ Son yayımlanan sürüm [0.5.1]'dir.
 - Playground ve web Kokpit (ALPER) yayında açılmıyordu: iş akışı Chart.js'i önbellekten gelen
   klasör yüzünden yanlış yere kopyalıyordu. Sayfaların kullandığı bir dosya eksikse yayın artık
   durur.
+- Web Kokpit (ALPER) yanıtları: «72 fahrenheit kaç derece» doğru yöne çevrilir, eksi sıcaklıklar
+  eksi kalır, «bir saatlik sayaç» 1 saat kurar; «karekök 16», «12 çarpı 7», «2 üzeri 8» ve yüzde
+  hesapları çalışır. İlgisiz bilgi kartı gösterilmez («neresi» → NER gibi).
+- Web Kokpit tanımadığı cümleyi kendiliğinden Wikipedia ve GitHub'a göndermez; arama düğmesi sunar.
 
 ## [0.5.1] — 2026-12-23
 

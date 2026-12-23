@@ -737,22 +737,25 @@ export const ENGINE_PRESETS = {
   custom: "tohum(42)\nveri_yukle(\"xor\")\nmodel_olustur()\nkatman_ekle(yogun(2, 16, \"relu\"))\nkatman_ekle(dropout(0.1))\nkatman_ekle(yogun(16, 8, \"tanh\"))\nkatman_ekle(yogun(8, 1, \"sigmoid\"))\nderle(adam, loss=mse, ogrenme_orani=0.045)\nmodel_bilgisi()\negit(140, 4)\n",
 };
 
+/** Terim, metinde bir sözcüğün başında mı? Kısa terimler tam sözcük olmalı: «gece» içindeki «ce» sayılmaz. */
+function terimGecer(metin, terim) {
+  const duz = (x) => x.replace(/[^\p{L}\p{N}&/]+/gu, " ").trim();
+  const t = duz(terim);
+  return Boolean(t) && ` ${duz(metin)} `.includes(` ${t}${t.length <= 4 ? " " : ""}`);
+}
+
 export function lookupArticle(query) {
-  const q = String(query || "").toLocaleLowerCase("tr-TR")
+  const duz = (x) => String(x || "").toLocaleLowerCase("tr-TR")
     .normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+  const q = duz(query);
   if (!q.trim()) return null;
   for (const [alias, key] of Object.entries(ARTICLE_ALIASES)) {
-    const a = alias.toLocaleLowerCase("tr-TR").normalize("NFD").replace(/[\u0300-\u036f]/g, "");
-    if (q.includes(a) && ARTICLES[key]) return { key, ...ARTICLES[key] };
+    if (ARTICLES[key] && terimGecer(q, duz(alias))) return { key, ...ARTICLES[key] };
   }
   // longest key first for multiword-ish slugs
   const keys = Object.keys(ARTICLES).sort((a, b) => b.length - a.length);
   for (const key of keys) {
-    const compact = key.replace(/_/g, " ");
-    if (q.includes(key) || q.includes(compact)) return { key, ...ARTICLES[key] };
-    const title = ARTICLES[key].title.toLocaleLowerCase("tr-TR")
-      .normalize("NFD").replace(/[\u0300-\u036f]/g, "");
-    if (title && q.includes(title)) return { key, ...ARTICLES[key] };
+    if (terimGecer(q, key) || terimGecer(q, duz(ARTICLES[key].title))) return { key, ...ARTICLES[key] };
   }
   return null;
 }

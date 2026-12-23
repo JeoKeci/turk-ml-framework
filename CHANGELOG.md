@@ -12,6 +12,11 @@ Son yayımlanan sürüm [0.5.1]'dir.
 
 ## [Unreleased]
 
+### Düzeltildi
+- Playground ve web Kokpit (ALPER) yayında açılmıyordu: iş akışı Chart.js'i önbellekten gelen
+  klasör yüzünden yanlış yere kopyalıyordu. Sayfaların kullandığı bir dosya eksikse yayın artık
+  durur.
+
 ## [0.5.1] — 2026-12-23
 
 Gerçek Türkçe veriyle eğitilen örnek, çok daha hızlı sözlük eğitimi ve 0.5.0'ın gerçek

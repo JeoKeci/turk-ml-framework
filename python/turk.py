@@ -15,7 +15,7 @@ import sys
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Union
 
-__version__ = "0.5.0"
+__version__ = "0.5.1"
 __author__ = "SphereX"
 
 

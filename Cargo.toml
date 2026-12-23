@@ -6,7 +6,7 @@ default-members = ["."]
 
 [package]
 name = "turk-ml"
-version = "0.5.0"
+version = "0.5.1"
 edition = "2021"
 authors = ["SphereXLabs <turkdilmodeli@gmail.com>"]
 description = "TÜRK: Türkçe yapay zeka dili ve sinir ağı kütüphanesi — Türkçe DSL, LSTM/GRU/dikkat, Türkçe BPE tokenizer, WASM playground"

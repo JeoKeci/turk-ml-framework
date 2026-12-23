@@ -7,7 +7,7 @@ Sorunlar panelinde (`Ctrl+Shift+M`) gösterilir.
 
 ## Kurulum
 
-v0.5.0'dan sonraki sürümlerin [sürüm sayfasında](https://github.com/SphereXLabs/turk-ml-framework/releases)
+v0.5.1 ve sonrasının [sürüm sayfasında](https://github.com/SphereXLabs/turk-ml-framework/releases)
 `turk-dili.vsix` dosyası bulunur. İndirip kurun:
 
 ```bash

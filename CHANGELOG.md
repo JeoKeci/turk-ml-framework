@@ -8,9 +8,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 Bu dosyadaki köşeli parantezli başlıklar paket (crate) sürümleridir. Girdilerde parantez
 içinde geçen yol haritası etiketleri ("(0.7.3)", "(0.7.4)" gibi) bir iş aşamasını gösterir;
 sürüm ya da yayın iddiası değildir ([ADR 0001](docs/adr/0001-yol-haritasi-ve-crate-surumleri.md)).
-Son yayımlanan sürüm [0.5.0]'dır.
+Son yayımlanan sürüm [0.5.1]'dir.
 
 ## [Unreleased]
+
+## [0.5.1] — 2026-12-23
+
+Gerçek Türkçe veriyle eğitilen örnek, çok daha hızlı sözlük eğitimi ve 0.5.0'ın gerçek
+kurulumlarında görülen pürüzlerin düzeltmeleri. Kokpit maddeleri `pip` ve `cargo` paketlerinde değil,
+depodaki masaüstü uygulamasındadır.
 
 ### Added
 
@@ -903,6 +909,7 @@ Aşağıdaki üç başlık da 0.5.0'ın parçasıdır; numara manifestlere bu ta
 
 - PII sanitize, sıkılaştırılmış `.gitignore`, korumalı model/checkpoint yolları
 
+[0.5.1]: https://github.com/SphereXLabs/turk-ml-framework/releases/tag/v0.5.1
 [0.5.0]: https://github.com/SphereXLabs/turk-ml-framework/releases/tag/v0.5.0
 [0.4.0]: https://github.com/SphereXLabs/turk-ml-framework/releases/tag/v0.4.0
 [0.3.0]: https://github.com/SphereXLabs/turk-ml-framework/releases/tag/v0.3.0

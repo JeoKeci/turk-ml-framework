@@ -7,7 +7,7 @@
 
 TÜRK, Türkçe kullanarak yapay sinir ağları oluşturmanızı, eğitmenizi ve değerlendirmenizi sağlayan açık kaynaklı bir yapay zeka kütüphanesi ve DSL (Domain Specific Language) projesidir.
 
-> **Son sürüm: [v0.5.0](https://github.com/SphereXLabs/turk-ml-framework/releases/tag/v0.5.0)** — `pip install turk-ml` ile kurulur. Yenilikler: [CHANGELOG.md](CHANGELOG.md).
+> **Son sürüm: [v0.5.1](https://github.com/SphereXLabs/turk-ml-framework/releases/tag/v0.5.1)** — `pip install turk-ml` ile kurulur. Yenilikler: [CHANGELOG.md](CHANGELOG.md).
 >
 > Yol haritası etiketleri (0.7.x, 0.8.0, 1.0.0 …) bir iş planının aşamalarıdır, paket sürümü değildir ([ADR 0001](docs/adr/0001-yol-haritasi-ve-crate-surumleri.md), [TODO.md](TODO.md)).
 

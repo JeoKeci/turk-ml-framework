@@ -195,17 +195,6 @@ pub fn write_file<P: AsRef<Path>>(path: P, contents: &str) -> Result<()> {
     Ok(())
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn test_version() {
-        println!("TÜRK dili sürümü: {VERSION}");
-        assert_eq!(VERSION, env!("CARGO_PKG_VERSION"));
-    }
-}
-
 /// TÜRK bilgisi
 #[deprecated(
     since = "0.5.1",
@@ -275,5 +264,16 @@ impl Turk {
 impl Default for Turk {
     fn default() -> Self {
         Self::new()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_version() {
+        println!("TÜRK dili sürümü: {VERSION}");
+        assert_eq!(VERSION, env!("CARGO_PKG_VERSION"));
     }
 }

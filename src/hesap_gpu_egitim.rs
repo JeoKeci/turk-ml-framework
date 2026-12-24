@@ -217,6 +217,8 @@ struct EgitimHatlari {
     kismi_topla: wgpu::ComputePipeline,
     son_topla: wgpu::ComputePipeline,
     softmax_geri: wgpu::ComputePipeline,
+    sigmoid_ikili_geri: wgpu::ComputePipeline,
+    softmax_kategorik_geri: wgpu::ComputePipeline,
     optimizer: wgpu::ComputePipeline,
     im2col: wgpu::ComputePipeline,
     col2im: wgpu::ComputePipeline,
@@ -271,6 +273,8 @@ fn egitim_hatlari(bg: &Baglam) -> &'static EgitimHatlari {
             kismi_topla: h("kismi_topla"),
             son_topla: h("son_topla"),
             softmax_geri: h("softmax_geri"),
+            sigmoid_ikili_geri: h("sigmoid_ikili_geri"),
+            softmax_kategorik_geri: h("softmax_kategorik_geri"),
             optimizer: h("optimizer_adimi"),
             im2col: h("im2col"),
             col2im: h("col2im"),
@@ -1163,11 +1167,49 @@ pub(crate) fn epoch(
     ));
 
     // 4) Geri yayılım
+    // Son katman Dense ise ve aktivasyonu kayıpla birleşiyorsa dZ doğrudan
+    // p − y'den gelir; CPU yolu aynı durumda `Layer::backward_logit` kullanır.
+    let birlesik = match (g.katmanlar.last(), g.kayip) {
+        (Some(KatmanTarifi::Yogun { akt, .. }), KayipTuru::Kategorik) => {
+            *akt == Activation::Softmax
+        }
+        (Some(KatmanTarifi::Yogun { akt, .. }), KayipTuru::Ikili) => *akt == Activation::Sigmoid,
+        _ => false,
+    };
     for i in (0..katman_sayisi).rev() {
         let (gi, go) = (u(gen[i])?, u(gen[i + 1])?);
         if let Some(y) = &yogun[i] {
             let (kod, alfa, softmax) = super::aktivasyon_kodu(y.akt);
-            if softmax {
+            if birlesik && i + 1 == katman_sayisi {
+                adimlar.push(eleman(
+                    if softmax {
+                        &h.softmax_kategorik_geri
+                    } else {
+                        &h.sigmoid_ikili_geri
+                    },
+                    Baglamalar {
+                        a: Some(a[i + 1]),
+                        b: Some(yb),
+                        c: Some(y.dz),
+                        ..Baglamalar::bos()
+                    },
+                    Box::new(move |bi| {
+                        let n = bi.m * go;
+                        let mut p = P {
+                            n: if softmax { go } else { n },
+                            m: bi.m,
+                            ..P::default()
+                        };
+                        p.f[0] = 1.0 / n.max(1) as f32;
+                        let boy = if softmax {
+                            [bi.m.clamp(1, 65535), bi.m.div_ceil(65535).max(1), 1]
+                        } else {
+                            grup256(n)
+                        };
+                        (p.bayt(), boy)
+                    }),
+                ));
+            } else if softmax {
                 adimlar.push(eleman(
                     &h.softmax_geri,
                     Baglamalar {

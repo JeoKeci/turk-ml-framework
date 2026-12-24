@@ -213,6 +213,48 @@ fn softmax_geri(
     }
 }
 
+// Birleşik türevler: son katmanın aktivasyonu ile kayıp birbirini götürür ve
+// aktivasyon girdisine göre gradyan p − y olur (CPU'daki Loss::logit_gradyani).
+// Kayıp gradyanı ile aktivasyon türevini ayrı ayrı çarpmak, doğru sınıfın
+// olasılığı kırpma eşiğinin (1e-7) altına inince gradyanı sıfıra götürür.
+// A tahmin, B hedef, f0 = 1 / eleman sayısı.
+
+// Sigmoid + ikili çapraz entropi: C = (A − B) · f0.
+@compute @workgroup_size(256)
+fn sigmoid_ikili_geri(
+    @builtin(workgroup_id) w: vec3<u32>,
+    @builtin(num_workgroups) sayi: vec3<u32>,
+    @builtin(local_invocation_id) l: vec3<u32>,
+) {
+    let i = sira_no(w, sayi, l);
+    if (i >= p.n) {
+        return;
+    }
+    C[i] = (A[i] - B[i]) * p.f0;
+}
+
+// Softmax + kategorik çapraz entropi (satır başına bir iş grubu):
+// C[r, i] = (A[r, i] · Σ_j B[r, j] − B[r, i]) · f0.
+@compute @workgroup_size(256)
+fn softmax_kategorik_geri(
+    @builtin(workgroup_id) w: vec3<u32>,
+    @builtin(local_invocation_id) l: vec3<u32>,
+) {
+    let r = w.x + w.y * 65535u;
+    if (r >= p.m) {
+        return;
+    }
+    let taban = r * p.n;
+    var t = 0.0;
+    for (var j = l.x; j < p.n; j = j + 256u) {
+        t = t + B[taban + j];
+    }
+    let hedef = grup_topla(l.x, t);
+    for (var j = l.x; j < p.n; j = j + 256u) {
+        C[taban + j] = (A[taban + j] * hedef - B[taban + j]) * p.f0;
+    }
+}
+
 // Optimizer adımı, yerinde. C parametre, A gradyan, D birinci durum
 // (SGD hızı / Adam m), E ikinci durum (Adam v), B ölçümler: B[ofs] gradyan
 // normunun karesi. f0 öğrenme oranı, f1 beta1 ya da momentum, f2 beta2,

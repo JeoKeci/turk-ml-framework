@@ -204,6 +204,19 @@ fn kayiplar_ve_aktivasyonlar_cpu_ile_ayni() {
         3,
         16,
     );
+    // Satır toplamı 1 olmayan hedef: birleşik türev p·Σy − y olmalı
+    karsilastir(
+        "kategorik çapraz entropi + ölçekli hedef",
+        mlp(
+            adam,
+            || Box::new(CategoricalCrossEntropy),
+            Activation::Softmax,
+        ),
+        &x,
+        &tek_sicak(96, 5, 3).mapv(|v| v * 2.5),
+        3,
+        16,
+    );
     for akt in [
         Activation::LeakyRelu(0.1),
         Activation::Tanh,
@@ -222,6 +235,58 @@ fn kayiplar_ve_aktivasyonlar_cpu_ile_ayni() {
         });
         karsilastir(&format!("{akt:?}"), kur, &x, &y, 3, 32);
     }
+}
+
+/// Ağırlıkları verilen tek Dense katmanı, bias sıfır, SGD.
+fn tek_katman(w: Array2<Float>, akt: Activation, kayip: fn() -> Box<dyn Loss>) -> Kurucu {
+    Box::new(move || {
+        let mut m = Sequential::new();
+        m.add(yogun(w.nrows(), w.ncols(), akt));
+        m.layers[0].set_weights(&w.view()).unwrap();
+        m.compile_with_loss(Box::new(SGD::new(4.0, None, false)), kayip());
+        m
+    })
+}
+
+/// Kendinden emin yanlış tahmin: doğru sınıfın olasılığı (≈ 9e-14) kayıbın
+/// 1e-7 kırpma eşiğinin çok altında. Gradyan burada kaybolmamalı ve CPU'nun
+/// birleşik türeviyle (p − y) aynı kalmalı.
+#[test]
+fn emin_yanlis_tahminde_gradyan_kaybolmaz() {
+    let _k = kilit();
+    // Softmax: x = ±1, z = (±15, ∓15); hedef her örnekte öteki sınıf
+    let x = Array2::from_shape_fn((8, 1), |(i, _)| if i % 2 == 0 { 1.0 } else { -1.0 });
+    let y = Array2::from_shape_fn((8, 2), |(i, j)| if i % 2 == j { 0.0 } else { 1.0 });
+    let kur = tek_katman(
+        Array2::from_shape_vec((1, 2), vec![15.0, -15.0]).unwrap(),
+        Activation::Softmax,
+        || Box::new(CategoricalCrossEntropy),
+    );
+    karsilastir("emin yanlış softmax", kur, &x, &y, 3, 4);
+
+    // Sigmoid: z = −30, hedef 1
+    let bir = Array2::<Float>::ones((8, 1));
+    let kur = tek_katman(
+        Array2::from_elem((1, 1), -30.0),
+        Activation::Sigmoid,
+        || Box::new(BinaryCrossentropy),
+    );
+    karsilastir("emin yanlış sigmoid", kur, &bir, &bir, 3, 4);
+
+    // Sigmoid: z = +30, hedef 0. f32'de σ(30) tam 1'dir, σ' ise 0. Kayıp değeri
+    // karşılaştırılmaz: 1 − 1e-7 f32'de başka yuvarlandığından %1 kadar farklıdır.
+    let kur = tek_katman(Array2::from_elem((1, 1), 30.0), Activation::Sigmoid, || {
+        Box::new(BinaryCrossentropy)
+    });
+    let sifir = Array2::<Float>::zeros((8, 1));
+    let (m_cpu, _) = egit(&kur, Cihaz::Cpu, &bir, &sifir, 1, 4);
+    let once = gpu_epoch_sayisi();
+    let (m_gpu, _) = egit(&kur, Cihaz::Gpu, &bir, &sifir, 1, 4);
+    assert_eq!(gpu_epoch_sayisi() - once, 1);
+    let (w_cpu, w_gpu) = (agirliklar(&m_cpu), agirliklar(&m_gpu));
+    yakin(&w_gpu[0], &w_cpu[0], 1e-4, "sigmoid z = +30");
+    // İki batch, lr = 4, p − y ≈ 1 → W = 30 − 8
+    assert!((w_gpu[0][[0, 0]] - 22.0).abs() < 1e-3, "W = {:?}", w_gpu[0]);
 }
 
 #[test]

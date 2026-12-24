@@ -592,6 +592,8 @@ verir (`tests/dil_degerleri.rs`).
 | `dogruluk()` | Doğrulama (yoksa eğitim) kümesinde doğruluk oranını döndürür | `d = dogruluk()` |
 | `metin_veri_yukle("dosya.csv" [, anahtarlar])` | Metin sütunundan BPE sözlüğü eğitir, metinleri kimliklere kodlar — bkz. [Türkçe metin](#türkçe-metin-ve-dizi-modelleri) | `metin_veri_yukle("yorumlar.csv", uzunluk=16)` |
 | `tahmin_metin("…" [, "…"])` | Metinleri sınıflandırır, sınıf adı ve olasılığı yazar | `tahmin_metin("çok güzeldi")` |
+| `dil_verisi_yukle("dosya.txt" [, anahtarlar])` | Düz metinden (her satır bir metin) sözlük ve "önceki birimler → sonraki birim" örnekleri kurar — bkz. [Metin üretmek](#metin-üretmek) | `dil_verisi_yukle("adlar.txt", uzunluk=16)` |
+| `metin_uret(["başlangıç"] [, anahtarlar])` | Başlangıcın devamını modele yazdırır, metni döndürür | `metin_uret("kara", sicaklik=0.8)` |
 | `sozluk_kaydet("dosya.json")` / `sozluk_yukle("dosya.json")` | Tokenizer, dizi uzunluğu ve sınıf adlarını kaydeder / yükler | `sozluk_kaydet("sozluk.json")` |
 | `model_bilgisi()` | Katman zinciri, parametre sayısı, optimizer ve kaybı yazdırır | `model_bilgisi()` |
 | `kaydet("dosya.json")` / `yukle("dosya.json")` | Modeli JSON olarak kaydeder / yükler | `kaydet("xor_model.json")` |
@@ -744,6 +746,52 @@ Tam örnekler: [`examples/duygu_analizi.turk`](../examples/duygu_analizi.turk) (
 [`examples/duygu_dikkat.turk`](../examples/duygu_dikkat.turk) (öz-dikkat). Veri seti:
 [`examples/veri/`](../examples/veri/README.md). Gerçek film yorumlarıyla:
 [`examples/duygu_film.turk`](../examples/duygu_film.turk).
+
+### Metin üretmek
+
+`dil_verisi_yukle` düz bir metin dosyası okur; boş olmayan her satır ayrı bir metindir
+(bir ad, bir cümle, bir dize). Sözlüğü `metin_veri_yukle` gibi öğrenir, etiket istemez:
+hedef, metnin bir sonraki birimidir. Birimler harf ise `kara` satırından `∅ → k`, `k → a`, `ka → r`,
+`kar → a` ve `kara → bitti` örnekleri çıkar.
+
+| Anahtar | Anlamı | Varsayılan |
+|---------|--------|------------|
+| 1. tırnaklı değer / `dosya` | Metin dosyasının yolu (UTF-8) | zorunlu |
+| `sozluk` | En fazla kaç birim (dolgu ve bilinmeyen dahil) | `300` |
+| `uzunluk` | Tahmin ederken bakılan önceki birim sayısı | `20` |
+| `bolme` | Doğrulamaya ayrılacak satırların oranı; bir satırın parçaları iki kümeye birden düşmez | yok |
+
+Son katman sözlükteki her birim için bir olasılık verir: `yogun(..., sozluk, "softmax")` ve
+`seyrek_capraz_entropi`. Bütün örnekler bellekte tutulur; örnek sayısı × `uzunluk` 64 milyonu
+aşarsa komut hata verir.
+
+`metin_uret` başlangıcın devamını birim birim yazar. Model metni bitirince ya da `uzunluk`
+yeni birim yazılınca durur.
+
+| Anahtar | Anlamı | Varsayılan |
+|---------|--------|------------|
+| 1. tırnaklı değer / `baslangic` | Tamamlanacak metin; verilmezse baştan yazar | boş |
+| `uzunluk` | En fazla kaç yeni birim | `40` |
+| `sicaklik` | `0`: hep en olası birim; `1`: modelin verdiği olasılıklar; büyüdükçe seçimler çeşitlenir | `0.8` |
+
+```turk
+tohum(42)
+dil_verisi_yukle("examples/veri/ilceler.txt", sozluk=60, uzunluk=16, bolme=0.1)
+
+model_olustur()
+katman_ekle(gommeli(kelime=60, boyut=16, sekans=16))
+katman_ekle(lstm(giris=16, gizli=64, sekans=16))
+katman_ekle(yogun(64, 60, "softmax"))
+derle(adam(0.003), seyrek_capraz_entropi)
+egit(25, 64)
+
+yazdir(metin_uret())                       # baştan bir ad
+yazdir(metin_uret("kara", sicaklik=0.5))   # başlangıcı tamamla
+```
+
+Sonuç küçük harflidir ve noktalama işaretlerinden önce boşluk bulunur, çünkü sözlük metni
+böyle parçalar. `sozluk_kaydet` / `sozluk_yukle` burada da çalışır. Adım adım anlatım:
+[Ders 5](egitim/05_metin_uretme.md).
 
 ## Aktivasyonlar
 

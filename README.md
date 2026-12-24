@@ -50,7 +50,7 @@ Bu vizyon doğrultusunda, TÜRK projesi yalnızca bir dil veya kütüphane deği
 | Vizyon | Bugün çalışan | Henüz olmayan |
 |--------|---------------|---------------|
 | Kendi dilimizle geliştirme | İşlev, yapı, isteğe bağlı tip, modül, hata yakalama; denetleyici, biçimlendirici, VS Code eklentisi | Dil sunucusu (LSP), paket yöneticisi |
-| Kendi yapay zekamızı kendi dilimizle eğitmek | `.turk` ile baştan sona eğitilen sınıflandırıcılar (XOR, MNIST, gerçek film yorumlarıyla duygu modeli) | Metin üreten dil modeli |
+| Kendi yapay zekamızı kendi dilimizle eğitmek | `.turk` ile baştan sona eğitilen sınıflandırıcılar (XOR, MNIST, gerçek film yorumlarıyla duygu modeli) ve [yer adı üreten küçük bir dil modeli](docs/egitim/05_metin_uretme.md) | Cümle kurabilen dil modeli |
 | Topluluk odaklı erişim | `pip` ve `cargo` paketleri, Türkçe dersler, kurulum istemeyen tarayıcı demosu | VS Code Marketplace yayını, macOS ikilisi |
 
 ## 🌟 Kanıtlanmış yetenekler
@@ -464,7 +464,7 @@ Daha fazla bilgi için [CONTRIBUTING.md](CONTRIBUTING.md) dosyasına bakın.
 
 TÜRK projesinin önemli bir hedefi, yapay zeka ve makine öğrenimi kavramlarını Türkçe öğretmektir. Bugün hazır olanlar:
 
-- **[Dört ders](docs/egitim/README.md)**: ilk model, betik dili, veri ve doğrulama, Türkçe metin. Her dersin çalışan bir betiği var.
+- **[Beş ders](docs/egitim/README.md)**: ilk model, betik dili, veri ve doğrulama, Türkçe metin, metin üreten model. Her dersin çalışan bir betiği var.
 - **[Playground](https://spherexlabs.github.io/turk-ml-framework/playground/)**: kurulum yapmadan tarayıcıda deneyin.
 - **[Dil başvurusu](docs/dil_referansi.md)**: bütün komutlar, tipler ve hata iletileri.
 - **[İyi ilk görevler](docs/iyi_ilk_gorevler.md)**: katkıya başlamak isteyenler için.

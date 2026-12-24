@@ -12,6 +12,14 @@ Son yayımlanan sürüm [0.5.1]'dir.
 
 ## [Unreleased]
 
+### Added
+
+- **Metin üreten model**: `dil_verisi_yukle("dosya.txt")` düz metinden sözlük ve "önceki birimler →
+  sonraki birim" örnekleri kurar, `metin_uret("başlangıç", uzunluk=…, sicaklik=…)` eğitilen modele
+  metni tamamlatır. Var olan katmanlar yeter; `turk check` son katmanın sözlükle uyumunu denetler.
+- **Ders 5** (`docs/egitim/05_metin_uretme.md`): 934 ilçe adıyla (`examples/veri/ilceler.txt`,
+  Wikidata, CC0) yeni yer adları üreten küçük bir LSTM.
+
 ### Fixed
 
 - `examples/xor.turk` ve Ders 1, `f32` ile kurulan `turk` komutunda XOR'u öğrenemiyordu: küçük

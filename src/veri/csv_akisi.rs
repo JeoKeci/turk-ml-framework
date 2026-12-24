@@ -129,20 +129,8 @@ impl CsvVeriAkisi {
             }
         }
 
-        let n = x.nrows();
         let ozellik_sayisi = x.ncols();
-        let mut egitim_idx: Vec<usize> = (0..n).collect();
-        let val_idx = if let Some(oran) = bolme_orani {
-            let val_n = ((n as Float) * oran).round() as usize;
-            if val_n == 0 || val_n >= n {
-                Vec::new()
-            } else {
-                egitim_idx.shuffle(&mut bolme_ureteci());
-                egitim_idx.split_off(n - val_n)
-            }
-        } else {
-            Vec::new()
-        };
+        let (egitim_idx, val_idx) = bellek_bol(x.nrows(), bolme_orani);
 
         let mut x_train = Array2::<Float>::zeros((egitim_idx.len(), ozellik_sayisi));
         let mut y_train = Array2::<Float>::zeros((egitim_idx.len(), y.ncols()));
@@ -163,10 +151,28 @@ impl CsvVeriAkisi {
             Some((x_val, y_val))
         };
 
+        Ok(Self::bellekten_ayrik(
+            kaynak,
+            (x_train, y_train),
+            val_onbellek,
+            bolme_orani,
+        ))
+    }
+
+    /// Eğitim ve doğrulama kümeleri çağıran tarafından ayrılmış bellek içi veri.
+    pub(crate) fn bellekten_ayrik(
+        kaynak: &str,
+        egitim: (Array2<Float>, Array2<Float>),
+        dogrulama: Option<(Array2<Float>, Array2<Float>)>,
+        bolme_orani: Option<Float>,
+    ) -> Self {
+        let egitim_sayisi = egitim.0.nrows();
+        let n = egitim_sayisi + dogrulama.as_ref().map_or(0, |(x, _)| x.nrows());
+        let ozellik_sayisi = egitim.0.ncols();
         let sema = CsvSemasi {
             kaynak: kaynak.to_string(),
             hedef_idx: ozellik_sayisi, // sentetik: hedef ayrı matriste
-            n_sutun: ozellik_sayisi + y.ncols(),
+            n_sutun: ozellik_sayisi + egitim.1.ncols(),
             ozellik_sayisi,
             baslik_var: false,
             ayirici: ',',
@@ -174,15 +180,14 @@ impl CsvVeriAkisi {
                 satir_ofsetleri: vec![0; n],
                 toplam_satir: n,
             },
-            egitim_satirlari: (0..egitim_idx.len()).collect(),
+            egitim_satirlari: (0..egitim_sayisi).collect(),
         };
-
-        Ok(Self {
+        Self {
             sema,
-            val_onbellek,
+            val_onbellek: dogrulama,
             bolme_orani,
-            egitim_onbellek: Some((x_train, y_train)),
-        })
+            egitim_onbellek: Some(egitim),
+        }
     }
 
     /// Klasik XOR veri seti (4 örnek, 2 özellik).
@@ -639,6 +644,19 @@ where
 fn bolme_ureteci() -> rand::rngs::StdRng {
     use rand::SeedableRng;
     rand::rngs::StdRng::seed_from_u64(0x7475_726b)
+}
+
+/// Bellekteki `n` örneği eğitim ve doğrulama sıralarına ayırır. Doğrulamaya hiç örnek
+/// düşmüyorsa ya da hepsi düşüyorsa bölmez.
+pub(crate) fn bellek_bol(n: usize, bolme_orani: Option<Float>) -> (Vec<usize>, Vec<usize>) {
+    let mut egitim: Vec<usize> = (0..n).collect();
+    let val_n = ((n as Float) * bolme_orani.unwrap_or(0.0)).round() as usize;
+    if val_n == 0 || val_n >= n {
+        return (egitim, Vec::new());
+    }
+    egitim.shuffle(&mut bolme_ureteci());
+    let dogrulama = egitim.split_off(n - val_n);
+    (egitim, dogrulama)
 }
 
 fn satir_bol(indeks: &CsvSatirIndeksi, bolme_orani: Option<Float>) -> (Vec<usize>, Vec<usize>) {

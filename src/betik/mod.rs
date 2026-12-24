@@ -111,6 +111,8 @@ pub const DSL_KOMUTLARI: &[&str] = &[
     "tahmin_et",
     "tahmin_metin",
     "metin_veri_yukle",
+    "dil_verisi_yukle",
+    "metin_uret",
     "sozluk_kaydet",
     "sozluk_yukle",
     "degerlendir",

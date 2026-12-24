@@ -65,6 +65,14 @@ pub enum DslKomut {
     TahminMetin {
         icerik: String,
     },
+    /// `dil_verisi_yukle("adlar.txt", sozluk=60, uzunluk=16, bolme=0.1)`
+    DilVerisiYukle {
+        icerik: String,
+    },
+    /// `metin_uret("kara", uzunluk=20, sicaklik=0.8)`
+    MetinUret {
+        icerik: String,
+    },
     /// `sozluk_kaydet("tokenizer.json")`
     SozlukKaydet {
         icerik: String,
@@ -107,6 +115,8 @@ impl DslKomut {
             K::Tahmin { icerik } => ("tahmin", m(&icerik)),
             K::MetinVeriYukle { icerik } => ("metin_veri_yukle", m(&icerik)),
             K::TahminMetin { icerik } => ("tahmin_metin", m(&icerik)),
+            K::DilVerisiYukle { icerik } => ("dil_verisi_yukle", m(&icerik)),
+            K::MetinUret { icerik } => ("metin_uret", m(&icerik)),
             K::SozlukKaydet { icerik } => ("sozluk_kaydet", m(&icerik)),
             K::SozlukYukle { icerik } => ("sozluk_yukle", m(&icerik)),
             K::Tohum { icerik } => ("tohum", m(&icerik)),
@@ -214,6 +224,12 @@ pub fn komut_ayristir(komut: &str, satir_no: usize) -> Result<DslKomut> {
     }
     if let Some(icerik) = fonksiyon_ici(ham, "metin_veri_yukle", satir_no)? {
         return Ok(DslKomut::MetinVeriYukle { icerik });
+    }
+    if let Some(icerik) = fonksiyon_ici(ham, "dil_verisi_yukle", satir_no)? {
+        return Ok(DslKomut::DilVerisiYukle { icerik });
+    }
+    if let Some(icerik) = fonksiyon_ici(ham, "metin_uret", satir_no)? {
+        return Ok(DslKomut::MetinUret { icerik });
     }
     if let Some(icerik) = fonksiyon_ici(ham, "sozluk_kaydet", satir_no)? {
         return Ok(DslKomut::SozlukKaydet { icerik });

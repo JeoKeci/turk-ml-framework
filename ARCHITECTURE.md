@@ -113,6 +113,7 @@ Dil referansı: [docs/dil_referansi.md](docs/dil_referansi.md).
 | `src/veri/csv_akisi.rs` | Belleğe tamamen yüklemeden CSV okuma (`CsvVeriAkisi`, `CsvEpochOkuyucu`) |
 | `src/veri/mnist.rs` | `turk veri mnist`: MNIST'i indirip CSV'ye çevirme (`indir` özelliği) |
 | `src/metin.rs` | Türkçe küçük harfe çevirme, sözcüklere ayırma ve alt-sözcük (BPE) tokenizer (`AltSozcukTokenizer`) |
+| `src/dil_modeli.rs` | Metin üreten model: "önceki birimler → sonraki birim" örnekleri (`ornekler`) ve sıcaklıkla birim seçimi (`sonraki_birim`) |
 | `src/model_zoo.rs` | `model_zoo/manifest.json`'daki hazır modeller (`turk zoo liste / bilgi / indir / calistir`) |
 
 ### Kaydetme ve dışa aktarma

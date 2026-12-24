@@ -1,7 +1,7 @@
 # TÜRK Eğitim Serisi
 
 Hiç yapay zeka deneyimi olmadan TÜRK diliyle sinir ağı kurmayı, eğitmeyi ve Türkçe
-metin sınıflandırmayı adım adım öğrenin. Her dersin çalıştırılabilir bir betiği
+metinle çalışmayı adım adım öğrenin. Her dersin çalıştırılabilir bir betiği
 `examples/egitim/` altındadır ve CI tarafından her değişiklikte denetlenir.
 
 | Ders | Konu | Betik |
@@ -10,6 +10,7 @@ metin sınıflandırmayı adım adım öğrenin. Her dersin çalıştırılabili
 | [2. Betik dili](02_betik.md) | Değişkenler, döngüler, koşullar, işlevler | `02_betik.turk` |
 | [3. Veri ve doğrulama](03_veri.md) | Doğrulama kümesi, aşırı öğrenme, erken durdurma, kaydetme | `03_veri.turk` |
 | [4. Türkçe metin](04_turkce_metin.md) | Alt-sözcük tokenizer, gömme, GRU / LSTM / dikkat | `04_turkce_metin.turk` |
+| [5. Metin üreten model](05_metin_uretme.md) | Küçük bir dil modeli, sıcaklık, şaşkınlık ölçüsü | `05_metin_uretme.turk` |
 
 Kurulum:
 

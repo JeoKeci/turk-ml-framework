@@ -64,7 +64,7 @@
     },
     "model-commands": {
       "name": "support.function.model.turk",
-      "match": "(?<![\\p{L}\\p{N}_])(model_olustur|katman_ekle|derle|egit|veri_yukle|kaydet|yukle|modeli_ikili_kaydet|ikili_kaydet|modeli_ikili_yukle|ikili_yukle|onnx_disa_aktar|tahmin_metin|tahmin|tahmin_et|metin_veri_yukle|sozluk_kaydet|sozluk_yukle|degerlendir|dogruluk|model_bilgisi|cihaz_bilgisi|cihazlar|model_zoo|model_indir|model_calistir)(?=\\s*\\()"
+      "match": "(?<![\\p{L}\\p{N}_])(model_olustur|katman_ekle|derle|egit|veri_yukle|kaydet|yukle|modeli_ikili_kaydet|ikili_kaydet|modeli_ikili_yukle|ikili_yukle|onnx_disa_aktar|tahmin_metin|tahmin|tahmin_et|metin_veri_yukle|dil_verisi_yukle|metin_uret|sozluk_kaydet|sozluk_yukle|degerlendir|dogruluk|model_bilgisi|cihaz_bilgisi|cihazlar|model_zoo|model_indir|model_calistir)(?=\\s*\\()"
     },
     "layers": {
       "name": "support.type.layer.turk",

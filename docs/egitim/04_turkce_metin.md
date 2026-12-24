@@ -105,3 +105,5 @@ son katmanı `yogun(16, sinif_sayisi, "softmax")` ve kaybı `capraz_entropi` yap
    (bkz. `examples/duygu_analizi.turk`, `examples/duygu_dikkat.turk`).
 2. `sozluk=100` ve `sozluk=600` ile doğruluk nasıl değişiyor?
 3. Kendi cümlelerinizi `tahmin_metin` ile deneyin; modeli şaşırtan cümleleri bulun.
+
+Sonraki ders: [Metin üreten model](05_metin_uretme.md)

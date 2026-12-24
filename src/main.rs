@@ -118,6 +118,7 @@ const KULLANIM: &str = r#"
     tohum(42)                              — sonuçları tekrarlanabilir yap
     veri_yukle("veri.csv", bolme=0.2)  |  veri_yukle("xor")
     metin_veri_yukle("yorumlar.csv", metin="metin", etiket="etiket")
+    dil_verisi_yukle("adlar.txt", bolme=0.1)  |  metin_uret("kara", sicaklik=0.8)
     egit(epoch, batch_boyutu)
     degerlendir()  |  dogruluk()
     tahmin([[0.0, 1.0]])  |  tahmin_metin("çok güzel")

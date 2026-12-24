@@ -5,6 +5,8 @@ mod csv_akisi;
 #[cfg(all(feature = "indir", not(target_arch = "wasm32")))]
 pub mod mnist;
 
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) use csv_akisi::bellek_bol;
 pub use csv_akisi::{csv_semasi_oku, CsvEpochOkuyucu, CsvSemasi, CsvVeriAkisi};
 
 /// TÜRK'ün okuyamadığı yaygın veri biçimleri için açıklayıcı hata.

@@ -98,18 +98,27 @@ pub struct TurkDil {
     /// Statik analizde `yukle()` edilen model dosyası diskte yoksa true —
     /// modele bağlı sonraki komutlar (tahmin, kaydet, ...) uyarıyla geçilir.
     harici_model_bekleniyor: bool,
-    /// `metin_veri_yukle` ile eğitilen (ya da `sozluk_yukle` ile yüklenen) tokenizer
+    /// `metin_veri_yukle` ya da `dil_verisi_yukle` ile eğitilen (ya da `sozluk_yukle`
+    /// ile yüklenen) tokenizer
     metin_isleyici: Option<MetinIsleyici>,
     /// Son `egit` çağrısında gerçekten çalışan epoch sayısı (erken durdurma dahil)
     son_egitim_epoch: Option<usize>,
 }
 
-/// Metin sınıflandırma için tokenizer + dizi uzunluğu + sınıf adları.
+/// Metin modelleri için tokenizer + dizi uzunluğu + sınıf adları.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct MetinIsleyici {
     pub tokenizer: crate::metin::AltSozcukTokenizer,
     pub uzunluk: usize,
+    /// Sınıflandırmada etiket adları; metin üreten modelde (`dil_verisi_yukle`) boş.
     pub siniflar: Vec<String>,
+}
+
+impl MetinIsleyici {
+    /// Sözlük metin üretmek için mi kuruldu (`dil_verisi_yukle`)?
+    fn uretim_icin_mi(&self) -> bool {
+        self.siniflar.is_empty()
+    }
 }
 
 impl TurkDil {
@@ -371,6 +380,7 @@ impl TurkDil {
                 ad,
                 "tahmin"
                     | "tahmin_metin"
+                    | "metin_uret"
                     | "degerlendir"
                     | "dogruluk"
                     | "model_bilgisi"
@@ -405,6 +415,8 @@ impl TurkDil {
             "tahmin" => self.tahmin_icerik(a, kontrol_modu),
             "metin_veri_yukle" => self.metin_veri_yukle_icerik(a, kontrol_modu),
             "tahmin_metin" => self.tahmin_metin_icerik(a, kontrol_modu),
+            "dil_verisi_yukle" => self.dil_verisi_yukle_icerik(a, kontrol_modu),
+            "metin_uret" => self.metin_uret_icerik(a, kontrol_modu),
             "sozluk_kaydet" => self.sozluk_kaydet_icerik(a, kontrol_modu),
             "sozluk_yukle" => self.sozluk_yukle_icerik(a, kontrol_modu),
             "veri_yukle" => {
@@ -908,6 +920,13 @@ impl TurkDil {
                         .into(),
                 )),
             };
+        if isleyici.uretim_icin_mi() {
+            return Err(TurkError::RuntimeError(
+                "tahmin_metin: sözlük dil_verisi_yukle ile kuruldu, sınıf adı yok. Metin \
+                 üretmek için metin_uret(...) kullanın."
+                    .into(),
+            ));
+        }
         let model = self
             .model
             .as_mut()
@@ -964,6 +983,247 @@ impl TurkDil {
         Ok(Value::Text(sonuc))
     }
 
+    /// `dil_verisi_yukle("adlar.txt", sozluk=300, uzunluk=20, bolme=0.1)`
+    ///
+    /// Düz metin dosyasının boş olmayan her satırı bir metindir. Metinlerden alt-sözcük
+    /// (BPE) tokenizer eğitir ve her konum için "önceki `uzunluk` birim → sonraki birim"
+    /// örneği kurar ([`crate::dil_modeli`]). Doğrulama kümesi satır satır ayrılır: aynı
+    /// satırın parçaları iki kümeye birden düşmez.
+    fn dil_verisi_yukle_icerik(&mut self, a: &Argumanlar, kontrol_modu: bool) -> Result<Value> {
+        a.denetle("dil_verisi_yukle", DIL_VERISI_YUKLE_ANAHTARLARI, 1)?;
+        let dosya = a
+            .al(&["dosya", "kaynak"], 0)
+            .map(Arg::metin)
+            .filter(|d| !d.trim().is_empty())
+            .ok_or_else(|| {
+                TurkError::SyntaxError(
+                    "dil_verisi_yukle: dosya belirtilmedi. Örnek: dil_verisi_yukle(\"adlar.txt\")"
+                        .into(),
+                )
+            })?;
+        let sayi = |adlar: &[&str], varsayilan: usize| -> Result<usize> {
+            a.ad(adlar).map_or(Ok(varsayilan), |d| {
+                d.tamsayi().ok_or_else(|| {
+                    TurkError::SyntaxError(format!(
+                        "dil_verisi_yukle: {} pozitif tamsayı olmalı, gelen: '{}'",
+                        adlar[0],
+                        d.metin()
+                    ))
+                })
+            })
+        };
+        let sozluk = sayi(&["sozluk", "sozluk_boyutu", "kelime"], 300)?;
+        let uzunluk = sayi(&["uzunluk", "sekans"], 20)?;
+        let bolme = a
+            .ad(&["bolme"])
+            .map(|d| {
+                d.sayi().filter(|b| (0.0..1.0).contains(b)).ok_or_else(|| {
+                    TurkError::ValueError(format!(
+                        "dil_verisi_yukle: bolme 0 ile 1 arasında olmalı (örn. 0.1), gelen: '{}'",
+                        d.metin()
+                    ))
+                })
+            })
+            .transpose()?;
+        if uzunluk == 0 || sozluk < 3 {
+            return Err(TurkError::ValueError(
+                "dil_verisi_yukle: uzunluk > 0 ve sozluk ≥ 3 olmalı".into(),
+            ));
+        }
+
+        #[cfg(target_arch = "wasm32")]
+        {
+            let _ = (kontrol_modu, bolme);
+            return Err(TurkError::RuntimeError(format!(
+                "dil_verisi_yukle WASM ortamında desteklenmiyor (disk yok): '{dosya}'"
+            )));
+        }
+
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            use crate::dil_modeli;
+
+            if kontrol_modu && !std::path::Path::new(&dosya).exists() {
+                warn!("⚠ '{dosya}' bulunamadı — veri boyutu kontrolü atlandı");
+                self.harici_veri_bekleniyor = true;
+                self.aktif_veri = None;
+                return Ok(Value::None);
+            }
+            let icerik = std::fs::read_to_string(&dosya)
+                .map_err(|e| TurkError::DataError(format!("'{dosya}' okunamadı: {e}")))?;
+            let tokenizer = crate::metin::AltSozcukTokenizer::egit(icerik.lines(), sozluk)?;
+            if tokenizer.sozluk_boyutu() > sozluk {
+                warn!(
+                    "⚠ Metinlerde {} farklı karakter var; sözlük {} birime çıktı \
+                     (gommeli(kelime=...) ve son katman en az bu kadar olmalı)",
+                    tokenizer.sozluk_boyutu() - 2,
+                    tokenizer.sozluk_boyutu()
+                );
+            }
+            let metinler: Vec<Vec<usize>> = icerik
+                .lines()
+                .map(|satir| tokenizer.kodla(satir))
+                .filter(|m| !m.is_empty())
+                .collect();
+            let ornek = dil_modeli::ornek_sayisi(&metinler);
+            if ornek.saturating_mul(uzunluk) > DIL_VERISI_AZAMI_GIRDI {
+                return Err(TurkError::DataError(format!(
+                    "'{dosya}': {ornek} örnek × {uzunluk} birim çok büyük (sınır: çarpımları \
+                     {DIL_VERISI_AZAMI_GIRDI}). Dosyayı ya da uzunluk değerini küçültün."
+                )));
+            }
+
+            let bolme = bolme.map(dtype::from_f64);
+            let (egitim, dogrulama) = crate::veri::bellek_bol(metinler.len(), bolme);
+            let kume = |sira: &[usize]| {
+                let secilen: Vec<Vec<usize>> = sira.iter().map(|&i| metinler[i].clone()).collect();
+                dil_modeli::ornekler(&secilen, uzunluk)
+            };
+            let veri = CsvVeriAkisi::bellekten_ayrik(
+                &dosya,
+                kume(&egitim),
+                (!dogrulama.is_empty()).then(|| kume(&dogrulama)),
+                bolme,
+            );
+            let ozet = format!(
+                "Dil verisi: {} satır ({} eğitim, {} doğrulama), {ornek} örnek, \
+                 sözlük {} birim, uzunluk {uzunluk}",
+                metinler.len(),
+                egitim.len(),
+                dogrulama.len(),
+                tokenizer.sozluk_boyutu()
+            );
+            info!("{ozet}");
+            self.veri_setleri.insert(dosya.clone(), veri);
+            self.aktif_veri = Some(dosya);
+            self.metin_isleyici = Some(MetinIsleyici {
+                tokenizer,
+                uzunluk,
+                siniflar: Vec::new(),
+            });
+            if kontrol_modu {
+                return Ok(Value::None);
+            }
+            Ok(Value::Text(ozet))
+        }
+    }
+
+    /// `metin_uret("kara", uzunluk=20, sicaklik=0.8)` — başlangıcın devamını modele yazdırır.
+    ///
+    /// Model metni bitirene ya da `uzunluk` yeni birim üretilene kadar sürer; başlangıç
+    /// verilmezse metin baştan yazılır. Sonuç küçük harflidir (sözlük de öyle).
+    fn metin_uret_icerik(&mut self, a: &Argumanlar, kontrol_modu: bool) -> Result<Value> {
+        use crate::dil_modeli::{baglam_yaz, sonraki_birim, BITTI};
+        use rand::Rng;
+
+        a.denetle("metin_uret", METIN_URET_ANAHTARLARI, 1)?;
+        let baslangic = match a.al(&["baslangic"], 0) {
+            None => "",
+            Some(Arg::Metin(m)) => m.as_str(),
+            Some(diger) => {
+                return Err(TurkError::SyntaxError(format!(
+                    "metin_uret: tırnaklı metin bekleniyordu, gelen: '{}'",
+                    diger.kaynak()
+                )))
+            }
+        };
+        let azami = a.ad(&["uzunluk"]).map_or(Ok(40), |d| {
+            d.tamsayi().ok_or_else(|| {
+                TurkError::SyntaxError(format!(
+                    "metin_uret: uzunluk pozitif tamsayı olmalı, gelen: '{}'",
+                    d.metin()
+                ))
+            })
+        })?;
+        let sicaklik = a.ad(&["sicaklik"]).map_or(Ok(0.8), |d| {
+            d.sayi()
+                .filter(|t| t.is_finite() && *t >= 0.0)
+                .ok_or_else(|| {
+                    TurkError::ValueError(format!(
+                        "metin_uret: sicaklik 0 ya da pozitif bir sayı olmalı, gelen: '{}'",
+                        d.metin()
+                    ))
+                })
+        })?;
+        let isleyici = match &self.metin_isleyici {
+            Some(i) => i,
+            None if kontrol_modu && self.harici_veri_bekleniyor => {
+                return Ok(Value::Text(String::new()))
+            }
+            None => {
+                return Err(TurkError::RuntimeError(
+                    "metin_uret: önce dil_verisi_yukle(...) ya da sozluk_yukle(...) çalıştırın"
+                        .into(),
+                ))
+            }
+        };
+        if !isleyici.uretim_icin_mi() {
+            return Err(TurkError::RuntimeError(
+                "metin_uret: sözlük metin_veri_yukle ile sınıflandırma için kuruldu. Veriyi \
+                 dil_verisi_yukle(...) ile yükleyip modeli onunla eğitin."
+                    .into(),
+            ));
+        }
+        let mut kimlikler = isleyici.tokenizer.kodla(baslangic);
+        if kimlikler.contains(&1) {
+            return Err(TurkError::ValueError(format!(
+                "metin_uret: '{baslangic}' eğitim verisinde hiç geçmeyen bir karakter içeriyor"
+            )));
+        }
+
+        let model = self
+            .model
+            .as_mut()
+            .ok_or_else(|| TurkError::RuntimeError("Önce model oluşturup eğitmelisiniz".into()))?;
+        let sozluk = isleyici.tokenizer.sozluk_boyutu();
+        let girdi = model.layers.first().map_or(0, |l| l.input_size());
+        if girdi != 0 && girdi != isleyici.uzunluk {
+            return Err(TurkError::ShapeMismatch(format!(
+                "metin_uret: model {girdi} girdi bekliyor, metinler {} kimliğe kodlanıyor",
+                isleyici.uzunluk
+            )));
+        }
+        let olasilik_verir = model.layers.last().is_some_and(|son| {
+            son.output_size() >= sozluk && son.activation_type() == Activation::Softmax
+        });
+        if !olasilik_verir {
+            return Err(TurkError::ShapeMismatch(format!(
+                "metin_uret: model her birim için bir olasılık vermeli. Son katmanı \
+                 yogun(..., {sozluk}, \"softmax\") yapın."
+            )));
+        }
+        if kontrol_modu {
+            return Ok(Value::Text(String::new()));
+        }
+
+        let mut x = ndarray::Array2::<Float>::zeros((1, isleyici.uzunluk));
+        for _ in 0..azami {
+            baglam_yaz(&kimlikler, x.row_mut(0));
+            let cikti = model.predict(&x.view())?;
+            let mut olasiliklar: Vec<f64> = cikti
+                .iter()
+                .take(sozluk)
+                .map(|&p| dtype::to_f64(p))
+                .collect();
+            olasiliklar[1] = 0.0; // <bilinmeyen> yazılmaz
+            if kimlikler.is_empty() {
+                olasiliklar[BITTI] = 0.0; // boş metin üretilmez
+            }
+            let r = crate::rastgele::ile(|u| u.gen::<f64>());
+            let birim = sonraki_birim(&olasiliklar, sicaklik, r).ok_or_else(|| {
+                TurkError::RuntimeError(
+                    "metin_uret: model geçerli bir olasılık vermedi (eğitim ıraksamış olabilir)"
+                        .into(),
+                )
+            })?;
+            if birim == BITTI {
+                break;
+            }
+            kimlikler.push(birim);
+        }
+        Ok(Value::Text(isleyici.tokenizer.coz(&kimlikler)))
+    }
+
     /// `sozluk_kaydet("sozluk.json")` — tokenizer, uzunluk ve sınıf adlarını yazar.
     fn sozluk_kaydet_icerik(&mut self, a: &Argumanlar, kontrol_modu: bool) -> Result<Value> {
         let yol = dosya_yolu_argumandan(a)?;
@@ -971,7 +1231,10 @@ impl TurkDil {
             return Ok(Value::None);
         }
         let isleyici = self.metin_isleyici.as_ref().ok_or_else(|| {
-            TurkError::RuntimeError("sozluk_kaydet: önce metin_veri_yukle(...) çalıştırın".into())
+            TurkError::RuntimeError(
+                "sozluk_kaydet: önce metin_veri_yukle(...) ya da dil_verisi_yukle(...) çalıştırın"
+                    .into(),
+            )
         })?;
         #[cfg(target_arch = "wasm32")]
         {
@@ -1848,6 +2111,10 @@ impl TurkDil {
 
 // ─── Yardımcı Fonksiyonlar ─────────────────────────────────────────────────
 
+/// `dil_verisi_yukle`: örnek sayısı × uzunluk sınırı (f64 derlemede 512 MB girdi).
+#[cfg(not(target_arch = "wasm32"))]
+const DIL_VERISI_AZAMI_GIRDI: usize = 64_000_000;
+
 // ─── Komut imzaları ─────────────────────────────────────────────────────────
 // Çalışırken `Argumanlar::denetle` ve çalıştırmadan `turk denetle` aynı listeyi kullanır.
 
@@ -1867,6 +2134,17 @@ pub(crate) const METIN_VERI_YUKLE_ANAHTARLARI: &[&str] = &[
     "sekans",
     "bolme",
 ];
+pub(crate) const DIL_VERISI_YUKLE_ANAHTARLARI: &[&str] = &[
+    "dosya",
+    "kaynak",
+    "sozluk",
+    "sozluk_boyutu",
+    "kelime",
+    "uzunluk",
+    "sekans",
+    "bolme",
+];
+pub(crate) const METIN_URET_ANAHTARLARI: &[&str] = &["baslangic", "uzunluk", "sicaklik"];
 pub(crate) const VERI_YUKLE_ANAHTARLARI: &[&str] = &[
     "kaynak",
     "dosya",
@@ -1916,6 +2194,8 @@ pub(crate) fn komut_imzasi(ad: &str) -> Option<(&'static [&'static str], usize)>
     Some(match ad {
         "veri_yukle" => (VERI_YUKLE_ANAHTARLARI, 1),
         "metin_veri_yukle" => (METIN_VERI_YUKLE_ANAHTARLARI, 1),
+        "dil_verisi_yukle" => (DIL_VERISI_YUKLE_ANAHTARLARI, 1),
+        "metin_uret" => (METIN_URET_ANAHTARLARI, 1),
         "derle" => (DERLE_ANAHTARLARI, 2),
         "egit" => (EGIT_ANAHTARLARI, 3),
         "model_indir" => (&[], 2),
@@ -2717,6 +2997,154 @@ mod tests {
             geri.tokenizer.kodla("güzeldi"),
             isleyici.tokenizer.kodla("güzeldi")
         );
+    }
+
+    #[test]
+    fn dil_verisi_yukle_ve_metin_uret() {
+        let _kilit = crate::rastgele::TEST_KILIDI
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let dizin = tempfile::tempdir().unwrap();
+        let yol = |ad: &str| {
+            let yol = dizin.path().join(ad);
+            yol.display().to_string().replace('\\', "/")
+        };
+        std::fs::write(
+            yol("adlar.txt"),
+            "Elma\nArmut\n\nKiraz\nÜzüm\n  \nIhlamur\n",
+        )
+        .unwrap();
+        let metin = |v: Value| match v {
+            Value::Text(t) => t,
+            diger => panic!("metin bekleniyordu: {diger:?}"),
+        };
+        let kur = |dil: &mut TurkDil, cikis: usize, son: &str| {
+            for k in [
+                "model_olustur()".to_string(),
+                "katman_ekle(gommeli(kelime=40, boyut=8, sekans=4))".into(),
+                format!("katman_ekle(yogun(32, {cikis}, \"{son}\"))"),
+                "derle(adam(0.05), seyrek_capraz_entropi)".into(),
+            ] {
+                dil.calistir(&k).unwrap();
+            }
+        };
+
+        let mut dil = TurkDil::new();
+        dil.calistir("tohum(7)").unwrap();
+        // Bağlam 4 birim, adların çoğu daha uzun: pencere kaymak zorunda
+        let veri = format!(
+            "dil_verisi_yukle(\"{}\", sozluk=3, uzunluk=4)",
+            yol("adlar.txt")
+        );
+        let ozet = metin(dil.calistir(&veri).unwrap());
+        // 5 ad: 25 harf ve 5 "bitti"
+        assert!(
+            ozet.contains("5 satır") && ozet.contains("30 örnek"),
+            "{ozet}"
+        );
+
+        // Çıkış sözlükten küçükse ya da olasılık değilse `turk check` de yakalar
+        for (cikis, son) in [(5, "softmax"), (40, "relu")] {
+            kur(&mut dil, cikis, son);
+            for kontrol in [true, false] {
+                let e = dil.komut_isle("metin_uret()", 1, kontrol).unwrap_err();
+                assert!(e.to_string().contains("softmax"), "{e}");
+            }
+        }
+
+        kur(&mut dil, 40, "softmax");
+        dil.calistir(&format!("kaydet(\"{}\")", yol("m.json")))
+            .unwrap();
+        assert!(matches!(
+            dil.komut_isle("metin_uret(\"ar\")", 1, true).unwrap(),
+            Value::Text(t) if t.is_empty()
+        ));
+        dil.calistir("egit(60, 8)").unwrap();
+
+        // Sıcaklık 0: ezberlenen adın devamı; büyük harf Türkçe kuralla küçülür
+        let uret = |dil: &mut TurkDil, k: &str| metin(dil.calistir(k).unwrap());
+        assert_eq!(uret(&mut dil, "metin_uret(\"ar\", sicaklik=0)"), "armut");
+        assert_eq!(uret(&mut dil, "metin_uret(\"IH\", sicaklik=0)"), "ıhlamur");
+        assert_eq!(
+            uret(&mut dil, "metin_uret(\"ki\", sicaklik=0, uzunluk=2)"),
+            "kira"
+        );
+        // Baştan üretim öğrenilen adları verir ve aynı tohumla yinelenir
+        let on_ad = |dil: &mut TurkDil| -> Vec<String> {
+            dil.calistir("tohum(3)").unwrap();
+            (0..10)
+                .map(|_| uret(dil, "metin_uret(sicaklik=0.5)"))
+                .collect()
+        };
+        let ilk = on_ad(&mut dil);
+        assert_eq!(ilk, on_ad(&mut dil));
+        assert!(ilk.iter().any(|a| a != &ilk[0]), "hep aynı ad: {ilk:?}");
+        for ad in &ilk {
+            assert!(
+                ["elma", "armut", "kiraz", "üzüm", "ıhlamur"].contains(&ad.as_str()),
+                "{ilk:?}"
+            );
+        }
+
+        // Model ve sözlük kaydedilip yüklenince aynı metinler
+        for (komut, dosya) in [("kaydet", "m2.json"), ("sozluk_kaydet", "s.json")] {
+            dil.calistir(&format!("{komut}(\"{}\")", yol(dosya)))
+                .unwrap();
+        }
+        let mut dil2 = TurkDil::new();
+        for (komut, dosya) in [("yukle", "m2.json"), ("sozluk_yukle", "s.json")] {
+            dil2.calistir(&format!("{komut}(\"{}\")", yol(dosya)))
+                .unwrap();
+        }
+        assert_eq!(on_ad(&mut dil2), ilk);
+
+        for (komut, beklenen) in [
+            ("metin_uret(\"q\")", "hiç geçmeyen"),
+            ("metin_uret(sicaklik=-1)", "sicaklik"),
+            ("metin_uret(uzunluk=1.5)", "uzunluk"),
+            ("metin_uret(5)", "tırnaklı metin"),
+            ("tahmin_metin(\"ar\")", "metin_uret"),
+            ("dil_verisi_yukle(\"x.txt\", bolme=1.5)", "bolme"),
+            ("dil_verisi_yukle(\"x.txt\", uzunluk=0)", "uzunluk"),
+        ] {
+            let e = dil.calistir(komut).unwrap_err().to_string();
+            assert!(e.contains(beklenen), "{komut}: {e}");
+        }
+        crate::rastgele::tohum_ayarla(None);
+    }
+
+    #[test]
+    fn dil_verisi_dogrulamasi_satir_satir_ayrilir() {
+        let dizin = tempfile::tempdir().unwrap();
+        let dosya = dizin.path().join("adlar.txt");
+        // Her satırın harfi başka: örneğin hangi satırdan geldiği son harfinden bellidir
+        let satirlar: Vec<String> = "abcçdefgğh"
+            .chars()
+            .map(|h| h.to_string().repeat(5))
+            .collect();
+        std::fs::write(&dosya, satirlar.join("\n")).unwrap();
+        let mut dil = TurkDil::new();
+        dil.calistir(&format!(
+            "dil_verisi_yukle(\"{}\", sozluk=3, uzunluk=8, bolme=0.3)",
+            dosya.display().to_string().replace('\\', "/")
+        ))
+        .unwrap();
+        let isleyici = dil.metin_isleyici.clone().unwrap();
+        let (_, veri) = dil.etkin_veri().unwrap();
+        let harfler = |x: &ndarray::Array2<Float>| -> std::collections::BTreeSet<String> {
+            x.column(7)
+                .iter()
+                .filter(|&&k| k > 0.0)
+                .map(|&k| isleyici.tokenizer.coz(&[k as usize]))
+                .collect()
+        };
+        let (x_egitim, _) = veri.egitim_matrisleri().unwrap();
+        let (x_dogrulama, y_dogrulama) = veri.val_veri().unwrap();
+        assert_eq!((x_egitim.nrows(), x_dogrulama.nrows()), (7 * 6, 3 * 6));
+        assert_eq!(y_dogrulama.iter().filter(|&&y| y == 0.0).count(), 3);
+        let (e, d) = (harfler(&x_egitim), harfler(x_dogrulama));
+        assert_eq!((e.len(), d.len()), (7, 3));
+        assert!(e.is_disjoint(&d), "{e:?} {d:?}");
     }
 
     #[test]

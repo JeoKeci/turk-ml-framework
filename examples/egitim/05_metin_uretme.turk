@@ -1,0 +1,32 @@
+# Ders 5 — Metin üreten model: ilçe adlarından yeni yer adları
+# Çalıştır (depo kökünden): turk run examples/egitim/05_metin_uretme.turk
+
+uzunluk = 16
+sozluk = 60
+
+tohum(42)
+
+# 1) Her satır bir ad. Sözlüğü öğren, "önceki birimler → sonraki birim" örneklerini kur
+dil_verisi_yukle("examples/veri/ilceler.txt", sozluk=sozluk, uzunluk=uzunluk, bolme=0.1)
+
+# 2) Gömme → LSTM → sözlükteki her birim için bir olasılık
+model_olustur()
+katman_ekle(gommeli(kelime=sozluk, boyut=16, sekans=uzunluk))
+katman_ekle(lstm(giris=16, gizli=64, sekans=uzunluk))
+katman_ekle(yogun(64, sozluk, "softmax"))
+derle(adam(0.003), seyrek_capraz_entropi)
+egit(25, 64)
+
+# 3) Model baştan yer adı uydursun
+her i için aralik(1, 11) {
+    yazdir(i, metin_uret(sicaklik=0.8))
+}
+
+# 4) Verdiğimiz başlangıcı tamamlasın: sıcaklık arttıkça seçimler çeşitlenir
+her sicaklik için [0, 0.5, 1, 1.5] {
+    yazdir("sıcaklık", sicaklik, "→", metin_uret("kara", sicaklik=sicaklik))
+}
+
+# 5) Sözlüğü sakla: üretirken modelle birlikte gerekir
+sozluk_kaydet("egitim_yer_adi_sozluk.json")
+kaydet("egitim_yer_adi_model.json")
